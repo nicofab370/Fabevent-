@@ -207,7 +207,8 @@ function RoomEquipment({ d, sp, onDrop, target, setTarget }: { d: ProjectData; s
                         const eq = l.equipmentId ? eqMap.get(l.equipmentId) : undefined;
                         const [b0, b1] = lineBlock(l, sp);
                         // chaque ligne (contenu d'un kit compris) porte sa propre réservation : c'est elle qu'on retire du calcul
-                        const avail = eq && !eq.accessoryOnly ? availableQty(eq, av.equipment, av.res, b0, b1, l.id, d.depot) : null;
+                        // kit : ses éléments sont réservés par ses propres lignes de contenu, qui ne comptent donc pas contre lui
+                        const avail = eq && !eq.accessoryOnly ? availableQty(eq, av.equipment, av.res, b0, b1, [l.id, ...lines.filter((c) => c.parentLineId === l.id).map((c) => c.id)], d.depot) : null;
                         // kit : ce qui manque dans son contenu (le kit n'est pas « manquant » en entier pour autant)
                         const kitShort = eq && isVirtualKit(eq) && !l.optional
                           ? eq.kitItems.map((k) => {
@@ -258,7 +259,7 @@ function RoomEquipment({ d, sp, onDrop, target, setTarget }: { d: ProjectData; s
                               </span>
                             ) : (() => {
                               const left = l.optional ? avail : avail - l.qty;
-                              const uses = projectUses(eq, av.equipment, av.res, b0, b1, { projectId: sp.projectId, subprojectId: sp.id, lineId: l.id, depot: d.depot });
+                              const uses = projectUses(eq, av.equipment, av.res, b0, b1, { projectId: sp.projectId, subprojectId: sp.id, lineId: [l.id, ...lines.filter((c) => c.parentLineId === l.id).map((c) => c.id)], depot: d.depot });
                               return (
                                 <>
                                   <span className={'avail ' + (left >= 0 ? 'ok' : 'ko')} title={`Disponible ${avail} sur la période ; ${l.optional ? 'option : non décomptée' : `reste ${left} après cette ligne`}`}>

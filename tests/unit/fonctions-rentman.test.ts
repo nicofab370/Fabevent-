@@ -125,3 +125,14 @@ describe('import Rentman : nouveaux champs', () => {
     expect(data.docs.find((d: { number: string }) => d.number === 'F1').payments[0].amount).toBe(50);
   });
 });
+
+import { availableQty } from '../../src/utils';
+describe('kit réservé : ses éléments réservés par ses propres lignes ne le rendent pas indisponible', () => {
+  it('24 PAR en stock, kit de 24 réservé dans le projet → kit encore disponible pour sa propre ligne', () => {
+    const par = { id: 'par', name: 'PAR', quantity: 24, isKit: false, kitItems: [] } as never;
+    const kit = { id: 'kit', name: 'Kit', quantity: 0, isKit: true, kitItems: [{ equipmentId: 'par', qty: 24 }] } as never;
+    const res = [{ equipmentId: 'par', qty: 24, start: '2026-12-01T08:00', end: '2026-12-02T20:00', lineId: 'enfant', subprojectId: 's', projectId: 'p', source: 'projet' as const }];
+    expect(availableQty(kit, [par, kit], res, '2026-12-01T08:00', '2026-12-02T20:00', 'ligne-kit')).toBe(0);
+    expect(availableQty(kit, [par, kit], res, '2026-12-01T08:00', '2026-12-02T20:00', ['ligne-kit', 'enfant'])).toBe(1);
+  });
+});

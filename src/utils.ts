@@ -259,8 +259,9 @@ export function buildReservations(lines: EquipmentLine[], subs: Subproject[], eq
  * Pic de quantité réservée sur la période. Les apports (sous-locations, transferts entrants)
  * sont négatifs : le résultat peut donc être négatif si du stock arrive pendant toute la période.
  */
-function peakReserved(res: Reservation[], equipmentId: string, start: string, end: string, excludeLineId?: string, depotId?: string): number {
-  const rs = res.filter((r) => r.equipmentId === equipmentId && r.lineId !== excludeLineId && (!depotId || r.depotId === depotId) && overlaps(r.start, r.end, start, end));
+function peakReserved(res: Reservation[], equipmentId: string, start: string, end: string, excludeLineId?: string | string[], depotId?: string): number {
+  const ex = new Set([excludeLineId ?? []].flat());
+  const rs = res.filter((r) => r.equipmentId === equipmentId && !ex.has(r.lineId) && (!depotId || r.depotId === depotId) && overlaps(r.start, r.end, start, end));
   if (!rs.length) return 0;
   // le net réservé ne change qu'au début d'une réservation ou à la fin d'un apport : on l'évalue à ces instants
   const times = new Set([start]);
@@ -279,7 +280,7 @@ function peakReserved(res: Reservation[], equipmentId: string, start: string, en
 
 /** Quantité encore disponible (un kit = min de ses composants). */
 export function availableQty(
-  eq: Equipment, all: Equipment[], res: Reservation[], start: string, end: string, excludeLineId?: string, depotId?: string,
+  eq: Equipment, all: Equipment[], res: Reservation[], start: string, end: string, excludeLineId?: string | string[], depotId?: string,
 ): number {
   if (eq.accessoryOnly) return Infinity;
   if (isVirtualKit(eq)) {
