@@ -172,3 +172,24 @@ describe('nom raccourci : le #x reste visible', async () => {
     expect(labelCss(t)).toContain('.lab .f-title .nm{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis');
   });
 });
+
+import { hasZones, labelCss as zCss, labelHtml as zHtml, BUILTIN_TEMPLATES as ZB } from '../../src/labelTemplates';
+describe('texte au-dessus, en dessous, à gauche et à droite (tourné)', () => {
+  const base = ZB.find((t) => t.id === 'rouleau-62')!;
+  const t = { ...base, header: 'LOCATION', fields: ['title', 'code', 'location', 'company'] as never,
+    styles: { header: { zone: 'haut' as const }, location: { zone: 'gauche' as const }, company: { zone: 'droite' as const } } };
+  it('chaque zone dans sa bande, le reste au centre avec le code', () => {
+    const h = zHtml(t, { code: 'F-1', title: 'Console', location: 'Rack A3' }, 'Fab');
+    expect(hasZones(t)).toBe(true);
+    expect(h).toMatch(/^<div class="labz"><div class="zt z-haut"><div class="f-header">LOCATION<\/div><\/div><div class="zmid"><div class="zt z-gauche z-monte"><div class="f-location">Rack A3<\/div><\/div><div class="lab qr-gauche">/);
+    expect(h).toContain('<div class="zt z-droite z-descend"><div class="f-company">Fab</div></div></div></div>');
+    expect(h.split('<div class="lab qr-gauche">')[1]).not.toContain('Rack A3');
+    const css = zCss(t);
+    expect(css).toContain('.labz .z-gauche,.labz .z-droite{writing-mode:vertical-rl');
+    expect(css).toContain(':is(.lab,.labz) .f-title');
+  });
+  it('sans zone : étiquette inchangée', () => {
+    expect(hasZones(base)).toBe(false);
+    expect(zHtml(base, { code: 'F-1', title: 'Console' }, 'Fab').startsWith('<div class="lab qr-gauche">')).toBe(true);
+  });
+});

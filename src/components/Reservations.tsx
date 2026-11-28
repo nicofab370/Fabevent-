@@ -32,11 +32,12 @@ export interface OtherUse extends Reservation { equipmentName: string; kind: Use
 
 /** toutes les utilisations de l'article (ou des composants d'un kit) sur la période, sauf la ligne `lineId` */
 export function projectUses(eq: Equipment, equipment: Equipment[], res: Reservation[], start: string, end: string,
-  ctx: { projectId?: string; subprojectId?: string; lineId?: string; depot?: string } = {}): OtherUse[] {
+  ctx: { projectId?: string; subprojectId?: string; lineId?: string | string[]; depot?: string } = {}): OtherUse[] {
+  const own = new Set([ctx.lineId ?? []].flat());
   const ids = isVirtualKit(eq) ? eq.kitItems.map((k) => k.equipmentId) : [eq.id];
   const byId = new Map(equipment.map((e) => [e.id, e]));
   return res
-    .filter((r) => ids.includes(r.equipmentId) && r.qty > 0 && overlaps(r.start, r.end, start, end) && (!ctx.lineId || r.lineId !== ctx.lineId)
+    .filter((r) => ids.includes(r.equipmentId) && r.qty > 0 && overlaps(r.start, r.end, start, end) && !own.has(r.lineId)
       // stock par dépôt : seules comptent les réservations du dépôt du projet
       && (!ctx.depot || !byId.get(r.equipmentId)?._stock || !r.depotId || r.depotId === ctx.depot))
     .map((r) => ({

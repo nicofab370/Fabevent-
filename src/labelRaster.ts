@@ -1,4 +1,4 @@
-import { labelCss, labelHtml, printableHeight, type LabelTemplate, type SheetLabel } from './labelTemplates';
+import { fitLabels, labelCss, labelHtml, printableHeight, type LabelTemplate, type SheetLabel } from './labelTemplates';
 import { DOTS_PER_MM, tapeDots, type Bitmap } from './ptouch';
 
 /*
@@ -30,7 +30,13 @@ export async function drawLabel(t: LabelTemplate, l: SheetLabel, company: string
   const hDots = opts.band && t.device === 'ptouch' ? tapeDots(t.h) : Math.max(1, Math.round(eff.h * dpm));
   const pxPerMm = 96 / 25.4;
   const wPx = eff.w * pxPerMm, hPx = (hDots / dpm) * pxPerMm;
-  const body = xhtml(`<style>${labelCss({ ...eff, h: hDots / dpm })}</style>${labelHtml({ ...eff, h: hDots / dpm }, l, company, opts.qrPayload, opts.logo)}`);
+  // mise en page réelle dans la page (hors écran) pour ajuster le texte trop long, puis dessin
+  const host = document.createElement('div');
+  host.style.cssText = 'position:fixed;left:-10000px;top:0;';
+  host.innerHTML = `<style>${labelCss({ ...eff, h: hDots / dpm })}</style>${labelHtml({ ...eff, h: hDots / dpm }, l, company, opts.qrPayload, opts.logo)}`;
+  document.body.appendChild(host);
+  try { fitLabels(host); } finally { host.remove(); }
+  const body = xhtml(host.innerHTML);
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${wDots}" height="${hDots}" viewBox="0 0 ${wPx.toFixed(3)} ${hPx.toFixed(3)}">`
     + `<foreignObject x="0" y="0" width="${wPx.toFixed(3)}" height="${hPx.toFixed(3)}"><div xmlns="http://www.w3.org/1999/xhtml" style="margin:0">${body}</div></foreignObject></svg>`;
   const img = new Image();
