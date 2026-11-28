@@ -193,3 +193,51 @@ describe('texte au-dessus, en dessous, à gauche et à droite (tourné)', () => 
     expect(zHtml(base, { code: 'F-1', title: 'Console' }, 'Fab').startsWith('<div class="lab qr-gauche">')).toBe(true);
   });
 });
+
+describe('Étiquettes : éditeur graphique', async () => {
+  const { elementsFrom, fillVars, labelVars } = await import('../../src/labelTemplates');
+  const { equipmentLabelVars, customVarKey } = await import('../../src/labelVars');
+  const base = { ...emptyTemplate(), layout: 'editeur' as const, fields: [] as LabelField[], w: 50, h: 25 };
+  const l = { code: 'F-S-1', title: 'Console #2', serial: 'SN 9', vars: { marque: 'Yamaha', poids: '' } };
+
+  it('variables remplacées ; inconnue laissée telle quelle', () => {
+    const v = labelVars(l, 'Ma société');
+    expect(fillVars('{article} / {unite} / {marque} / {societe} / {serie}', v)).toBe('Console / #2 / Yamaha / Ma société / SN 9');
+    expect(fillVars('{inconnue}', v)).toBe('{inconnue}');
+  });
+  it('éléments placés en mm, tournés ; texte vide non imprimé', () => {
+    const html = labelHtml({ ...base, elements: [
+      { id: 'a', type: 'texte', text: '{marque} {code}', x: 2, y: 3, w: 20, h: 5, rot: 270, size: 9, bold: true },
+      { id: 'b', type: 'texte', text: '{poids}', x: 2, y: 10, w: 20, h: 5 },
+      { id: 'c', type: 'qr', x: 30, y: 2, w: 15, h: 15 },
+      { id: 'd', type: 'cadre', x: 0, y: 20, w: 50, h: 0.4, fill: true },
+    ] }, l, 'Soc');
+    expect(html).toContain('class="lab editeur"');
+    expect(html).toMatch(/left:2\.00mm;top:3\.00mm;width:20\.00mm;height:5\.00mm;transform:rotate\(270deg\);font-size:9\.0pt/);
+    expect(html).toContain('Yamaha F-S-1');
+    expect((html.match(/el-t/g) || []).length).toBe(1);
+    expect(html).toContain('el-qr');
+    expect(html).toContain('background:#000');
+    expect(labelCss({ ...base })).toContain('.lab.editeur .el{position:absolute');
+  });
+  it('ruban : positions décalées dans la zone imprimable', () => {
+    const t = { ...base, sheet: 'ruban' as const, device: 'ptouch' as const, h: 24, elements: [{ id: 'a', type: 'texte' as const, text: 'x', x: 0, y: 0, w: 10, h: 4 }] };
+    expect(labelHtml(t, l, '')).toMatch(/top:[1-9]\.\d\dmm/);
+  });
+  it('passage à l’éditeur : une zone par information, QR à gauche', () => {
+    const els = elementsFrom({ ...emptyTemplate(), fields: ['title', 'code', 'serial'] });
+    expect(els[0].type).toBe('qr');
+    expect(els.filter((e) => e.type === 'texte').map((e) => e.text)).toEqual(['{nom}', '{code}', 'n° {serie}']);
+  });
+  it('variables d’un article (et champs personnalisés)', () => {
+    const v = equipmentLabelVars({ id: 'e', name: 'X', brand: 'Shure', model: 'SM58', weight: 0.3, dims: { l: 10, w: 5, h: 4 }, power: 0, custom: { f1: true } } as never, undefined,
+      { depots: [{ id: 'd', name: 'Liège' }] as never, customFields: [{ id: 'f1', label: "Date d'achat ?", entity: 'materiel', type: 'oui_non' }] });
+    expect(v.marque).toBe('Shure');
+    expect(v.poids).toBe('0,3 kg');
+    expect(v.dimensions).toBe('10 × 5 × 4 cm');
+    expect(v.puissance).toBe('');
+    expect(v.depot).toBe('Liège');
+    expect(customVarKey("Date d'achat ?")).toBe('perso_date_d_achat');
+    expect(v.perso_date_d_achat).toBe('Oui');
+  });
+});

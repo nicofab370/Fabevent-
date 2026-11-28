@@ -1,10 +1,11 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import {
   ALL_FIELDS, DEVICE_LABELS, DEVICE_TAPES, FIELD_LABELS, FONT_LABELS, printableHeight, qrSizeMm, sideLayout, type LabelDevice, LAYOUT_LABELS, PART_LABELS, fitsA4, labelCss, labelHtml, perSheet,
-  ZONE_LABELS, fitLabels, type LabelZone,
+  ZONE_LABELS, fitLabels, elementsFrom, type LabelZone,
   type FieldStyle, type LabelField, type LabelFont, type LabelLayout, type LabelPart, type LabelTemplate, type SheetLabel,
 } from '../labelTemplates';
 import { Field, Modal, NumInput } from './ui';
+import { LabelCanvas } from './LabelCanvas';
 
 /** aperçu d'une étiquette à sa taille réelle (mm à l'écran, agrandi par `zoom`), avec le CSS du modèle limité à l'aperçu */
 export function LabelPreview({ t, label, company, qrPayload, logo, zoom = 1 }: { t: LabelTemplate; label: SheetLabel; company: string; qrPayload?: (c: string) => string; logo?: string; zoom?: number }) {
@@ -69,12 +70,18 @@ export function LabelTemplateForm({ initial, sample, company, logo, onSave, onDe
     return { ...x, marginLeft: Math.max(0, Math.round((210 - c * x.w - (c - 1) * (x.gapX || 0)) / 2 * 10) / 10), marginTop: Math.max(0, Math.round((297 - r * x.h - (r - 1) * (x.gapY || 0)) / 2 * 10) / 10) };
   });
   const free = t.layout === 'libre';
-  const canSave = !overflow && !!t.name.trim() && t.fields.length + (t.footer ? 1 : 0) + (t.header ? 1 : 0) > 0;
+  const ed = t.layout === 'editeur';
+  const canSave = !overflow && !!t.name.trim() && (ed ? (t.elements || []).length > 0 : t.fields.length + (t.footer ? 1 : 0) + (t.header ? 1 : 0) > 0);
   const parts: LabelPart[] = [...(t.header ? ['header' as const] : []), ...t.fields, ...(t.footer ? ['footer' as const] : [])];
 
   return (
     <form className="lt-form" onSubmit={(e) => { e.preventDefault(); if (canSave) onSave({ ...t, name: t.name.trim() }); }}>
-      <div className="lt-preview-wrap">
+      {ed ? (
+        <fieldset className="lt-section">
+          <legend>Éditeur graphique</legend>
+          <LabelCanvas t={t} sample={sample} company={company} logo={logo} onChange={(elements) => setT((x) => ({ ...x, elements }))} />
+        </fieldset>
+      ) : <div className="lt-preview-wrap">
         <div className="toolbar" style={{ marginBottom: 4 }}>
           <strong>Aperçu</strong>
           <label className="check-row">Échelle
@@ -85,7 +92,7 @@ export function LabelTemplateForm({ initial, sample, company, logo, onSave, onDe
           <span className="muted">{t.w} × {t.h} mm</span>
         </div>
         <LabelPreview t={t} label={sample} company={company} logo={logo} zoom={zoom} />
-      </div>
+      </div>}
 
       <fieldset className="form lt-section">
         <legend>Format</legend>
@@ -148,7 +155,11 @@ export function LabelTemplateForm({ initial, sample, company, logo, onSave, onDe
       <fieldset className="form lt-section">
         <legend>Mise en page</legend>
         <Field label="Disposition" full>
-          <select value={t.layout} onChange={(e) => set('layout', e.target.value as LabelLayout)} aria-label="Mise en page">
+          <select value={t.layout} onChange={(e) => {
+            const layout = e.target.value as LabelLayout;
+            // passage à l'éditeur graphique : on part des informations du modèle actuel
+            setT((x) => ({ ...x, layout, ...(layout === 'editeur' && !(x.elements || []).length ? { elements: elementsFrom(x) } : {}) }));
+          }} aria-label="Mise en page">
             {Object.entries(LAYOUT_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
           </select>
         </Field>
@@ -166,7 +177,8 @@ export function LabelTemplateForm({ initial, sample, company, logo, onSave, onDe
             </Field>
           </>}
         </>}
-        {t.layout !== 'texte' && !(free && t.symbol === 'aucun') && (() => {
+        {ed && <p className="muted field full" style={{ margin: 0 }}>Ajoute des zones de texte, un QR, un code-barres, le logo ou des cadres, puis place-les à la souris : glisser pour déplacer, poignées pour la taille et la rotation. Les zones de texte acceptent les variables de l'article ({'{nom}'}, {'{marque}'}, {'{poids}'}…).</p>}
+        {!ed && t.layout !== 'texte' && !(free && t.symbol === 'aucun') && (() => {
           const q = qrSizeMm(t);
           return (
             <Field label={`Taille du ${t.layout === 'code-barres' || (free && t.symbol === 'code-barres') ? 'code-barres' : 'QR code'} : ${t.symbolSize ?? 100} %`} full>
@@ -193,11 +205,12 @@ export function LabelTemplateForm({ initial, sample, company, logo, onSave, onDe
 
       <fieldset className="form lt-section">
         <legend>Texte</legend>
-        <Field label="Police">
+        <Field label={ed ? 'Police par défaut' : 'Police'}>
           <select value={t.font || 'systeme'} onChange={(e) => set('font', e.target.value as LabelFont)} aria-label="Police">
             {Object.entries(FONT_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
           </select>
         </Field>
+        {!ed && <>
         <Field label={`Taille générale : ${t.textScale || 100} %`}>
           <input type="range" min={40} max={200} step={5} value={t.textScale || 100} onChange={(e) => set('textScale', Number(e.target.value))} aria-label="Taille du texte" />
         </Field>
@@ -215,9 +228,10 @@ export function LabelTemplateForm({ initial, sample, company, logo, onSave, onDe
         <Field label="Espace code / texte (mm)"><OptNum value={t.gap} onChange={(n) => set('gap', n)} label="Espace entre le code et le texte" /></Field>
         <Field label="Texte libre en haut (facultatif)" full><input value={t.header || ''} onChange={(e) => set('header', e.target.value || undefined)} placeholder="ex. MATÉRIEL DE LOCATION" aria-label="Texte libre en haut" /></Field>
         <Field label="Texte libre en bas (facultatif)" full><input value={t.footer || ''} onChange={(e) => set('footer', e.target.value || undefined)} placeholder="ex. Propriété de Ma société — 0470 00 00 00" aria-label="Texte libre" /></Field>
+        </>}
       </fieldset>
 
-      <fieldset className="form lt-section">
+      {!ed && <fieldset className="form lt-section">
         <legend>Informations imprimées</legend>
         <div className="field full">
           <span className="muted">Coche ce qui est imprimé, dans cet ordre ; « Régler » change la taille, le gras, les majuscules, le préfixe…</span>
@@ -249,19 +263,19 @@ export function LabelTemplateForm({ initial, sample, company, logo, onSave, onDe
             ))}
           </div>
         </div>
-      </fieldset>
+      </fieldset>}
 
       <fieldset className="form lt-section">
-        <legend>Cadre et logo</legend>
+        <legend>{ed ? 'Cadre' : 'Cadre et logo'}</legend>
         <Field label=" "><label className="check-row"><input type="checkbox" checked={!!t.border} onChange={(e) => set('border', e.target.checked)} /> Cadre autour de l'étiquette (à découper)</label></Field>
         {t.border && <Field label="Épaisseur du cadre (mm)"><OptNum value={t.borderWidth} onChange={(n) => set('borderWidth', n)} label="Épaisseur du cadre" /></Field>}
         <Field label="Coins arrondis (mm)"><OptNum value={t.radius} onChange={(n) => set('radius', n)} label="Coins arrondis" /></Field>
-        <Field label="Logo de la société">
+        {!ed && <><Field label="Logo de la société">
           <select value={t.logo || 'aucun'} onChange={(e) => set('logo', e.target.value as LabelTemplate['logo'])} aria-label="Logo de la société">
             <option value="aucun">Aucun</option><option value="haut">Au-dessus du texte</option><option value="bas">Sous le texte</option>
           </select>
         </Field>
-        {t.logo && t.logo !== 'aucun' && !logo && <p className="muted field full">Pas encore de logo : ajoute-le dans Paramètres → Ma société.</p>}
+        {t.logo && t.logo !== 'aucun' && !logo && <p className="muted field full">Pas encore de logo : ajoute-le dans Paramètres → Ma société.</p>}</>}
       </fieldset>
 
       <div className="form-actions">

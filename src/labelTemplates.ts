@@ -8,7 +8,7 @@ import { escHtml as esc } from './utils';
  * (enregistré dans les paramètres, donc synchronisé entre appareils).
  */
 
-export type LabelLayout = 'qr-gauche' | 'qr-dessus' | 'qr-seul' | 'code-barres' | 'texte' | 'cable' | 'libre';
+export type LabelLayout = 'qr-gauche' | 'qr-dessus' | 'qr-seul' | 'code-barres' | 'texte' | 'cable' | 'libre' | 'editeur';
 /** zones de texte réglables une à une (champs + en-tête et texte libre) */
 export type LabelPart = LabelField | 'header' | 'footer';
 export interface FieldStyle {
@@ -116,10 +116,91 @@ export interface LabelTemplate {
   sideRotate?: 0 | 90 | 270;
   /** taille du code (QR, code-barres) en % de sa taille normale (30 à 200), plafonnée à la place disponible */
   symbolSize?: number;
+  /** éditeur graphique (mise en page « editeur ») : éléments placés librement, en mm depuis le coin haut gauche */
+  elements?: LabelElement[];
   builtin?: boolean;
 }
 
-export interface SheetLabel { code: string; title: string; sub?: string; serial?: string; contents?: string; category?: string; location?: string }
+/**
+ * Élément de l'éditeur graphique : zone de texte (avec variables {nom}, {code}…), QR, code-barres, logo ou cadre.
+ * x, y, w, h en mm (boîte avant rotation) ; rot en degrés autour du centre de la boîte.
+ */
+export interface LabelElement {
+  id: string;
+  type: 'texte' | 'qr' | 'code-barres' | 'logo' | 'cadre';
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  rot?: number;
+  /** texte (zone de texte) ou contenu du code (QR, code-barres ; vide = le code de l'article) */
+  text?: string;
+  /** taille du texte (pt) : réduite d'elle-même si le texte ne tient pas dans la zone */
+  size?: number;
+  bold?: boolean;
+  italic?: boolean;
+  upper?: boolean;
+  align?: 'gauche' | 'centre' | 'droite';
+  vAlign?: 'haut' | 'centre' | 'bas';
+  font?: LabelFont;
+  /** le texte passe à la ligne dans la largeur de la zone (sinon une seule ligne, réduite si trop longue) */
+  wrap?: boolean;
+  /** texte blanc sur fond noir */
+  invert?: boolean;
+  /** cadre : épaisseur du trait (mm), rempli de noir, coins arrondis (mm) */
+  stroke?: number;
+  fill?: boolean;
+  radius?: number;
+}
+
+export interface SheetLabel {
+  code: string; title: string; sub?: string; serial?: string; contents?: string; category?: string; location?: string;
+  /** variables de l'article pour l'éditeur graphique ({marque}, {poids}…) */
+  vars?: Record<string, string>;
+}
+
+/** variables utilisables dans les zones de texte de l'éditeur graphique (exemple pour l'aperçu) */
+export const LABEL_VARS: { key: string; label: string; example: string }[] = [
+  { key: 'nom', label: 'Nom de l’article (avec n° d’unité)', example: 'Table de mix #3' },
+  { key: 'code', label: 'Code', example: 'F-S-0010-03' },
+  { key: 'serie', label: 'N° de série', example: 'SN 4521' },
+  { key: 'unite', label: 'N° d’unité (#3)', example: '#3' },
+  { key: 'article', label: 'Nom de l’article (sans n° d’unité)', example: 'Table de mix' },
+  { key: 'marque', label: 'Marque', example: 'Allen & Heath' },
+  { key: 'modele', label: 'Modèle', example: 'SQ-6' },
+  { key: 'description', label: 'Description courte', example: 'Console numérique 48 voies' },
+  { key: 'categorie', label: 'Catégorie', example: 'Son › Console' },
+  { key: 'emplacement', label: 'Emplacement', example: 'Flight F2' },
+  { key: 'depot', label: 'Dépôt', example: 'Liège' },
+  { key: 'contenu', label: 'Contenu fourni', example: 'Alimentation, housse' },
+  { key: 'poids', label: 'Poids', example: '14,5 kg' },
+  { key: 'dimensions', label: 'Dimensions', example: '73 × 52 × 20 cm' },
+  { key: 'puissance', label: 'Puissance', example: '120 W' },
+  { key: 'intensite', label: 'Intensité', example: '0,5 A' },
+  { key: 'valeur', label: 'Valeur à neuf', example: '4 500,00 €' },
+  { key: 'prix', label: 'Prix de location par jour', example: '150,00 €' },
+  { key: 'pays', label: 'Pays d’origine', example: 'GB' },
+  { key: 'controle', label: 'Dernier contrôle', example: '12/03/2026' },
+  { key: 'remarques', label: 'Remarques de l’article', example: 'Fader 3 dur' },
+  { key: 'societe', label: 'Nom de la société', example: 'Ma société' },
+  { key: 'date', label: 'Date d’impression', example: new Date().toLocaleDateString('fr-BE') },
+];
+/** valeurs d'exemple (aperçu sans article choisi) */
+export const exampleVars = (): Record<string, string> => Object.fromEntries(LABEL_VARS.map((v) => [v.key, v.example]));
+
+/** toutes les variables d'une étiquette : celles de l'article, complétées par les informations de base */
+export function labelVars(l: SheetLabel, company: string): Record<string, string> {
+  const [article, no] = splitUnitNo(l.title);
+  return {
+    nom: l.title, code: l.code, serie: l.serial || '', categorie: l.category || '', emplacement: l.location || '', contenu: l.contents || '',
+    article, unite: no.trim(), societe: company, date: new Date().toLocaleDateString('fr-BE'),
+    ...(l.vars || {}),
+  };
+}
+/** remplace les {variables} d'un texte ; une variable inconnue reste telle quelle (faute de frappe visible) */
+export function fillVars(text: string, vars: Record<string, string>): string {
+  return text.replace(/\{([a-z0-9_]+)\}/gi, (m, k: string) => (k.toLowerCase() in vars ? vars[k.toLowerCase()] : m));
+}
 
 export const LAYOUT_LABELS: Record<LabelLayout, string> = {
   'qr-gauche': 'QR à gauche, texte à droite',
@@ -129,6 +210,7 @@ export const LAYOUT_LABELS: Record<LabelLayout, string> = {
   texte: 'Texte seul, en grand (bacs, flight cases)',
   cable: 'Drapeau pour câble (QR des deux côtés du pli)',
   libre: 'Libre : QR et / ou code-barres où tu veux, à la taille voulue',
+  editeur: 'Éditeur graphique : zones de texte, QR, code-barres placés et tournés à la souris',
 };
 export const PART_LABELS: Record<LabelPart, string> = {
   header: 'Texte libre en haut', title: 'Nom de l’article', code: 'Code', serial: 'N° de série', category: 'Catégorie',
@@ -166,6 +248,14 @@ export const BUILTIN_TEMPLATES: LabelTemplate[] = [
     styles: { company: { zone: 'bas', size: 160, bold: false }, code: { zone: 'droite', read: 'monte', size: 110, bold: false } } }),
   std({ id: 'a4-carre-38', name: 'Planche A4 — 35 étiquettes carrées 38 × 38 mm : QR au centre, texte dessous et code sur le côté', sheet: 'a4', w: 38, h: 38, cols: 5, rows: 7, marginTop: 15.5, marginLeft: 7, gapX: 2, gapY: 0, layout: 'qr-seul', fields: ['company', 'code'], radius: 3, padding: 2, gap: 1,
     styles: { company: { zone: 'bas', size: 170, bold: false }, code: { zone: 'droite', read: 'monte', size: 120, bold: false } } }),
+  std({ id: 'editeur-50', name: 'Rouleau — 50 × 25 mm, éditeur graphique (exemple à dupliquer)', sheet: 'rouleau', w: 50, h: 25, layout: 'editeur', fields: [], radius: 2, elements: [
+    { id: 'qr', type: 'qr', x: 1.5, y: 1.5, w: 17, h: 17 },
+    { id: 'code', type: 'texte', text: '{code}', x: 1.5, y: 19, w: 17, h: 4.5, size: 6.5, bold: true, align: 'centre', wrap: false },
+    { id: 'nom', type: 'texte', text: '{nom}', x: 20.5, y: 1.5, w: 28, h: 9, size: 10, bold: true, vAlign: 'haut' },
+    { id: 'marque', type: 'texte', text: '{marque} {modele}', x: 20.5, y: 10.5, w: 28, h: 4.5, size: 7, wrap: false, vAlign: 'haut' },
+    { id: 'ligne', type: 'cadre', x: 20.5, y: 16, w: 28, h: 0.3, fill: true },
+    { id: 'societe', type: 'texte', text: '{societe}', x: 20.5, y: 17, w: 28, h: 6.5, size: 6.5, wrap: false, vAlign: 'bas', align: 'droite' },
+  ] }),
   std({ id: 'cable', name: 'Drapeau pour câble — 100 × 19 mm (rouleau)', sheet: 'rouleau', w: 100, h: 19, layout: 'cable', fields: ['title', 'code'] }),
   // Brother PT-P750W : tous les rubans TZe (impression directe en USB)
   std({ id: 'pt-3.5', textScale: 120,  name: 'PT-P750W — ruban 3,5 mm (code seul)', sheet: 'ruban', device: 'ptouch', w: 30, h: 3.5, layout: 'libre', symbol: 'aucun', fields: ['code'], padding: 0.5, styles: { code: { size: 140, wrap: false } } }),
@@ -388,7 +478,18 @@ function tuneCss(t: LabelTemplate, base: number): string {
   return out.join('\n');
 }
 
+/** éditeur graphique : chaque élément est placé en absolu sur l'étiquette */
+function editorCss(t: LabelTemplate): string {
+  return `.lab.editeur{width:${t.w}mm;height:${t.h}mm;box-sizing:border-box;position:relative;overflow:hidden;color:#000;background:#fff;font-family:${FONT_CSS[t.font || 'systeme']};${t.border ? `border:${t.borderWidth ?? 0.3}mm solid #000;` : ''}${t.radius ? `border-radius:${t.radius}mm;` : ''}}
+.lab.editeur .el{position:absolute;box-sizing:border-box;transform-origin:50% 50%}
+.lab.editeur .el-t{display:flex;flex-direction:column;overflow:hidden;line-height:1.12}
+.lab.editeur .el-t .f-el{max-width:100%}
+.lab.editeur .el-qr svg,.lab.editeur .el-bc svg{width:100%;height:100%;display:block}
+.lab.editeur .el-logo img{width:100%;height:100%;object-fit:contain;display:block}`;
+}
+
 export function labelCss(t0: LabelTemplate): string {
+  if (t0.layout === 'editeur') return editorCss(t0);
   // ruban d'étiqueteuse : tout est calculé sur la largeur imprimable, centrée dans la largeur du ruban
   const t = { ...t0, h: printableHeight(t0) };
   const my = (t0.h - t.h) / 2;
@@ -438,6 +539,19 @@ function zoneCss(t: LabelTemplate, my: number): string {
 export function fitLabels(root: ParentNode) {
   const labels = Array.from(root.querySelectorAll<HTMLElement>('.labz, .lab')).filter((el) => !el.parentElement?.closest('.labz'));
   for (const lab of labels) {
+    // éditeur graphique : chaque zone de texte est réduite seule jusqu'à tenir dans son cadre
+    if (lab.classList.contains('editeur')) {
+      for (const box of Array.from(lab.querySelectorAll<HTMLElement>('.el-t'))) {
+        const tx = box.querySelector<HTMLElement>('.f-el');
+        if (!tx) continue;
+        tx.style.fontSize = '';
+        const b = parseFloat(getComputedStyle(tx).fontSize);
+        let k = 1;
+        const out = () => box.scrollHeight > box.clientHeight + 1 || box.scrollWidth > box.clientWidth + 1 || tx.scrollWidth > tx.clientWidth + 1;
+        while (out() && k > 0.2) { k *= 0.92; tx.style.fontSize = (b * k).toFixed(2) + 'px'; }
+      }
+      continue;
+    }
     const texts = Array.from(lab.querySelectorAll<HTMLElement>('[class^="f-"],[class*=" f-"]'));
     if (!texts.length) continue;
     // tailles d'origine (celles du modèle) : un nouvel ajustement repart toujours d'elles
@@ -481,7 +595,56 @@ export const sideLayout = (t: Pick<LabelTemplate, 'layout' | 'symbolPos' | 'symb
 const isBelow = (t: LabelTemplate, p: LabelPart) => sideLayout(t) && t.styles?.[p]?.place === 'dessous';
 const hasBelow = (t: LabelTemplate) => sideLayout(t) && (['header', 'footer', ...t.fields] as LabelPart[]).some((p) => isBelow(t, p));
 
+/** étiquette de l'éditeur graphique */
+function editorHtml(t: LabelTemplate, l: SheetLabel, company: string, qrPayload: (code: string) => string, logo?: string): string {
+  const v = labelVars(l, company);
+  // ruban : les positions partent du haut de la zone imprimable
+  const my = (t.h - printableHeight(t)) / 2;
+  const els = (t.elements || []).map((e) => {
+    const box = `left:${e.x.toFixed(2)}mm;top:${(e.y + my).toFixed(2)}mm;width:${e.w.toFixed(2)}mm;height:${e.h.toFixed(2)}mm${e.rot ? `;transform:rotate(${e.rot}deg)` : ''}`;
+    if (e.type === 'texte') {
+      const s = fillVars(e.text || '', v);
+      if (!s.trim()) return '';
+      const a = e.align === 'droite' ? 'right' : e.align === 'centre' ? 'center' : 'left';
+      const st = [`font-weight:${e.bold ? 700 : 400}`, e.italic ? 'font-style:italic' : '', e.upper ? 'text-transform:uppercase' : '',
+        e.font ? `font-family:${FONT_CSS[e.font]}` : '', `white-space:${e.wrap === false ? 'pre' : 'pre-wrap'}`, e.wrap === false ? '' : 'overflow-wrap:anywhere'].filter(Boolean).join(';');
+      const just = e.vAlign === 'haut' ? 'flex-start' : e.vAlign === 'bas' ? 'flex-end' : 'center';
+      return `<div class="el el-t" style="${box};font-size:${(e.size || 8).toFixed(1)}pt;justify-content:${just};text-align:${a};align-items:${a === 'left' ? 'flex-start' : a === 'right' ? 'flex-end' : 'center'}${e.invert ? ';background:#000;color:#fff' : ''}"><div class="f-el" style="${st}">${esc(s)}</div></div>`;
+    }
+    if (e.type === 'qr') return `<div class="el el-qr" style="${box}">${qrSvg(e.text?.trim() ? fillVars(e.text, v) : qrPayload(l.code), 100, 0)}</div>`;
+    if (e.type === 'code-barres') return `<div class="el el-bc" style="${box}">${code128Svg(e.text?.trim() ? fillVars(e.text, v) : l.code)}</div>`;
+    if (e.type === 'logo') return logo ? `<div class="el el-logo" style="${box}"><img src="${esc(logo)}" alt=""></div>` : '';
+    return `<div class="el el-cadre" style="${box};border:${e.fill ? 0 : (e.stroke ?? 0.3)}mm solid #000;${e.fill ? 'background:#000;' : ''}${e.radius ? `border-radius:${e.radius}mm` : ''}"></div>`;
+  });
+  return `<div class="lab editeur">${els.join('')}</div>`;
+}
+
+/**
+ * Passage à l'éditeur graphique : les informations du modèle actuel deviennent des éléments placés
+ * (QR à gauche, une zone de texte par information), pour partir d'une base proche de ce qui existait.
+ */
+export function elementsFrom(t: LabelTemplate): LabelElement[] {
+  const h = printableHeight(t), pad = Math.min(1.5, h * 0.1);
+  const out: LabelElement[] = [];
+  const id = () => Math.random().toString(36).slice(2, 10);
+  const withQr = t.layout !== 'texte' && !(t.layout === 'libre' && t.symbol === 'aucun') && h >= 8;
+  const q = withQr ? Math.min(h - 2 * pad, t.w * 0.45) : 0;
+  if (withQr) out.push({ id: id(), type: t.layout === 'code-barres' ? 'code-barres' : 'qr', x: pad, y: pad, w: t.layout === 'code-barres' ? t.w - 2 * pad : q, h: t.layout === 'code-barres' ? h * 0.4 : q });
+  const VAR: Record<string, string> = { title: '{nom}', code: '{code}', serial: 'n° {serie}', category: '{categorie}', location: '{emplacement}', contents: '+ {contenu}', company: '{societe}' };
+  const texts = [...(t.header ? [t.header] : []), ...t.fields.map((f) => VAR[f]), ...(t.footer ? [t.footer] : [])];
+  const bc = t.layout === 'code-barres';
+  const x0 = withQr && !bc ? pad + q + 1.5 : pad, y0 = bc ? pad + h * 0.4 + 1 : pad;
+  const lh = Math.max(2, (h - y0 - pad) / Math.max(1, texts.length));
+  const base = Math.max(5, Math.min(16, h * 0.23)) * ((t.textScale || 100) / 100);
+  texts.forEach((text, i) => out.push({
+    id: id(), type: 'texte', text, x: x0, y: y0 + i * lh, w: Math.max(4, t.w - x0 - pad), h: lh,
+    size: Math.round(base * (i === 0 ? 1 : 0.8) * 10) / 10, bold: text === '{nom}' || text === '{code}', wrap: false, align: bc ? 'centre' : 'gauche',
+  }));
+  return out;
+}
+
 export function labelHtml(t: LabelTemplate, l: SheetLabel, company: string, qrPayload: (code: string) => string = (c) => c, logo?: string): string {
+  if (t.layout === 'editeur') return editorHtml(t, l, company, qrPayload, logo);
   const img = logo && t.logo && t.logo !== 'aucun' ? `<img class="logo" src="${esc(logo)}" alt="">` : '';
   const allLines = lines(t, l, company);
   const all = allLines.filter((x) => !zoneOf(t, x.part));
