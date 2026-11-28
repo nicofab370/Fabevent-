@@ -23,7 +23,26 @@ export interface FieldStyle {
   prefix?: string;
   /** mise en page libre, code à gauche ou à droite : à côté du code (défaut) ou dessous, sur toute la largeur */
   place?: 'cote' | 'dessous';
+  /**
+   * bande où le texte est imprimé, quelle que soit la mise en page : au centre (avec le code, défaut),
+   * en haut ou en bas sur toute la largeur, à gauche ou à droite sur toute la hauteur (texte tourné)
+   */
+  zone?: LabelZone;
+  /** texte d'un côté (gauche, droite) : sens de lecture ; défaut = de bas en haut à gauche, de haut en bas à droite */
+  read?: 'monte' | 'descend';
 }
+export type LabelZone = 'centre' | 'haut' | 'bas' | 'gauche' | 'droite';
+export const ZONE_LABELS: Record<LabelZone, string> = {
+  centre: 'Au centre (avec le code)', haut: 'En haut (toute la largeur)', bas: 'En bas (toute la largeur)',
+  gauche: 'À gauche (tourné)', droite: 'À droite (tourné)',
+};
+/** bande d'une zone de texte (undefined = au centre, comme avant) */
+const zoneOf = (t: LabelTemplate, p: LabelPart): Exclude<LabelZone, 'centre'> | undefined => { const z = t.styles?.[p]?.zone; return z && z !== 'centre' ? z : undefined; };
+const usedParts = (t: LabelTemplate): LabelPart[] => [...(t.header ? ['header' as LabelPart] : []), ...t.fields, ...(t.footer ? ['footer' as LabelPart] : [])];
+/** sens de lecture d'un texte de côté : monte (de bas en haut) ou descend (de haut en bas) */
+const readOf = (t: LabelTemplate, p: LabelPart | undefined, z: 'gauche' | 'droite') => (p && t.styles?.[p]?.read) || (z === 'gauche' ? 'monte' : 'descend');
+/** au moins une zone de texte est placée en haut, en bas ou sur un côté */
+export const hasZones = (t: LabelTemplate) => usedParts(t).some((p) => zoneOf(t, p));
 export type LabelFont = 'systeme' | 'arial' | 'etroite' | 'serif' | 'mono';
 export type LabelDevice = 'ptouch' | 'dymo-lm' | 'dymo-lw' | 'autre';
 export const DEVICE_LABELS: Record<LabelDevice, string> = {
@@ -143,6 +162,10 @@ export const BUILTIN_TEMPLATES: LabelTemplate[] = [
   std({ id: 'rouleau-62', name: 'Rouleau — 62 × 29 mm (Brother QL)', sheet: 'rouleau', w: 62, h: 29, layout: 'qr-gauche', fields: ['title', 'code', 'serial', 'company'] }),
   std({ id: 'rouleau-102', name: 'Rouleau — 102 × 51 mm, QR au-dessus (Zebra, Dymo XL)', sheet: 'rouleau', w: 102, h: 51, layout: 'qr-dessus', fields: ['title', 'code', 'serial', 'location', 'company'] }),
   std({ id: 'rouleau-57', name: 'Rouleau — 57 × 32 mm, code-barres', sheet: 'rouleau', w: 57, h: 32, layout: 'code-barres', fields: ['title', 'code'] }),
+  std({ id: 'carre-30', name: 'Rouleau — 30 × 30 mm carré : QR au centre, texte dessous et code sur le côté', sheet: 'rouleau', w: 30, h: 30, layout: 'qr-seul', fields: ['company', 'code'], radius: 3, padding: 1.5, gap: 0.8,
+    styles: { company: { zone: 'bas', size: 160, bold: false }, code: { zone: 'droite', read: 'monte', size: 110, bold: false } } }),
+  std({ id: 'a4-carre-38', name: 'Planche A4 — 35 étiquettes carrées 38 × 38 mm : QR au centre, texte dessous et code sur le côté', sheet: 'a4', w: 38, h: 38, cols: 5, rows: 7, marginTop: 15.5, marginLeft: 7, gapX: 2, gapY: 0, layout: 'qr-seul', fields: ['company', 'code'], radius: 3, padding: 2, gap: 1,
+    styles: { company: { zone: 'bas', size: 170, bold: false }, code: { zone: 'droite', read: 'monte', size: 120, bold: false } } }),
   std({ id: 'cable', name: 'Drapeau pour câble — 100 × 19 mm (rouleau)', sheet: 'rouleau', w: 100, h: 19, layout: 'cable', fields: ['title', 'code'] }),
   // Brother PT-P750W : tous les rubans TZe (impression directe en USB)
   std({ id: 'pt-3.5', textScale: 120,  name: 'PT-P750W — ruban 3,5 mm (code seul)', sheet: 'ruban', device: 'ptouch', w: 30, h: 3.5, layout: 'libre', symbol: 'aucun', fields: ['code'], padding: 0.5, styles: { code: { size: 140, wrap: false } } }),
@@ -387,7 +410,57 @@ export function labelCss(t0: LabelTemplate): string {
 .lab.code-barres .tx{text-align:center}
 .lab.texte{flex-direction:column;justify-content:center}
 .lab.cable{align-items:center;justify-content:space-between}.lab.cable .tx{flex:1;text-align:center}.lab.cable .fold{border-left:0.3mm dashed #999;align-self:stretch}
-${tuneCss(t, base)}${fillCss(t)}${my > 0 ? `\n.lab{padding-top:${(my + (t.padding ?? 1.5)).toFixed(2)}mm;padding-bottom:${(my + (t.padding ?? 1.5)).toFixed(2)}mm}` : ''}`;
+${tuneCss(t, base)}${fillCss(t)}${my > 0 ? `\n.lab{padding-top:${(my + (t.padding ?? 1.5)).toFixed(2)}mm;padding-bottom:${(my + (t.padding ?? 1.5)).toFixed(2)}mm}` : ''}${zoneCss(t0, my)}`
+    // les réglages des zones de texte valent aussi dans les bandes autour de l'étiquette
+    .replace(/\.lab \.f-/g, hasZones(t0) ? ':is(.lab,.labz) .f-' : '.lab .f-');
+}
+
+/** bandes de texte autour de l'étiquette (haut, bas, gauche et droite tournés) */
+function zoneCss(t: LabelTemplate, my: number): string {
+  if (!hasZones(t)) return '';
+  const pad = t.padding ?? 1.5, gap = t.gap ?? 1;
+  const a = t.align === 'gauche' ? 'left' : t.align === 'droite' ? 'right' : 'center';
+  return `
+.labz{width:${t.w}mm;height:${t.h}mm;box-sizing:border-box;padding:${(pad + my).toFixed(2)}mm ${pad}mm;overflow:hidden;display:flex;flex-direction:column;gap:${gap}mm;font-family:${FONT_CSS[t.font || 'systeme']};color:#000;background:#fff;${t.border ? `border:${t.borderWidth ?? 0.3}mm solid #000;` : ''}${t.radius ? `border-radius:${t.radius}mm;` : ''}}
+.labz>.zmid{flex:1 1 0;min-height:0;display:flex;gap:${gap}mm}
+.labz .lab{width:auto;height:auto;flex:1 1 0;min-width:0;min-height:0;padding:0!important;border:0;border-radius:0;outline:0}
+.labz .zt{flex:none;display:flex;flex-direction:column;justify-content:center;min-width:0;min-height:0;overflow:hidden;text-align:${a}}
+.labz .zt div{line-height:1.12;overflow-wrap:break-word}
+.labz .z-gauche,.labz .z-droite{writing-mode:vertical-rl;text-orientation:mixed;max-height:100%}
+.labz .z-monte{transform:rotate(180deg)}`;
+}
+
+/**
+ * Le texte ne se coupe plus : dans chaque étiquette, s'il dépasse (trop long, trop de lignes),
+ * toutes les tailles de texte de l'étiquette sont réduites ensemble jusqu'à ce qu'il tienne (35 % au plus petit).
+ * Autonome (aucune dépendance) : aussi injectée telle quelle dans la page d'impression.
+ */
+export function fitLabels(root: ParentNode) {
+  const labels = Array.from(root.querySelectorAll<HTMLElement>('.labz, .lab')).filter((el) => !el.parentElement?.closest('.labz'));
+  for (const lab of labels) {
+    const texts = Array.from(lab.querySelectorAll<HTMLElement>('[class^="f-"],[class*=" f-"]'));
+    if (!texts.length) continue;
+    // tailles d'origine (celles du modèle) : un nouvel ajustement repart toujours d'elles
+    texts.forEach((el) => { el.style.fontSize = ''; });
+    const base = texts.map((el) => parseFloat(getComputedStyle(el).fontSize));
+    const boxes = Array.from(lab.querySelectorAll<HTMLElement>('.tx, .zt'));
+    const over = (el: HTMLElement) => el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1;
+    // nom raccourci par « … » (partie .nm) : compte aussi comme du texte qui dépasse
+    const wide = (el: HTMLElement) => el.scrollWidth > el.clientWidth + 1 || Array.from(el.querySelectorAll<HTMLElement>('.nm')).some((n) => n.scrollWidth > n.clientWidth + 1);
+    texts.forEach((el, i) => { el.style.fontSize = base[i] + 'px'; });
+    // 1) une ligne trop longue : seule cette ligne rapetisse (le code et le reste gardent leur taille)
+    const own = base.map(() => 1);
+    texts.forEach((el, i) => {
+      while (wide(el) && own[i] > 0.35) { own[i] *= 0.92; el.style.fontSize = (base[i] * own[i]).toFixed(2) + 'px'; }
+    });
+    // 2) l'étiquette déborde encore (trop de lignes) : tout le texte rapetisse ensemble
+    const overflowing = () => over(lab) || boxes.some(over) || texts.some(wide);
+    let k = 1;
+    while (overflowing() && k > 0.35) {
+      k *= 0.92;
+      texts.forEach((el, i) => { el.style.fontSize = (base[i] * own[i] * k).toFixed(2) + 'px'; });
+    }
+  }
 }
 
 /** une étiquette (HTML) */
@@ -410,7 +483,8 @@ const hasBelow = (t: LabelTemplate) => sideLayout(t) && (['header', 'footer', ..
 
 export function labelHtml(t: LabelTemplate, l: SheetLabel, company: string, qrPayload: (code: string) => string = (c) => c, logo?: string): string {
   const img = logo && t.logo && t.logo !== 'aucun' ? `<img class="logo" src="${esc(logo)}" alt="">` : '';
-  const all = lines(t, l, company);
+  const allLines = lines(t, l, company);
+  const all = allLines.filter((x) => !zoneOf(t, x.part));
   const div = (x: { cls: string; text: string }) => `<div class="${x.cls}">${titleHtml(x)}</div>`;
   const tx = `<div class="tx">${t.logo === 'haut' ? img : ''}${all.filter((x) => !isBelow(t, x.part)).map(div).join('')}${t.logo === 'bas' ? img : ''}</div>`;
   const below = all.filter((x) => isBelow(t, x.part));
@@ -424,7 +498,15 @@ export function labelHtml(t: LabelTemplate, l: SheetLabel, company: string, qrPa
     : t.layout === 'code-barres' ? `<div class="bc">${code128Svg(l.code)}</div>${tx}`
       : t.layout === 'cable' ? `${qr()}${tx}<div class="fold"></div>${tx}${qr()}`
         : `${qr()}${tx}`;
-  return `<div class="lab ${t.layout}">${inner}</div>`;
+  const core = `<div class="lab ${t.layout}">${inner}</div>`;
+  if (!hasZones(t)) return core;
+  // bandes autour : en haut, en bas (toute la largeur), à gauche et à droite (toute la hauteur, texte tourné)
+  const band = (z: Exclude<LabelZone, 'centre'>) => {
+    const xs = allLines.filter((x) => zoneOf(t, x.part) === z);
+    const dir = z === 'gauche' || z === 'droite' ? ` z-${readOf(t, xs[0]?.part, z)}` : '';
+    return xs.length ? `<div class="zt z-${z}${dir}">${xs.map(div).join('')}</div>` : '';
+  };
+  return `<div class="labz">${band('haut')}<div class="zmid">${band('gauche')}${core}${band('droite')}</div>${band('bas')}</div>`;
 }
 
 /** page complète à imprimer ; `skip` laisse vides les premières étiquettes d'une planche déjà entamée */
@@ -441,8 +523,8 @@ export function labelSheetHtml(t: LabelTemplate, labels: SheetLabel[], company: 
 .sheet{display:grid;grid-template-columns:repeat(${cols},${t.w}mm);grid-auto-rows:${t.h}mm;column-gap:${a4 ? t.gapX || 0 : 0}mm;row-gap:${a4 ? t.gapY || 0 : 0}mm;padding:${a4 ? `${t.marginTop || 0}mm 0 0 ${t.marginLeft || 0}mm` : 0};break-after:page;box-sizing:border-box}
 .sheet:last-child{break-after:auto}
 ${labelCss(t)}
-@media screen{.lab{outline:1px dashed #ccc}.sheet{margin-bottom:6mm}}`;
-  return `<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Étiquettes</title><style>${css}</style></head><body>${pages.map((p) => `<div class="sheet">${p.join('')}</div>`).join('')}</body></html>`;
+@media screen{.lab,.labz{outline:1px dashed #ccc}.labz .lab{outline:0}.sheet{margin-bottom:6mm}}`;
+  return `<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Étiquettes</title><style>${css}</style></head><body>${pages.map((p) => `<div class="sheet">${p.join('')}</div>`).join('')}<script>(${fitLabels.toString()})(document)</script></body></html>`;
 }
 
 /** la planche tient-elle sur une feuille A4 (210 × 297 mm) ? */

@@ -1,6 +1,7 @@
-import { useId, useState } from 'react';
+import { useId, useLayoutEffect, useRef, useState } from 'react';
 import {
   ALL_FIELDS, DEVICE_LABELS, DEVICE_TAPES, FIELD_LABELS, FONT_LABELS, printableHeight, qrSizeMm, sideLayout, type LabelDevice, LAYOUT_LABELS, PART_LABELS, fitsA4, labelCss, labelHtml, perSheet,
+  ZONE_LABELS, fitLabels, type LabelZone,
   type FieldStyle, type LabelField, type LabelFont, type LabelLayout, type LabelPart, type LabelTemplate, type SheetLabel,
 } from '../labelTemplates';
 import { Field, Modal, NumInput } from './ui';
@@ -10,8 +11,11 @@ export function LabelPreview({ t, label, company, qrPayload, logo, zoom = 1 }: {
   // un style par aperçu : plusieurs aperçus de modèles différents peuvent être sur la même page
   const scope = 'ltp-' + useId().replace(/[^a-zA-Z0-9_-]/g, '');
   const css = labelCss(t).replace(/\.lab/g, `.${scope} .lab`);
+  const ref = useRef<HTMLDivElement>(null);
+  // texte trop long : réduit jusqu'à tenir, comme à l'impression
+  useLayoutEffect(() => { if (ref.current) fitLabels(ref.current); });
   return (
-    <div className={'lt-preview ' + scope} aria-label="Aperçu de l'étiquette">
+    <div className={'lt-preview ' + scope} aria-label="Aperçu de l'étiquette" ref={ref}>
       <style>{css}</style>
       <div style={zoom !== 1 ? { zoom } : undefined} dangerouslySetInnerHTML={{ __html: labelHtml(t, label, company, qrPayload, logo) }} />
     </div>
@@ -274,7 +278,20 @@ function PartStyle({ part, st, canPlace, onChange }: { part: LabelPart; st: Fiel
   const name = PART_LABELS[part];
   return (
     <div className="lt-part">
-      {canPlace && (
+      <label className="check-row">Où
+        <select value={st.zone || 'centre'} onChange={(e) => onChange({ zone: e.target.value === 'centre' ? undefined : e.target.value as LabelZone })} aria-label={`Où : ${name}`} style={{ width: 'auto' }}>
+          {(Object.keys(ZONE_LABELS) as LabelZone[]).map((z) => <option key={z} value={z}>{ZONE_LABELS[z]}</option>)}
+        </select>
+      </label>
+      {(st.zone === 'gauche' || st.zone === 'droite') && (
+        <label className="check-row">Sens de lecture
+          <select value={st.read || (st.zone === 'gauche' ? 'monte' : 'descend')} onChange={(e) => onChange({ read: e.target.value as FieldStyle['read'] })} aria-label={`Sens de lecture : ${name}`} style={{ width: 'auto' }}>
+            <option value="monte">De bas en haut</option>
+            <option value="descend">De haut en bas</option>
+          </select>
+        </label>
+      )}
+      {canPlace && (!st.zone || st.zone === 'centre') && (
         <label className="check-row">Position
           <select value={st.place || 'cote'} onChange={(e) => onChange({ place: e.target.value === 'dessous' ? 'dessous' : undefined })} aria-label={`Position : ${name}`} style={{ width: 'auto' }}>
             <option value="cote">À côté du code</option>
