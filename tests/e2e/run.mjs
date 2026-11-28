@@ -1496,6 +1496,11 @@ await step('Document : PDF téléchargeable (vrai fichier PDF)', async () => {
   expect(dl.suggestedFilename().endsWith('.pdf'), 'nom en .pdf');
   expect(buf.subarray(0, 5).toString() === '%PDF-', 'fichier PDF');
   expect(pdfPages(buf) >= 1 && buf.length > 20000, `PDF avec du contenu (${pdfPages(buf)} page(s), ${buf.length} octets)`);
+  const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
+  const pdoc = await pdfjs.getDocument({ data: new Uint8Array(buf), standardFontDataUrl: resolve('node_modules/pdfjs-dist/standard_fonts/') }).promise;
+  let extracted = '';
+  for (let i = 1; i <= pdoc.numPages; i++) extracted += (await (await pdoc.getPage(i)).getTextContent()).items.map((t) => t.str).join('');
+  expect(extracted.length > 100 && /devis/i.test(extracted) && /total/i.test(extracted), `texte du PDF sélectionnable/extractible (${extracted.length} caractères extraits : ${extracted.slice(0, 80).replace(/\s+/g, ' ')}…)`);
 });
 
 await step('Email : brouillon .eml avec le PDF joint, statut « Envoyé »', async () => {
