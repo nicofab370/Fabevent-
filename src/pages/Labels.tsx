@@ -12,7 +12,8 @@ import { categoryLabel } from '../categories';
 import PtouchPanel, { type LabelData } from '../components/PtouchPanel';
 import { LabelPreview, LabelTemplateEditor } from '../components/LabelTemplateEditor';
 import LabelDevicePanel from '../components/LabelDevicePanel';
-import { BUILTIN_TEMPLATES, DEVICE_LABELS, LAYOUT_LABELS, emptyTemplate, exampleVars, labelSheetHtml, perSheet, type LabelTemplate, type SheetLabel } from '../labelTemplates';
+import { LabelFormatSelect, printLabelSheet } from '../components/LabelFormatSelect';
+import { BUILTIN_TEMPLATES, DEVICE_LABELS, LAYOUT_LABELS, emptyTemplate, exampleVars, perSheet, type LabelTemplate, type SheetLabel } from '../labelTemplates';
 import { equipmentLabelVars } from '../labelVars';
 
 /** identifiant d'un modèle (standard ou personnel), ou l'étiqueteuse PT-P750W */
@@ -37,9 +38,6 @@ export default function Labels() {
   const cats = useLiveQuery(() => db.categories.toArray(), []) || [];
   const mine = settings.labelTemplates || [];
   const templates = [...BUILTIN_TEMPLATES, ...mine];
-  // modèles standard masqués (Modèles de documents → Étiquettes) : absents de la liste, sauf celui en cours
-  const hiddenSet = new Set(settings.labelHidden || []);
-  const shown = (l: LabelTemplate[]) => l.filter((t) => !hiddenSet.has(t.id) || t.id === format);
   const tpl = format === 'ptouch' ? undefined : templates.find((t) => t.id === format) || BUILTIN_TEMPLATES[0];
   const saveTemplates = async (list: LabelTemplate[]) => { const s = await getSettings(); await db.settings.put({ ...s, labelTemplates: list }); };
   const qrLink = !!settings.qrLink;
@@ -73,11 +71,7 @@ export default function Labels() {
   const print = async () => {
     if (!tpl) return;
     const labels = await collect(true);
-    const w = window.open('', '_blank');
-    if (!w) return alert('Autorise les fenêtres pop-up pour imprimer.');
-    w.document.write(labelSheetHtml(tpl, labels, settings.company.name, payload, tpl.sheet === 'a4' ? skip : 0, settings.company.logo));
-    w.document.close();
-    setTimeout(() => w.print(), 300);
+    printLabelSheet(tpl, labels, settings.company.name, payload, skip, settings.company.logo);
   };
 
   /** article pour l'aperçu : le premier coché, sinon un exemple */
@@ -91,13 +85,7 @@ export default function Labels() {
   return (
     <>
       <PageHead title="Étiquettes QR">
-        <select aria-label="Format d'étiquette" value={tpl ? tpl.id : 'ptouch'} onChange={(e) => pickFormat(e.target.value as Format)} style={{ width: 'auto', maxWidth: '100%' }}>
-          {mine.length > 0 && <optgroup label="Mes modèles">{mine.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</optgroup>}
-          {shown(BUILTIN_TEMPLATES.filter((t) => !t.device)).length > 0 && <optgroup label="Planches A4 et rouleaux">{shown(BUILTIN_TEMPLATES.filter((t) => !t.device)).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</optgroup>}
-          <optgroup label="Brother PT-P750W (ruban TZe)">{shown(BUILTIN_TEMPLATES.filter((t) => t.device === 'ptouch')).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
-            <option value="ptouch">PT-P750W — réglages simples (ancien mode)</option></optgroup>
-          {shown(BUILTIN_TEMPLATES.filter((t) => t.device === 'dymo-lm' || t.device === 'dymo-lw')).length > 0 && <optgroup label="Dymo">{shown(BUILTIN_TEMPLATES.filter((t) => t.device === 'dymo-lm' || t.device === 'dymo-lw')).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</optgroup>}
-        </select>
+        <LabelFormatSelect value={tpl ? tpl.id : 'ptouch'} onChange={pickFormat} mine={mine} hidden={settings.labelHidden} />
         {tpl && <button disabled={!total} onClick={print}>Imprimer {total || ''} étiquette(s)</button>}
       </PageHead>
       {tpl && (

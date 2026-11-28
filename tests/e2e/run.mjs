@@ -507,6 +507,7 @@ await step('Étiquette depuis la fiche et la modification d\'un article (unités
   await page.locator('table.list tr', { hasText: 'En service' }).first().locator('button:has-text("Étiquette")').click();
   await page.waitForSelector('.modal .unit-picks');
   expect(await page.locator('.modal .unit-picks input:checked').count() === 1, 'seule l\'unité choisie est cochée');
+  await page.selectOption('.modal select[aria-label="Format d\'étiquette"]', 'ptouch');
   await page.click('.modal .ptouch button:has-text("sur la PT-P750W")');
   await page.waitForSelector('.modal .ptouch [role=status]:has-text("1 étiquette(s) imprimée(s)")', { timeout: 20000 });
   await page.click('.modal button[aria-label=Fermer]');
@@ -519,6 +520,14 @@ await step('Étiquette depuis la fiche et la modification d\'un article (unités
   await page.fill('.modal input[aria-label="Nombre d\'exemplaires"]', '2');
   await page.click('.modal .ptouch button:has-text("sur la PT-P750W")');
   await page.waitForSelector(`.modal .ptouch [role=status]:has-text("${n * 2} étiquette(s) imprimée(s)")`, { timeout: 30000 });
+  // un autre modèle choisi dans la fenêtre : aperçu et impression avec ce modèle
+  await page.selectOption('.modal select[aria-label="Format d\'étiquette"]', 'editeur-50');
+  await page.waitForSelector('.modal .lt-preview .lab.editeur');
+  const [popup] = await Promise.all([page.waitForEvent('popup'), page.click('.modal button:has-text("Imprimer")')]);
+  await popup.waitForLoadState();
+  expect(await popup.locator('.lab.editeur').count() === n * 2, 'impression avec le modèle choisi');
+  await popup.close();
+  await page.selectOption('.modal select[aria-label="Format d\'étiquette"]', 'a4-24');
   await page.click('.modal button[aria-label=Fermer]');
 });
 
