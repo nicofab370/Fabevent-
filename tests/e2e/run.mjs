@@ -389,6 +389,56 @@ await step('Étiquettes : autres mises en page (code-barres) et modèle personne
   expect(await sel.locator('option', { hasText: 'Bacs entrepôt' }).count() === 0, 'modèle supprimé');
 });
 
+await step('Étiquettes : éditeur graphique (zones de texte déplacées, tournées, variables de l\'article)', async () => {
+  await go('etiquettes');
+  const sel = page.locator('select[aria-label="Format d\'étiquette"]');
+  await sel.selectOption('a4-24');
+  await page.click('button:text-is("+ Nouveau modèle")');
+  const m = page.locator('.modal');
+  await m.locator('input[aria-label="Nom du modèle"]').fill('Graphique');
+  await m.locator('select[aria-label="Mise en page"]').selectOption('editeur');
+  // les informations du modèle deviennent des éléments placés
+  expect(await m.locator('.lc-el').count() >= 3, 'éléments créés depuis le modèle');
+  await m.locator('button[aria-label="Ajouter : Texte"]').click();
+  const ta = m.locator('textarea[aria-label="Texte de la zone"]');
+  await ta.fill('Poids : ');
+  await m.locator('.lc-vars button', { hasText: /^Poids$/ }).click();
+  expect((await ta.inputValue()) === 'Poids : {poids}', `variable insérée (${await ta.inputValue()})`);
+  // glisser l'élément choisi de 5 mm vers la droite
+  const box = m.locator('.lc-el.on');
+  const before = Number(await m.locator('input[aria-label="Position X"]').inputValue());
+  const b = await box.boundingBox();
+  const k = (await m.locator('.lc-stage').boundingBox()).width / 70;
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(b.x + b.width / 2 + 2.6 * k, b.y + b.height / 2, { steps: 4 });
+  await page.mouse.move(b.x + b.width / 2 + 5.1 * k, b.y + b.height / 2 + 0.1, { steps: 4 });
+  await page.mouse.up();
+  const after = Number(await m.locator('input[aria-label="Position X"]').inputValue());
+  expect(Math.abs(after - before - 5) < 0.6, `déplacé de 5 mm (${before} → ${after})`);
+  // poignée de rotation : vers la droite du centre = 90°
+  const c = await m.locator('.lc-el.on').boundingBox();
+  const h = await m.locator('.lc-el.on .lc-h.rot').boundingBox();
+  await page.mouse.move(h.x + h.width / 2, h.y + h.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(c.x + c.width / 2 + 40, c.y + c.height / 2 + 1, { steps: 6 });
+  await page.mouse.up();
+  expect((await m.locator('input[aria-label="Rotation"]').inputValue()) === '90', `tourné à 90° (${await m.locator('input[aria-label="Rotation"]').inputValue()})`);
+  await m.locator('button:text-is("Enregistrer le modèle")').click();
+  await page.waitForTimeout(400);
+  expect((await sel.locator('option:checked').innerText()) === 'Graphique', 'modèle graphique choisi');
+  await page.click('text=Tout cocher');
+  const [popup] = await Promise.all([page.waitForEvent('popup'), page.click('button:has-text("Imprimer")')]);
+  await popup.waitForLoadState();
+  expect(await popup.locator('.lab.editeur').count() > 3, 'étiquettes graphiques imprimées');
+  const rotated = await popup.locator('.lab.editeur .el-t[style*="rotate(90deg)"]').allInnerTexts();
+  expect(rotated.some((x) => /^Poids : [\d,]+ kg$/.test(x)), `poids de l'article imprimé, tourné (${rotated.slice(0, 3)})`);
+  await popup.close();
+  await page.click('button:text-is("Modifier le modèle")');
+  await m.locator('button:text-is("Supprimer")').click();
+  await page.waitForTimeout(400);
+});
+
 // étiqueteuse simulée : répond au statut (ruban 12 mm laminé) et signale chaque étiquette imprimée
 const installPtMock = () => page.evaluate(() => {
   const w = window;

@@ -12,7 +12,8 @@ import { categoryLabel } from '../categories';
 import PtouchPanel, { type LabelData } from '../components/PtouchPanel';
 import { LabelPreview, LabelTemplateEditor } from '../components/LabelTemplateEditor';
 import LabelDevicePanel from '../components/LabelDevicePanel';
-import { BUILTIN_TEMPLATES, DEVICE_LABELS, LAYOUT_LABELS, emptyTemplate, labelSheetHtml, perSheet, type LabelTemplate, type SheetLabel } from '../labelTemplates';
+import { BUILTIN_TEMPLATES, DEVICE_LABELS, LAYOUT_LABELS, emptyTemplate, exampleVars, labelSheetHtml, perSheet, type LabelTemplate, type SheetLabel } from '../labelTemplates';
+import { equipmentLabelVars } from '../labelVars';
 
 /** identifiant d'un modèle (standard ou personnel), ou l'étiqueteuse PT-P750W */
 type Format = string;
@@ -56,14 +57,14 @@ export default function Labels() {
           if (!counts['u:' + u.id]) continue;
           const code = u.barcode || u.serial;
           if (persist && !u.barcode) await save(db.units, { ...u, barcode: code });
-          for (let i = 0; i < counts['u:' + u.id]; i++) labels.push({ code, title: [e.name, unitNo(u)].filter(Boolean).join(' '), sub: u.serial === code ? code : `${code} · n° ${u.serial}`, serial: u.serial === code ? undefined : u.serial, contents: showContents ? contentsText(e) : undefined, category: categoryLabel(cats, e.categoryId) || undefined, location: e.location });
+          for (let i = 0; i < counts['u:' + u.id]; i++) labels.push({ code, title: [e.name, unitNo(u)].filter(Boolean).join(' '), sub: u.serial === code ? code : `${code} · n° ${u.serial}`, serial: u.serial === code ? undefined : u.serial, contents: showContents ? contentsText(e) : undefined, category: categoryLabel(cats, e.categoryId) || undefined, location: e.location, vars: equipmentLabelVars(e, u, settings) });
         }
       }
       // étiquette générale (code de l'article) : aussi pour un article sérialisé (bac, étagère, flight case)
       if (counts[e.id]) {
         const code = codeFor(e);
         if (persist && !e.barcode) { const raw = await db.equipment.get(e.id); if (raw) await save(db.equipment, { ...raw, barcode: code }); }
-        for (let i = 0; i < counts[e.id]; i++) labels.push({ code, title: e.name, sub: e.code || code, contents: showContents ? contentsText(e) : undefined, category: categoryLabel(cats, e.categoryId) || undefined, location: e.location });
+        for (let i = 0; i < counts[e.id]; i++) labels.push({ code, title: e.name, sub: e.code || code, contents: showContents ? contentsText(e) : undefined, category: categoryLabel(cats, e.categoryId) || undefined, location: e.location, vars: equipmentLabelVars(e, undefined, settings) });
       }
     }
     return labels;
@@ -82,9 +83,9 @@ export default function Labels() {
   /** article pour l'aperçu : le premier coché, sinon un exemple */
   const sample: SheetLabel = (() => {
     const e = av.equipment.find((x) => counts[x.id] || av.units.some((u) => u.equipmentId === x.id && counts['u:' + u.id]));
-    if (!e) return { code: 'F-S-0010-03', title: 'Table de mix (exemple)', serial: 'SN 4521', category: 'Son › Console', location: 'Flight F2', contents: showContents ? 'Alimentation, housse' : undefined };
+    if (!e) return { code: 'F-S-0010-03', title: 'Table de mix (exemple)', serial: 'SN 4521', category: 'Son › Console', location: 'Flight F2', contents: showContents ? 'Alimentation, housse' : undefined, vars: exampleVars() };
     const u = e.trackSerials ? av.units.find((x) => x.equipmentId === e.id && counts['u:' + x.id]) : undefined;
-    return { code: u ? u.barcode || u.serial : codeFor(e), title: u ? [e.name, unitNo(u)].filter(Boolean).join(' ') : e.name, serial: u && u.serial !== (u.barcode || u.serial) ? u.serial : undefined, category: categoryLabel(cats, e.categoryId) || undefined, location: e.location, contents: showContents ? contentsText(e) : undefined };
+    return { code: u ? u.barcode || u.serial : codeFor(e), title: u ? [e.name, unitNo(u)].filter(Boolean).join(' ') : e.name, serial: u && u.serial !== (u.barcode || u.serial) ? u.serial : undefined, category: categoryLabel(cats, e.categoryId) || undefined, location: e.location, contents: showContents ? contentsText(e) : undefined, vars: equipmentLabelVars(e, u, settings) };
   })();
 
   return (

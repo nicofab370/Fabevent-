@@ -7,7 +7,8 @@ import { useSettings } from '../components/ui';
 import { contentsText, labelCode } from '../codes';
 import { categoryLabel } from '../categories';
 import { db, getSettings } from '../db';
-import { BUILTIN_TEMPLATES, DEVICE_LABELS, LAYOUT_LABELS, emptyTemplate, perSheet, type LabelTemplate, type SheetLabel } from '../labelTemplates';
+import { BUILTIN_TEMPLATES, DEVICE_LABELS, LAYOUT_LABELS, emptyTemplate, exampleVars, perSheet, type LabelTemplate, type SheetLabel } from '../labelTemplates';
+import { equipmentLabelVars } from '../labelVars';
 import { unitNo } from '../unitNumbers';
 import { isVirtualKit, uid } from '../utils';
 
@@ -55,11 +56,11 @@ export default function LabelTemplatesTab() {
   /** aperçu : un vrai article (ou une de ses unités), sinon un exemple */
   const sample: SheetLabel = (() => {
     const e = equipment.find((x) => x.id === sampleId);
-    if (!e) return { code: 'F-S-0010-03', title: 'Table de mix #3', serial: 'SN 4521', category: 'Son › Console', location: 'Flight F2', contents: 'Alimentation, housse' };
+    if (!e) return { code: 'F-S-0010-03', title: 'Table de mix #3', serial: 'SN 4521', category: 'Son › Console', location: 'Flight F2', contents: 'Alimentation, housse', vars: exampleVars() };
     const u = e.trackSerials ? units.filter((x) => x.equipmentId === e.id).sort((a, b) => (a.number || 1e9) - (b.number || 1e9))[0] : undefined;
     return {
       code: u ? u.barcode || u.serial : labelCode(e), title: u ? [e.name, unitNo(u)].filter(Boolean).join(' ') : e.name,
-      serial: u && u.serial !== (u.barcode || u.serial) ? u.serial : undefined, category: categoryLabel(cats, e.categoryId) || undefined, location: e.location, contents: contentsText(e) || undefined,
+      serial: u && u.serial !== (u.barcode || u.serial) ? u.serial : undefined, category: categoryLabel(cats, e.categoryId) || undefined, location: e.location, contents: contentsText(e) || undefined, vars: equipmentLabelVars(e, u, settings),
     };
   })();
 
