@@ -268,7 +268,7 @@ function RoomCrew({ d, sp, pMap, mode, ctx, actionsFor }: { d: ProjectData; sp: 
                       <td>
                         <input value={c.function} list="fonctions" aria-label="Fonction" onChange={(e) => {
                           const fn = e.target.value;
-                          const rate = functionRate(fn, c.rateUnit, catalogue);
+                          const rate = functionRate(fn, c.rateUnit, catalogue, person);
                           updCrew(c, { function: fn, ...(rate != null && catalogue.some((f) => f.name.toLowerCase() === fn.trim().toLowerCase()) ? { rate } : {}) });
                         }} />
                       </td>
@@ -279,7 +279,7 @@ function RoomCrew({ d, sp, pMap, mode, ctx, actionsFor }: { d: ProjectData; sp: 
                       <td>
                         <select value={c.rateUnit || 'jour'} onChange={(e) => {
                           const unit = e.target.value as 'jour' | 'heure';
-                          updCrew(c, { rateUnit: unit, rate: functionRate(c.function, unit, catalogue, person) ?? c.rate, cost: undefined });
+                          updCrew(c, { rateUnit: unit, rate: functionRate(c.function, unit, catalogue, person) ?? 0, cost: undefined });
                         }}>
                           <option value="jour">/ jour</option><option value="heure">/ heure</option>
                         </select>
@@ -287,7 +287,7 @@ function RoomCrew({ d, sp, pMap, mode, ctx, actionsFor }: { d: ProjectData; sp: 
                       <td><NumInput className="w-price" value={c.rate} onChange={(n) => updCrew(c, { rate: n })} aria-label="Tarif client" /></td>
                       <td><input type="checkbox" checked={!!c.travel} aria-label="Trajet" title={d.project.travelMinutes ? `${d.project.travelMinutes} min avant et après` : 'Indique le temps de trajet au-dessus du tableau'} onChange={(e) => updCrew(c, { travel: e.target.checked })} /></td>
                       <td><input type="checkbox" checked={c.billable} onChange={(e) => updCrew(c, { billable: e.target.checked })} /></td>
-                      <td className="n">{money(a.billed)}{a.unit === 'heure' && <div className="muted" style={{ fontSize: 11 }}>{a.hours} h{a.overtime ? ` dont ${a.overtime} h sup.` : ''}</div>}</td>
+                      <td className="n">{money(a.billed)}{a.unit === 'heure' && <div className="muted" style={{ fontSize: 11 }}>{a.hours} h{a.overtime ? ` dont ${a.overtime} h sup.` : ''}</div>}{a.unit !== 'heure' && a.overtime > 0 && <div className="muted" style={{ fontSize: 11 }}>dont {a.overtime} h sup.</div>}</td>
                       <td>{person ? <span>{person.name}{c.final === false && <span className="badge st-option" style={{ marginLeft: 4 }}>provisoire</span>}</span> : <span className="open-flag"><Icon name="warning" />À pourvoir</span>}</td>
                       <td className="nowrap">
                         <button className="ghost small" title="Dupliquer le poste" aria-label="Dupliquer le poste" onClick={() => save(db.crew, { ...c, id: '', createdAt: '', personId: undefined, cost: undefined })}><Icon name="copy" /></button>

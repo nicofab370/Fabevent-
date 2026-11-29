@@ -312,7 +312,7 @@ function Rooms({ doc, st }: { doc: Doc; st: DocStyle }) {
                         {isRoadmap && <td>{x.phone || ''}</td>}
                         <td>{fmtDate(x.start)} → {fmtDate(x.end)}{!showPrices && x.departure && <div className="muted">{tr(doc, 'departure')} {fmtDate(x.departure)} · {tr(doc, 'return')} {fmtDate(x.back)}</div>}</td>
                         {showPrices && <>
-                          <td className="n">{x.unit === 'heure' ? `${x.hours} h${x.overtime ? ` (${tr(doc, 'of')} ${x.overtime} ${tr(doc, 'overtime')})` : ''}` : `${x.days} ${tr(doc, 'days')}`}</td>
+                          <td className="n">{x.unit === 'heure' ? `${x.hours} h${x.overtime ? ` (${tr(doc, 'of')} ${x.overtime} ${tr(doc, 'overtime')})` : ''}` : `${x.days} ${tr(doc, 'days')}${x.overtime ? ` (${tr(doc, 'of')} ${x.overtime} ${tr(doc, 'overtime')})` : ''}`}</td>
                           <td className="n">{money(x.rate)}{x.unit === 'heure' ? '/h' : `/${tr(doc, 'days')}`}</td>
                           <td className="n">{money(x.total)}</td>
                         </>}

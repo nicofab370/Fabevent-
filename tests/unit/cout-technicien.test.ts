@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { crewAmount, crewCostProfile, crewCostShown, fmtHours } from '../../src/utils';
+import { crewAmount, crewCostProfile, crewCostShown, fmtHours, functionRate } from '../../src/utils';
 
 const s = { overtimeAfter: 10, overtimeRate: 50 };
 const jour = (start: string, end: string) => ({ start, end, rate: 400 });
@@ -11,7 +11,22 @@ describe('coût du technicien', () => {
     const a = crewAmount(jour('2026-12-10T10:00', '2026-12-10T22:00'), s, 0, p);
     expect(a.cost).toBe(10 * 30 + 2 * 30 * 1.5);
     expect(a.costOvertime).toBe(2);
-    expect(a.billed).toBe(400); // le client reste facturé à la journée
+    expect(a.billed).toBe(400 + 2 * 40 * 1.5); // forfait + 2 h sup. client au tarif horaire (400/10), majorées
+  });
+  it('poste à la journée à cheval sur minuit (≤ 24 h) : une seule journée facturée et payée', () => {
+    const a = crewAmount(jour('2026-12-10T22:00', '2026-12-11T08:00'), s, 0, crewCostProfile({}, { costRate: 300 }));
+    expect(a).toMatchObject({ unit: 'jour', qty: 1, billed: 400, cost: 300, worked: 10, overtime: 0 });
+  });
+  it('heures sup. facturées au client aussi sur un poste à la journée', () => {
+    const a = crewAmount(jour('2026-12-10T10:00', '2026-12-10T23:00'), s, 0, {});
+    expect(a.overtime).toBe(3);
+    expect(a.billed).toBe(400 + 3 * 40 * 1.5);
+    const multi = crewAmount(jour('2026-12-10T08:00', '2026-12-12T18:00'), s, 0, {});
+    expect(multi).toMatchObject({ qty: 3, overtime: 0, billed: 1200 });
+  });
+  it('tarif horaire : celui du catalogue, sinon celui de la personne', () => {
+    expect(functionRate('Technicien', 'heure', [{ name: 'Technicien', dayRate: 400, hourRate: 52 }])).toBe(52);
+    expect(functionRate('Technicien', 'heure', [{ name: 'Technicien', dayRate: 400 }], { hourlyRate: 45 })).toBe(45);
   });
   it('seulement un forfait : heures sup. = forfait ÷ heures du forfait, majorées', () => {
     const p = crewCostProfile({}, { costRate: 300 });
