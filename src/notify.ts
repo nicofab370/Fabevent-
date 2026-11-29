@@ -41,7 +41,7 @@ export async function docEvents(d: Doc) {
   for (const h of d.history || []) {
     if (h.by !== 'client') continue;
     const link = '/documents/' + d.id;
-    if (h.event === 'accepte') await notify('devis_signe', `doc:${d.id}:accepte:${h.at}`, `${docName(d)} accepté en ligne${d.snapshot.client?.company ? ` par ${d.snapshot.client.company}` : ''}.`, link);
+    if (h.event === 'accepte') await notify('devis_signe', `doc:${d.id}:accepte:${h.at}`, `${docName(d)} accepté en ligne${d.signature ? ` et signé par ${d.signature.name}${d.signature.role ? `, ${d.signature.role}` : ''}` : ''}${d.snapshot.client?.company ? ` (${d.snapshot.client.company})` : ''}.`, link);
     else if (h.event === 'refuse') await notify('devis_refuse', `doc:${d.id}:refuse:${h.at}`, `${docName(d)} refusé en ligne.`, link);
     else if (h.event === 'remarque') await notify('devis_remarque', `doc:${d.id}:remarque:${h.at}`, `Demande de modification sur ${docName(d)} : « ${(d.clientRemarks || []).find((r) => r.at === h.at)?.text?.slice(0, 160) || ''} »`, link);
     else if (h.event === 'ouvert') await notify('devis_vu', `doc:${d.id}:ouvert`, `${docName(d)} consulté par le client pour la première fois.`, link);

@@ -1,5 +1,5 @@
 import type { Attachment, MailDraft } from './email';
-import type { MailKind, MailTemplate, Settings } from './types';
+import type { Doc, MailKind, MailTemplate, Settings } from './types';
 import { currentWorkspace, db, getSettings } from './db';
 import { syncEnabled, syncNow, syncUrl } from './sync';
 import { uid } from './utils';
@@ -133,6 +133,16 @@ export const signupLink = (key: string) => { const u = serverScript('public.php'
 export const agendaLink = (token: string) => { const u = serverScript('public.php'); return u ? `${u}?agenda=${token}` : ''; };
 export const mySheetLink = (token: string) => { const u = serverScript('public.php'); return u ? `${u}?m=${token}` : ''; };
 /** lien public d'acceptation / refus d'un devis (public.php?d=…) */
+/**
+ * Mot de passe du devis en ligne : les 3 premières lettres du client (sans accents, en minuscules)
+ * suivies du n° de projet (ex. « hot » + « P-2026-002 » = hotP-2026-002) ; lettres au hasard si pas de client.
+ */
+export function quotePasswordFor(d: Pick<Doc, 'snapshot'>): string {
+  const c = d.snapshot.client;
+  const letters = (c?.company || '').normalize('NFD').replace(/[^A-Za-z]/g, '').slice(0, 3).toLowerCase();
+  const num = (d.snapshot.project?.number || '').replace(/\s+/g, '');
+  return letters && num ? letters + num : (letters || newToken(3).toLowerCase()) + (num || newToken(5).toLowerCase());
+}
 export const quoteLink = (token: string) => { const u = serverScript('public.php'); return u ? `${u}?d=${token}` : ''; };
 
 /* ---------- modèles de mail ---------- */
@@ -147,7 +157,7 @@ export const MAIL_KINDS: Record<MailKind, string> = {
 export const MAIL_VARS: Record<string, string> = {
   prenom: 'prénom du destinataire', client: 'client', projet: 'nom du projet', numero: 'n° du document', lieu: 'lieu', adresse: 'adresse du lieu', dates: 'dates du projet',
   montant: 'montant TTC', echeance: 'échéance', societe: 'ta société', lien: 'lien de réponse', postes: 'liste des postes', contact: 'contact sur place',
-  lien_devis: 'lien du devis en ligne', mot_de_passe: 'mot de passe du devis en ligne', formule: 'formule d\'appel (Madame, Monsieur…)',
+  acces_devis: 'lien du devis en ligne et son mot de passe (devis)', lien_devis: 'lien du devis en ligne', mot_de_passe: 'mot de passe du devis en ligne', formule: 'formule d\'appel (Madame, Monsieur…)',
   salutation: 'salutation polie : « Bonjour Madame Dupont », ou « Madame, Monsieur » sans formule d\'appel',
 };
 
@@ -156,7 +166,7 @@ const SIGN = '\n\nCordialement,\n{societe}';
 const SIGN_CLIENT = '\n\nNous vous prions d\'agréer nos salutations distinguées.\n{societe}';
 export const DEFAULT_TEMPLATES: Record<MailKind, Omit<MailTemplate, 'id' | 'kind'>> = {
   contrat: { name: 'Contrat (standard)', subject: 'Contrat {numero} — {projet}', body: '{salutation},\n\nVeuillez trouver ci-joint le contrat de location {numero} pour « {projet} » ({dates}), à nous retourner signé.' + SIGN_CLIENT },
-  devis: { name: 'Devis (standard)', subject: 'Devis {numero} — {projet}', body: '{salutation},\n\nVeuillez trouver ci-joint notre devis {numero} pour « {projet} » ({dates}).\nNous restons à votre disposition pour toute question.' + SIGN_CLIENT },
+  devis: { name: 'Devis (standard)', subject: 'Devis {numero} — {projet}', body: '{salutation},\n\nVeuillez trouver ci-joint notre devis {numero} pour « {projet} » ({dates}).\n\n{acces_devis}\n\nNous restons à votre disposition pour toute question.' + SIGN_CLIENT },
   facture: { name: 'Facture (standard)', subject: 'Facture {numero} — {projet}', body: '{salutation},\n\nVeuillez trouver ci-joint notre facture {numero} pour « {projet} », d\'un montant de {montant}, payable au plus tard le {echeance}.\nNous vous remercions pour votre confiance.' + SIGN_CLIENT },
   acompte: { name: 'Acompte (standard)', subject: 'Facture d\'acompte {numero} — {projet}', body: '{salutation},\n\nVeuillez trouver ci-joint la facture d\'acompte {numero} pour « {projet} » ({montant}).' + SIGN_CLIENT },
   avoir: { name: 'Avoir (standard)', subject: 'Avoir {numero} — {projet}', body: '{salutation},\n\nVeuillez trouver ci-joint notre avoir {numero} pour « {projet} ».' + SIGN_CLIENT },
@@ -175,6 +185,16 @@ export const DEFAULT_TEMPLATES: Record<MailKind, Omit<MailTemplate, 'id' | 'kind
 export function templatesFor(s: Pick<Settings, 'mailTemplates'>, kind: MailKind): MailTemplate[] {
   const own = (s.mailTemplates || []).filter((t) => t.kind === kind);
   return own.length ? own : [{ id: 'default-' + kind, kind, ...DEFAULT_TEMPLATES[kind] }];
+}
+
+/**
+ * Ajoute un bloc (ex. lien du devis en ligne) s'il manque dans le message : avant la formule de politesse
+ * (« Nous vous prions… », « Cordialement… »), sinon à la fin.
+ */
+export function ensureBlock(body: string, block?: string): string {
+  if (!block || body.includes(block.split('\n').find((l) => /https?:\/\//.test(l)) || block)) return body;
+  const m = body.match(/\n\n(Nous vous prions|Cordialement|Bien à vous|Meilleures salutations)/);
+  return m?.index !== undefined ? `${body.slice(0, m.index)}\n\n${block}${body.slice(m.index)}` : `${body.replace(/\s+$/, '')}\n\n${block}`;
 }
 
 export function fillVars(text: string, vars: Record<string, string | undefined>): string {

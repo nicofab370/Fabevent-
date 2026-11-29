@@ -1089,10 +1089,17 @@ export interface Doc extends Base {
   history?: { at: string; event: string; by?: string }[];
   /** mot de passe demandé par la page publique du devis */
   publicPassword?: string;
+  /** devis en ligne : le document tel qu'affiché dans FabEvent (HTML + styles), consultable par le client */
+  publicHtml?: string;
   /** devis mis hors ligne : le lien public ne s'ouvre plus */
   publicDisabled?: boolean;
   /** demandes de modification envoyées par le client depuis la page publique */
   clientRemarks?: { at: string; text: string }[];
+  /**
+   * signature électronique du devis en ligne : identité déclarée, adresse email vérifiée par un code,
+   * signature dessinée (PNG), date, adresse IP et navigateur, empreinte du devis signé
+   */
+  signature?: { name: string; role?: string; email: string; emailVerified: boolean; at: string; image?: string; ip?: string; ua?: string; docHash?: string };
   /** notes internes (jamais montrées au client) */
   internalNotes?: string;
   /** paiements reçus (factures, acomptes) ; la facture passe « payée » quand le total est atteint */

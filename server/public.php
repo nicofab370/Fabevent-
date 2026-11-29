@@ -36,6 +36,21 @@ $db = fe_db();
 function h($v): string { return htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8'); }
 function now_u(): string { $t = microtime(true); return gmdate('Y-m-d\TH:i:s', (int)$t) . sprintf('.%03dZ', (int)(($t - floor($t)) * 1000)); }
 function rid(): string { return bin2hex(random_bytes(10)); }
+/** devis en ligne : tri des tableaux du devis par colonne (contenu de kit gardé sous son kit), regroupement par catégorie au choix */
+const DOC_SORT_JS = '(function(){var root=document.getElementById("docv");if(!root)return;var tools=document.getElementById("sorttools");tools.hidden=false;'
+    . 'var grp=document.getElementById("grp"),tables=[].slice.call(root.querySelectorAll("table")).filter(function(t){return t.tHead&&t.tBodies[0]&&t.tBodies[0].rows.length>1;});'
+    . 'tables.forEach(function(t){t._orig=[].slice.call(t.tBodies[0].rows);});'
+    . 'function val(r,i){var c=r.cells[i];if(!c)return"";var s=c.textContent.replace(/[\\s\\u00a0\\u202f]/g,"");var n=s.replace(/[€%]/g,"").replace(/\\.(?=\\d{3})/g,"").replace(",",".").match(/^-?\\d+(\\.\\d+)?/);return n&&/^[-\\d.,€%()j]*$/.test(s.replace(/\\(\\d+j\\)/,""))?parseFloat(n[0]):c.textContent.trim().toLowerCase();}'
+    . 'function cmp(a,b){return typeof a==="number"&&typeof b==="number"?a-b:String(a).localeCompare(String(b),"fr",{numeric:true});}'
+    . 'function apply(t){var tb=t.tBodies[0],rows=t._orig.slice(),i=t._col,dir=t._dir||0,g=grp.checked;'
+    . 'rows.forEach(function(r){if(/(^|\\s)grp(\\s|$)/.test(r.className))r.style.display=g?"":"none";});'
+    . 'if(dir){var segs=[],cur=null;rows.forEach(function(r){var h=/(^|\\s)grp(\\s|$)/.test(r.className);if(h&&g){cur={head:r,units:[]};segs.push(cur);return;}if(h){if(!segs.length){cur={head:null,units:[]};segs.push(cur);}cur.extra=(cur.extra||[]).concat([r]);return;}if(!cur){cur={head:null,units:[]};segs.push(cur);}'
+    . 'if(/(^|\\s)kid(\\s|$)/.test(r.className)&&cur.units.length)cur.units[cur.units.length-1].push(r);else cur.units.push([r]);});'
+    . 'rows=[];segs.forEach(function(s){s.units.sort(function(a,b){return dir*cmp(val(a[0],i),val(b[0],i));});if(s.head)rows.push(s.head);s.units.forEach(function(u){rows.push.apply(rows,u);});(s.extra||[]).forEach(function(r){rows.push(r);});});}'
+    . 'rows.forEach(function(r){tb.appendChild(r);});}'
+    . 'tables.forEach(function(t){[].slice.call(t.tHead.rows[0].cells).forEach(function(th,i){th.title="Trier";th.addEventListener("click",function(){t._dir=t._col===i?(t._dir===1?-1:1):1;t._col=i;[].slice.call(t.tHead.rows[0].cells).forEach(function(x){x.removeAttribute("data-dir");});th.setAttribute("data-dir",t._dir===1?"asc":"desc");apply(t);});});});'
+    . 'grp.addEventListener("change",function(){tables.forEach(apply);});'
+    . 'document.getElementById("unsort").addEventListener("click",function(){grp.checked=true;tables.forEach(function(t){t._dir=0;t._col=-1;[].slice.call(t.tHead.rows[0].cells).forEach(function(x){x.removeAttribute("data-dir");});apply(t);});});})();';
 const ICO_CHECK = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-4px;margin-right:6px"><path d="M5 12.5l4.5 4.5L19 7"/></svg>';
 const ICO_X = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-4px;margin-right:6px"><path d="M6 6l12 12M18 6L6 18"/></svg>';
 const JOURS = ['dim.', 'lun.', 'mar.', 'mer.', 'jeu.', 'ven.', 'sam.'];
@@ -123,7 +138,8 @@ function smtp_send(array $s, string $from, array $rcpt, string $data): void {
     fclose($fp);
 }
 /** Envoie un email texte simple ; ['ok'=>true] ou ['ok'=>false,'error'=>…]. */
-function send_mail_simple(string $to, string $subject, string $text): array {
+/** $atts : pièces jointes [['name' => …, 'type' => …, 'data' => contenu binaire]] ; $bcc : copie cachée */
+function send_mail_simple(string $to, string $subject, string $text, array $atts = [], string $bcc = ''): array {
     $cfg = mail_cfg();
     $host = preg_replace('/[^a-z0-9.-]/i', '', (string)($_SERVER['HTTP_HOST'] ?? 'localhost'));
     $from = (string)($cfg['from'] ?? ('noreply@' . preg_replace('/^www\./', '', explode(':', $host)[0])));
@@ -134,17 +150,31 @@ function send_mail_simple(string $to, string $subject, string $text): array {
     $reply = (string)($cfg['replyTo'] ?? '');
     $headers = "From: " . $hdr($fromName) . " <$from>\r\n" . (filter_var($reply, FILTER_VALIDATE_EMAIL) ? "Reply-To: $reply\r\n" : '') . "MIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\nX-Mailer: FabEvent";
     $body = chunk_split(base64_encode(str_replace(["\r\n", "\r"], "\n", $text)));
+    if ($atts) {
+        // texte + pièces jointes (multipart/mixed)
+        $bd = 'fe-' . bin2hex(random_bytes(8));
+        $headers = "From: " . $hdr($fromName) . " <$from>\r\n" . (filter_var($reply, FILTER_VALIDATE_EMAIL) ? "Reply-To: $reply\r\n" : '') . "MIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=\"$bd\"\r\nX-Mailer: FabEvent";
+        $parts = "--$bd\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n" . $body;
+        foreach ($atts as $a) {
+            $n = preg_replace('/[^\w.-]+/', '-', (string)$a['name']);
+            $parts .= "--$bd\r\nContent-Type: " . preg_replace('/[^\w.\/+-]/', '', (string)$a['type']) . "; name=\"$n\"\r\nContent-Disposition: attachment; filename=\"$n\"\r\nContent-Transfer-Encoding: base64\r\n\r\n" . chunk_split(base64_encode((string)$a['data']));
+        }
+        $body = $parts . "--$bd--\r\n";
+    }
+    $rcpt = [$to];
+    if ($bcc !== '' && filter_var($bcc, FILTER_VALIDATE_EMAIL) && strcasecmp($bcc, $to) !== 0) $rcpt[] = $bcc;
     try {
         if ($outbox) {
             if (!is_dir($outbox)) @mkdir($outbox, 0700, true);
-            $eml = "To: $to\r\nSubject: " . $hdr($subject) . "\r\n" . $headers . "\r\n\r\n" . $body;
+            $eml = "To: $to\r\n" . (count($rcpt) > 1 ? "Bcc: {$rcpt[1]}\r\n" : '') . "Subject: " . $hdr($subject) . "\r\n" . $headers . "\r\n\r\n" . $body;
             if (@file_put_contents($outbox . '/' . gmdate('Ymd-His') . '-' . bin2hex(random_bytes(4)) . '.eml', $eml) === false) return ['ok' => false, 'error' => 'outbox'];
             return ['ok' => true];
         }
         if (!empty($cfg['smtp']['host'])) {
-            smtp_send($cfg['smtp'], $from, [$to], "To: $to\r\nSubject: " . $hdr($subject) . "\r\n" . $headers . "\r\n\r\n" . $body);
+            smtp_send($cfg['smtp'], $from, $rcpt, "To: $to\r\nSubject: " . $hdr($subject) . "\r\n" . $headers . "\r\n\r\n" . $body);
             return ['ok' => true];
         }
+        if (count($rcpt) > 1) $headers .= "\r\nBcc: " . $rcpt[1];
         if (!@mail($to, $hdr($subject), $body, $headers, '-f' . $from)) return ['ok' => false, 'error' => "la fonction mail() de l'hébergement a refusé l'envoi"];
         return ['ok' => true];
     } catch (Throwable $e) {
@@ -516,7 +546,9 @@ if (isset($_GET['d'])) {
     if ($pw !== '' && !hash_equals($okCookie, (string)($_COOKIE[$ck] ?? ''))) {
         $bad = false;
         if ($post && isset($_POST['pw'])) {
-            if (hash_equals($pw, trim((string)$_POST['pw']))) {
+            // majuscules / minuscules et espaces sans importance (ex. « HOTP-2026-002 » = « hotP-2026-002 »)
+            $norm = fn(string $v) => strtolower(preg_replace('/\s+/', '', $v));
+            if (hash_equals($norm($pw), $norm((string)$_POST['pw']))) {
                 setcookie($ck, $okCookie, ['expires' => time() + 30 * 86400, 'path' => '/', 'secure' => fe_https(), 'httponly' => true, 'samesite' => 'Lax']);
                 header('Location: ' . strtok((string)($_SERVER['REQUEST_URI'] ?? ''), '#'), true, 303);
                 exit;
@@ -561,49 +593,119 @@ if (isset($_GET['d'])) {
     $expired = !empty($sn['validUntil']) && substr((string)$sn['validUntil'], 0, 10) < gmdate('Y-m-d') && empty($set['quoteAllowExpired']);
     if (in_array((string)($d['status'] ?? ''), ['accepte', 'refuse'], true))
         page('Devis ' . h((string)($d['number'] ?? '')), $head . '<div class="c"><div class="msg ' . ($d['status'] === 'accepte' ? 'ok' : 'ko') . '">Réponse déjà enregistrée : ' . ($d['status'] === 'accepte' ? 'devis accepté' : 'devis refusé') . '.</div></div>');
-    if ($post) {
-        if (!hash_equals((string)$d['publicToken'], (string)($_POST['t'] ?? ''))) page('Erreur', '<h1>Erreur</h1>', 400);
-        $ans = (string)($_POST['answer'] ?? '');
-        if (!in_array($ans, ['accepte', 'refuse'], true)) page('Erreur', '<h1>Erreur</h1>', 400);
-        if ($expired) page('Devis expiré', $head . '<div class="c"><div class="msg ko">Ce devis a expiré : demande une nouvelle version à l\'organisateur.</div></div>', 410);
-        $d['status'] = $ans;
-        $hist($ans === 'accepte' ? 'accepte' : 'refuse');
-        $com = trim(mb_substr((string)($_POST['comment'] ?? ''), 0, 2000));
-        if ($com !== '') $d['clientRemarks'] = array_merge((array)($d['clientRemarks'] ?? []), [['at' => now_u(), 'text' => $com]]);
-        // options retenues par le client (une par groupe au maximum, validées contre le snapshot)
-        $accepted = [];
-        if ($ans === 'accepte') foreach ((array)($_POST['opt'] ?? []) as $v) { $v = (string)$v; if ($v !== '' && in_array($v, $optIds, true)) $accepted[] = $v; }
-        $d['acceptedOptions'] = $accepted;
+    $coName = (string)($set['company']['name'] ?? '');
+    $coMail = (string)($set['company']['email'] ?? '');
+    /** devis accepté et signé : enregistrement, projet confirmé, confirmation au client (signature jointe), copie à la société */
+    header("Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; img-src data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
+    $finalize = function (array $p) use (&$d, $db, $row, $hist, $opts, $sn, $head, $coName, $coMail, $projName, $client): void {
+        $d['status'] = 'accepte';
+        $d['signature'] = [
+            'name' => $p['name'], 'role' => $p['role'] !== '' ? $p['role'] : null, 'email' => $p['email'], 'emailVerified' => (bool)$p['verified'],
+            'at' => now_u(), 'image' => $p['sig'] !== '' ? $p['sig'] : null,
+            'ip' => (string)($_SERVER['REMOTE_ADDR'] ?? ''), 'ua' => mb_substr((string)($_SERVER['HTTP_USER_AGENT'] ?? ''), 0, 300),
+            'docHash' => hash('sha256', json_encode($sn, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)),
+        ];
+        $d['signature'] = array_filter($d['signature'], fn($v) => $v !== null);
+        unset($d['signPending']);
+        $hist('signe');
+        $hist('accepte');
+        if ($p['comment'] !== '') $d['clientRemarks'] = array_merge((array)($d['clientRemarks'] ?? []), [['at' => now_u(), 'text' => $p['comment']]]);
+        $d['acceptedOptions'] = $p['opts'];
         put_row($db, $row['space'], 'docs', $row['id'], $d);
-        if ($ans === 'accepte') {
-            // devis accepté = projet confirmé (et ses salles non annulées), comme dans FabEvent
-            $prow = find_row($db, 'projects', 'id', (string)($d['projectId'] ?? ''));
-            if ($prow) {
-                $pr = $prow['data'];
-                if (in_array((string)($pr['status'] ?? ''), ['demande', 'brouillon', 'option'], true)) {
-                    $pr['status'] = 'confirme';
-                    $pr['confirmedAt'] = now_u();
-                    put_row($db, $prow['space'], 'projects', $prow['id'], $pr);
-                }
-                $q = $db->prepare("SELECT space, id, data FROM changes WHERE tbl = 'subprojects'");
-                $q->execute();
-                foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $sr) {
-                    $sd = json_decode((string)$sr['data'], true);
-                    if (is_array($sd) && (string)($sd['projectId'] ?? '') === (string)$d['projectId']
-                        && in_array((string)($sd['status'] ?? ''), ['demande', 'brouillon', 'option'], true)) {
-                        $sd['status'] = 'confirme';
-                        put_row($db, $sr['space'], 'subprojects', $sr['id'], $sd);
-                    }
+        // devis accepté = projet confirmé (et ses salles non annulées), comme dans FabEvent
+        $prow = find_row($db, 'projects', 'id', (string)($d['projectId'] ?? ''));
+        if ($prow) {
+            $pr = $prow['data'];
+            if (in_array((string)($pr['status'] ?? ''), ['demande', 'brouillon', 'option'], true)) {
+                $pr['status'] = 'confirme';
+                $pr['confirmedAt'] = now_u();
+                put_row($db, $prow['space'], 'projects', $prow['id'], $pr);
+            }
+            $q = $db->prepare("SELECT space, id, data FROM changes WHERE tbl = 'subprojects'");
+            $q->execute();
+            foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $sr) {
+                $sd = json_decode((string)$sr['data'], true);
+                if (is_array($sd) && (string)($sd['projectId'] ?? '') === (string)$d['projectId']
+                    && in_array((string)($sd['status'] ?? ''), ['demande', 'brouillon', 'option'], true)) {
+                    $sd['status'] = 'confirme';
+                    put_row($db, $sr['space'], 'subprojects', $sr['id'], $sd);
                 }
             }
         }
-        $extra = 0; foreach ($opts as $l) if (in_array((string)($l['optId'] ?? ''), $accepted, true)) $extra += (float)($l['total'] ?? 0);
+        $extra = 0; foreach ($opts as $l) if (in_array((string)($l['optId'] ?? ''), $p['opts'], true)) $extra += (float)($l['total'] ?? 0);
         $ttcAll = number_format((float)($sn['totalTTC'] ?? 0) + $extra * (1 + (float)($sn['vatRate'] ?? 0) / 100), 2, ',', ' ') . ' € TTC';
-        page('Merci', $head . '<div class="c"><div class="msg ' . ($ans === 'accepte' ? 'ok' : 'ko') . '">'
-            . ($ans === 'accepte'
-                ? 'Merci ! Le devis est accepté' . ($accepted ? ' avec ' . count($accepted) . ' option(s) — total ' . $ttcAll : '') . ' : le projet est confirmé et le matériel réservé.'
-                : 'Devis refusé, c\'est noté. N\'hésitez pas à nous contacter si vous avez des questions.')
-            . '</div></div>');
+        $chosen = []; foreach ($opts as $l) if (in_array((string)($l['optId'] ?? ''), $p['opts'], true)) $chosen[] = '- ' . (string)($l['name'] ?? '') . ' × ' . (string)($l['qty'] ?? 1);
+        $when = gmdate('d/m/Y H:i') . ' (UTC)';
+        // confirmation au client, signature en pièce jointe ; copie cachée à la société
+        $txt = "Madame, Monsieur,\n\nNous vous confirmons la bonne réception de votre acceptation du devis " . (string)($d['number'] ?? '') . " pour « $projName »" . ($client !== '' ? " ($client)" : '') . ".\n\n"
+            . "Montant : $ttcAll\n" . ($chosen ? "Options retenues :\n" . implode("\n", $chosen) . "\n" : '')
+            . "\nSigné électroniquement par : " . $p['name'] . ($p['role'] !== '' ? ', ' . $p['role'] : '') . "\nAdresse email : " . $p['email'] . ($p['verified'] ? ' (vérifiée par code)' : '') . "\nDate : $when\n"
+            . "Empreinte du devis signé (SHA-256) : " . $d['signature']['docHash'] . "\n"
+            . ($p['sig'] !== '' ? "\nVotre signature est jointe à ce message.\n" : '')
+            . "\nNous vous remercions pour votre confiance et vous prions d'agréer nos salutations distinguées.\n" . $coName;
+        $atts = [];
+        if ($p['sig'] !== '' && preg_match('#^data:image/png;base64,([A-Za-z0-9+/=]+)$#', $p['sig'], $m)) $atts[] = ['name' => 'signature-' . preg_replace('/[^\w-]+/', '-', (string)($d['number'] ?? 'devis')) . '.png', 'type' => 'image/png', 'data' => base64_decode($m[1])];
+        $sent = send_mail_simple($p['email'], 'Confirmation : devis ' . (string)($d['number'] ?? '') . ' accepté et signé', $txt, $atts, filter_var($coMail, FILTER_VALIDATE_EMAIL) ? $coMail : '');
+        page('Merci', $head . '<div class="c"><div class="msg ok">Merci ! Le devis est accepté et signé' . ($p['opts'] ? ' avec ' . count($p['opts']) . ' option(s) — total ' . $ttcAll : '') . ' : le projet est confirmé et le matériel réservé.</div>'
+            . ($p['sig'] !== '' ? '<p class="m" style="margin-bottom:0">Votre signature :</p><img src="' . h($p['sig']) . '" alt="Signature" style="max-width:100%;max-height:120px;border:1px solid var(--b);border-radius:10px;background:#fff">' : '')
+            . '<p class="m">Signé par ' . h($p['name']) . ' le ' . h($when) . '.' . (!empty($sent['ok']) ? ' Une confirmation a été envoyée à ' . h($p['email']) . '.' : '') . '</p></div>');
+    };
+    if ($post && isset($_POST['code'])) {
+        // 2e étape : code reçu par email
+        if (!hash_equals((string)$d['publicToken'], (string)($_POST['t'] ?? ''))) page('Erreur', '<h1>Erreur</h1>', 400);
+        $sp = is_array($d['signPending'] ?? null) ? $d['signPending'] : null;
+        if (!$sp || strtotime((string)$sp['at']) < time() - 1800) page('Code expiré', $head . '<div class="c"><div class="msg ko">Le code a expiré : veuillez recommencer la signature.</div><p><a href="' . $self . '">Revenir au devis</a></p></div>', 410);
+        $code = preg_replace('/\D/', '', (string)$_POST['code']);
+        if (!hash_equals((string)$sp['codeHash'], hash('sha256', $tok . '|' . $code))) {
+            $sp['tries'] = (int)($sp['tries'] ?? 0) + 1;
+            if ($sp['tries'] >= 5) unset($d['signPending']); else $d['signPending'] = $sp;
+            put_row($db, $row['space'], 'docs', $row['id'], $d);
+            if ($sp['tries'] >= 5) page('Code incorrect', $head . '<div class="c"><div class="msg ko">Trop d\'essais : veuillez recommencer la signature.</div><p><a href="' . $self . '">Revenir au devis</a></p></div>', 403);
+            $codeForm = true; $codeErr = 'Code incorrect (' . (5 - $sp['tries']) . ' essai(s) restant(s)).';
+        } else {
+            $finalize(['name' => (string)$sp['name'], 'role' => (string)($sp['role'] ?? ''), 'email' => (string)$sp['email'], 'sig' => (string)($sp['sig'] ?? ''), 'opts' => (array)($sp['opts'] ?? []), 'comment' => (string)($sp['comment'] ?? ''), 'verified' => true]);
+        }
+    }
+    if ($post && !isset($_POST['code'])) {
+        if (!hash_equals((string)$d['publicToken'], (string)($_POST['t'] ?? ''))) page('Erreur', '<h1>Erreur</h1>', 400);
+        $ans = (string)($_POST['answer'] ?? '');
+        if (!in_array($ans, ['accepte', 'refuse'], true)) page('Erreur', '<h1>Erreur</h1>', 400);
+        if ($expired) page('Devis expiré', $head . '<div class="c"><div class="msg ko">Ce devis a expiré : veuillez demander une nouvelle version à l\'organisateur.</div></div>', 410);
+        $com = trim(mb_substr((string)($_POST['comment'] ?? ''), 0, 2000));
+        if ($ans === 'refuse') {
+            $d['status'] = 'refuse';
+            $hist('refuse');
+            if ($com !== '') $d['clientRemarks'] = array_merge((array)($d['clientRemarks'] ?? []), [['at' => now_u(), 'text' => $com]]);
+            put_row($db, $row['space'], 'docs', $row['id'], $d);
+            page('Merci', $head . '<div class="c"><div class="msg ko">Devis refusé, c\'est noté. N\'hésitez pas à nous contacter si vous avez des questions.</div></div>');
+        }
+        // acceptation : identification (nom, fonction, email), « lu et approuvé », signature dessinée
+        $name = trim(mb_substr((string)($_POST['sname'] ?? ''), 0, 120));
+        $role = trim(mb_substr((string)($_POST['srole'] ?? ''), 0, 120));
+        $email = strtolower(trim((string)($_POST['semail'] ?? '')));
+        $sig = (string)($_POST['sig'] ?? '');
+        if ($sig !== '' && (strlen($sig) > 400000 || !preg_match('#^data:image/png;base64,[A-Za-z0-9+/=]+$#', $sig))) $sig = '';
+        $accepted = [];
+        foreach ((array)($_POST['opt'] ?? []) as $v) { $v = (string)$v; if ($v !== '' && in_array($v, $optIds, true)) $accepted[] = $v; }
+        $signErr = $name === '' ? 'Veuillez indiquer votre nom.' : (!filter_var($email, FILTER_VALIDATE_EMAIL) ? 'Veuillez indiquer une adresse email valide.' : (empty($_POST['consent']) ? 'Veuillez cocher « Lu et approuvé ».' : ($sig === '' && !empty($_POST['js']) ? 'Veuillez signer dans le cadre.' : '')));
+        if ($signErr === '') {
+            $pending = ['name' => $name, 'role' => $role, 'email' => $email, 'sig' => $sig, 'opts' => $accepted, 'comment' => $com];
+            // code à 6 chiffres envoyé à l'adresse indiquée : il prouve que le signataire la lit
+            $code = (string)random_int(100000, 999999);
+            $r = send_mail_simple($email, 'Code de signature du devis ' . (string)($d['number'] ?? ''), "Madame, Monsieur,\n\nVoici votre code pour signer le devis " . (string)($d['number'] ?? '') . " (« $projName ») :\n\n    $code\n\nCe code est valable 30 minutes. Si vous n'êtes pas à l'origine de cette demande, ignorez ce message.\n\n$coName");
+            if (empty($r['ok'])) $finalize($pending + ['verified' => false]); // pas d'envoi possible : signature sans vérification de l'adresse
+            $d['signPending'] = $pending + ['codeHash' => hash('sha256', $tok . '|' . $code), 'at' => now_u(), 'tries' => 0];
+            put_row($db, $row['space'], 'docs', $row['id'], $d);
+            $codeForm = true; $codeErr = '';
+        }
+    }
+    if (!empty($codeForm)) {
+        $sp = (array)($d['signPending'] ?? []);
+        page('Code de signature', $head . '<form method="post" action="' . $self . '" class="c"><input type="hidden" name="t" value="' . h($tok) . '">'
+            . ($codeErr ? '<div class="msg ko">' . h($codeErr) . '</div>' : '<div class="msg ok">Un code à 6 chiffres vient d\'être envoyé à ' . h((string)($sp['email'] ?? '')) . '.</div>')
+            . '<label for="code">Code reçu par email</label><input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]{6,7}" maxlength="7" required autofocus>'
+            . '<button class="ok">' . ICO_CHECK . 'Confirmer et signer</button>'
+            . '<p class="m">Pas reçu ? Vérifiez les courriers indésirables, ou <a href="' . $self . '">recommencez</a>.</p></form>');
     }
     // ouverture de la page : comptée (vues), la première est notée dans l'historique
     if (!$post) {
@@ -617,6 +719,21 @@ if (isset($_GET['d'])) {
     $ttc = number_format((float)($sn['totalTTC'] ?? 0), 2, ',', ' ') . ' € TTC';
     $dates = !empty($sn['project']['start']) ? fdate((string)$sn['project']['start']) . ' → ' . fdate((string)($sn['project']['end'] ?? $sn['project']['start'])) : '';
     $valid = !empty($sn['validUntil']) ? fdate((string)$sn['validUntil']) : '';
+    // signature dessinée : seul ce script (nonce) est autorisé, l'image de la signature reste en data:
+    $nonce = base64_encode(random_bytes(12));
+    header("Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-$nonce'; img-src data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
+    $signer = (string)($d['contactPerson'] ?? '');
+    $signerMail = (string)($sn['contactEmail'] ?? ($sn['client']['email'] ?? ''));
+    $terms = trim((string)($sn['terms'] ?? ''));
+    // le devis complet, tel qu'affiché dans FabEvent (HTML enregistré à la mise en ligne) : tableaux triables par le client
+    $html = (string)($d['publicHtml'] ?? '');
+    $html = preg_replace('#<script\b[^>]*>.*?</script>#is', '', $html);
+    $html = preg_replace('#\son\w+\s*=\s*("[^"]*"|\'[^\']*\'|[^\s>]+)#i', '', $html);
+    $docView = $html === '' ? '' : '<style>main{max-width:900px}.docwrap{overflow-x:auto;margin:0 -16px;padding:0 16px}.docwrap .doc{min-width:640px}.docwrap th{cursor:pointer;user-select:none}.docwrap th[data-dir=asc]::after{content:" \25B2";font-size:.8em}.docwrap th[data-dir=desc]::after{content:" \25BC";font-size:.8em}.sorttools{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin:0 0 8px}.sorttools button{width:auto;margin:0;padding:6px 12px;font-size:14px;background:#fff;color:#111827;border:1px solid var(--b)}</style>'
+        . '<div class="c"><h2 style="font-size:18px;margin:0 0 6px">Le devis</h2>'
+        . '<div class="sorttools" id="sorttools" hidden><span class="m" style="font-size:14px">Cliquez sur le titre d\'une colonne pour trier.</span>'
+        . '<label class="chk" style="margin:0;font-size:14px"><input type="checkbox" id="grp" checked> Regrouper par catégorie</label><button type="button" id="unsort">Ordre d\'origine</button></div>'
+        . '<div class="docwrap" id="docv">' . $html . '</div></div>';
     // formulaire des options : un choix (radio) par groupe d'options
     $optHtml = '';
     if ($opts) {
@@ -642,13 +759,38 @@ if (isset($_GET['d'])) {
         . (!empty($sn['note']) ? '<p style="white-space:pre-wrap" class="m">' . h((string)$sn['note']) . '</p>' : '')
         . '</div>'
         . ($welcome !== '' ? '<div class="c" style="white-space:pre-wrap">' . h($welcome) . '</div>' : '')
+        . $docView
+        . ($docView !== '' ? '<script nonce="' . $nonce . '">' . DOC_SORT_JS . '</script>' : '')
         . ($expired
             ? '<div class="c"><div class="msg ko">Ce devis a expiré le ' . $valid . ' : demande une nouvelle version à l\'organisateur.</div></div>'
-            : '<form method="post" action="' . $self . '" class="c"><input type="hidden" name="t" value="' . h($tok) . '">'
+            : '<form method="post" action="' . $self . '" class="c" id="signf"><input type="hidden" name="t" value="' . h($tok) . '"><input type="hidden" name="js" id="js" value=""><input type="hidden" name="sig" id="sig" value="">'
               . ($optHtml ? '<div class="c" style="margin-top:0">' . $optHtml . '</div>' : '')
-              . '<label for="comment">Commentaire (facultatif)</label><textarea id="comment" name="comment" maxlength="2000"></textarea>'
-              . '<button class="ok" name="answer" value="accepte">' . ICO_CHECK . 'J\'accepte ce devis</button>'
-              . '<button class="ko" name="answer" value="refuse">' . ICO_X . 'Je refuse ce devis</button></form>')
+              . '<label for="comment">Commentaire (facultatif)</label><textarea id="comment" name="comment" maxlength="2000">' . h((string)($_POST['comment'] ?? '')) . '</textarea>'
+              . '<h2 style="font-size:18px;margin:18px 0 0">Accepter et signer</h2>'
+              . (!empty($signErr) ? '<div class="msg ko">' . h($signErr) . '</div>' : '<p class="m" style="margin:4px 0 0">Indiquez votre identité et signez : un code de confirmation vous sera envoyé par email.</p>')
+              . '<label for="sname">Nom et prénom</label><input id="sname" name="sname" autocomplete="name" maxlength="120" value="' . h((string)($_POST['sname'] ?? $signer)) . '">'
+              . '<label for="srole">Fonction (facultatif)</label><input id="srole" name="srole" autocomplete="organization-title" maxlength="120" value="' . h((string)($_POST['srole'] ?? '')) . '" placeholder="ex. Directeur, Responsable événementiel">'
+              . '<label for="semail">Adresse email</label><input id="semail" name="semail" type="email" autocomplete="email" maxlength="200" value="' . h((string)($_POST['semail'] ?? $signerMail)) . '">'
+              . '<label>Signature</label><div id="padw" style="position:relative"><canvas id="pad" style="width:100%;height:160px;border:1px dashed var(--m);border-radius:10px;background:#fff;touch-action:none;display:block"></canvas>'
+              . '<button type="button" id="clr" style="position:absolute;right:6px;top:6px;width:auto;margin:0;padding:6px 10px;font-size:13px;background:#fff;color:var(--m);border:1px solid var(--b)">Effacer</button></div>'
+              . '<p class="m" style="margin:4px 0 0;font-size:13px">Signez avec le doigt ou la souris dans le cadre.</p>'
+              . ($terms !== '' ? '<details id="cg" class="terms"><summary>Lire les conditions générales</summary><div style="white-space:pre-wrap;font-size:14px;max-height:360px;overflow:auto;padding:8px 0">' . h($terms) . '</div></details>' : '')
+              . '<label class="chk"><input type="checkbox" name="consent" value="1"' . (!empty($_POST['consent']) ? ' checked' : '') . '> <span>Lu et approuvé : j\'accepte ce devis' . ($client !== '' ? ' au nom de ' . h($client) : '') . ', ainsi que ses ' . ($terms !== '' ? '<a href="#cg" id="cglink">conditions générales</a>' : 'conditions générales') . '.</span></label>'
+              . '<button class="ok" name="answer" value="accepte">' . ICO_CHECK . 'Accepter et signer</button>'
+              . '<button class="ko" name="answer" value="refuse" formnovalidate>' . ICO_X . 'Je refuse ce devis</button></form>'
+              . '<script nonce="' . $nonce . '">(function(){var c=document.getElementById("pad"),f=document.getElementById("signf"),x=c.getContext("2d"),drawn=false,last=null;'
+              . 'document.getElementById("js").value="1";'
+              . 'function size(){var r=c.getBoundingClientRect(),k=window.devicePixelRatio||1;c.width=r.width*k;c.height=r.height*k;x.setTransform(k,0,0,k,0,0);x.lineWidth=2.2;x.lineCap="round";x.lineJoin="round";x.strokeStyle="#111";drawn=false;}'
+              . 'size();window.addEventListener("resize",function(){if(!drawn)size();});'
+              . 'function p(e){var r=c.getBoundingClientRect();return[e.clientX-r.left,e.clientY-r.top];}'
+              . 'c.addEventListener("pointerdown",function(e){c.setPointerCapture(e.pointerId);last=p(e);x.beginPath();x.arc(last[0],last[1],1.1,0,7);x.fillStyle="#111";x.fill();drawn=true;e.preventDefault();});'
+              . 'c.addEventListener("pointermove",function(e){if(!last)return;var q=p(e);x.beginPath();x.moveTo(last[0],last[1]);x.lineTo(q[0],q[1]);x.stroke();last=q;e.preventDefault();});'
+              . 'c.addEventListener("pointerup",function(){last=null;});c.addEventListener("pointercancel",function(){last=null;});'
+              . 'document.getElementById("clr").addEventListener("click",function(){x.clearRect(0,0,c.width,c.height);drawn=false;});'
+              . 'var cl=document.getElementById("cglink");if(cl)cl.addEventListener("click",function(e){e.preventDefault();var d=document.getElementById("cg");d.open=true;d.scrollIntoView({behavior:"smooth",block:"start"});});'
+              . 'f.addEventListener("submit",function(e){var b=e.submitter;if(b&&b.value==="refuse")return;if(!drawn){e.preventDefault();alert("Veuillez signer dans le cadre.");return;}'
+              . 'var o=document.createElement("canvas"),k=Math.min(1,600/c.width);o.width=c.width*k;o.height=c.height*k;var y=o.getContext("2d");y.fillStyle="#fff";y.fillRect(0,0,o.width,o.height);y.drawImage(c,0,0,o.width,o.height);document.getElementById("sig").value=o.toDataURL("image/png");});'
+              . '})();</script>')
         . '<form method="post" action="' . $self . '" class="c"><input type="hidden" name="t" value="' . h($tok) . '">'
         . '<label for="remark">Demander une modification</label><textarea id="remark" name="remark" maxlength="3000" required placeholder="Ce que vous souhaitez changer dans le devis…"></textarea>'
         . '<button>Envoyer la demande</button></form>');
