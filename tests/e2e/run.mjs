@@ -2507,7 +2507,52 @@ if (hasPhp) {
     await A.p.waitForSelector('.modal .flash.ok:has-text("Envoyé à client@exemple.org")', { timeout: 15000 });
     const m = mails().slice(-1)[0] || '';
     expect(m.includes('To: client@exemple.org') && m.includes('Content-Type: application/pdf'), 'mail parti avec le PDF');
+    const body = textOf(m);
+    expect(/public\.php\?d=\w+/.test(body) && /Mot de passe : \S+/.test(body) && /^Madame, Monsieur,/.test(body), `lien du devis en ligne, mot de passe et vouvoiement dans le mail (${body.slice(0, 300)})`);
     await A.p.click('.modal button:text-is("Fermer")');
+  });
+  await step('Devis en ligne : le client s’identifie, signe, confirme par code email ; confirmation et signature reçues', async () => {
+    const body = textOf(mails().filter((x) => x.includes('To: client@exemple.org')).slice(-1)[0]);
+    const link = body.match(/https?:\/\/\S+public\.php\?d=\w+/)[0];
+    const pw = body.match(/Mot de passe : (\S+)/)[1];
+    const T = await browser.newContext(); const tp = await T.newPage();
+    await tp.goto(link);
+    // mot de passe sans tenir compte des majuscules
+    await tp.fill('#pw', pw.toUpperCase()); await tp.click('button:has-text("Ouvrir le devis")');
+    await tp.waitForSelector('#signf');
+    // le devis complet est consultable, ses tableaux triables
+    expect(await tp.locator('#docv .doc').count() === 1 && await tp.locator('#sorttools').isVisible(), 'devis complet (HTML) affiché, outils de tri visibles');
+    const th = tp.locator('#docv table thead th').first();
+    if (await th.count()) { await th.click(); expect((await th.getAttribute('data-dir')) === 'asc', 'tri par colonne'); }
+    // sans signature : refusé
+    await tp.fill('#sname', 'Jeanne Client'); await tp.fill('#srole', 'Directrice'); await tp.fill('#semail', 'jeanne@exemple.org');
+    await tp.check('input[name=consent]');
+    let alerted = ''; tp.once('dialog', (d) => { alerted = d.message(); d.accept(); });
+    await tp.click('button:has-text("Accepter et signer")'); await tp.waitForTimeout(300);
+    expect(alerted.includes('signer'), 'signature obligatoire');
+    const b = await tp.locator('#pad').boundingBox();
+    await tp.mouse.move(b.x + 30, b.y + 100); await tp.mouse.down();
+    for (const [x, y] of [[60, 40], [90, 120], [130, 50], [170, 110], [220, 60]]) await tp.mouse.move(b.x + x, b.y + y, { steps: 5 });
+    await tp.mouse.up();
+    await tp.click('button:has-text("Accepter et signer")');
+    await tp.waitForSelector('#code');
+    const codeMail = mails().filter((x) => x.includes('To: jeanne@exemple.org')).slice(-1)[0];
+    const code = textOf(codeMail).match(/\b(\d{6})\b/)[1];
+    await tp.fill('#code', '000000'); await tp.click('button:has-text("Confirmer et signer")');
+    expect((await tp.locator('.msg.ko').innerText()).includes('Code incorrect'), 'mauvais code refusé');
+    await tp.fill('#code', code); await tp.click('button:has-text("Confirmer et signer")');
+    await tp.waitForSelector('.msg.ok');
+    expect((await tp.locator('.msg.ok').innerText()).includes('accepté et signé') && await tp.locator('img[alt=Signature]').count() === 1, 'devis signé, signature affichée');
+    await T.close();
+    const conf = mails().filter((x) => x.includes('To: jeanne@exemple.org') && x.includes('multipart/mixed')).slice(-1)[0] || '';
+    expect(conf.includes('Content-Type: image/png') && textOf(conf).includes('Signé électroniquement par : Jeanne Client, Directrice') && textOf(conf).includes('(vérifiée par code)'), 'confirmation reçue avec la signature jointe');
+    await syncOn(A.p);
+    const num = textOf(conf).match(/du devis (\S+) pour/)[1];
+    await A.p.goto(SU + '#/'); await A.p.waitForTimeout(400);
+    await A.p.locator('.open-tabs', { hasText: num }).locator(`text=Document ${num}`).first().click();
+    await A.p.waitForSelector('.doc .sign .signed');
+    expect((await A.p.locator('.doc .sign .signed').innerText()).includes('Jeanne Client') && await A.p.locator('.doc .sign .signed img').count() === 1, 'signature sur le devis dans FabEvent');
+    expect((await A.p.locator('.oq-signature').innerText()).includes('adresse vérifiée par code'), 'détails de la signature (adresse vérifiée)');
   });
   await step('Équipe : demande de dispo par lien, le technicien répond, la réponse revient dans FabEvent', async () => {
     await A.p.goto(SU + '#/equipe'); await A.p.waitForTimeout(400);

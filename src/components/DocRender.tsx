@@ -47,7 +47,7 @@ export const DOC_CSS = `
 .doc td.kid{box-shadow:inset 3px 0 0 var(--accent2)}
 .doc .doc-options{border:1px dashed var(--accent-line);border-radius:8px;padding:6px 10px;margin:10px 0}
 .doc .deposit{background:var(--accent-soft);border-radius:8px;padding:8px 12px}
-.doc .sign{display:flex;gap:24px;margin-top:26px}.doc .sign div{flex:1;border:1.5px dashed var(--accent-line);height:86px;padding:8px 10px;border-radius:8px;color:#4b5563;font-size:11px}
+.doc .sign{display:flex;gap:24px;margin-top:26px}.doc .sign .signed{height:auto;min-height:86px;border-style:solid;color:#1c2330}.doc .sign .signed img{display:block;max-height:70px;max-width:240px;margin:4px 0}.doc .sign .signed div{flex:none;border:0;height:auto;padding:0;border-radius:0}.doc .sign div{flex:1;border:1.5px dashed var(--accent-line);height:86px;padding:8px 10px;border-radius:8px;color:#4b5563;font-size:11px}
 .doc .terms{font-size:.95em;color:#4b5563}
 .doc.t-sobre{border-top:0;padding-top:24px;color:#111}
 .doc.t-sobre h1{color:#111;font-size:24px}.doc.t-sobre h2{background:none;border-left:0;border-bottom:2px solid var(--accent);border-radius:0;padding:0 0 3px}
@@ -150,7 +150,14 @@ export function buildDocHtml(doc: Doc, opts: { mark?: boolean } = {}): string {
         </tbody>
       </table>,
     ) : '',
-    'bloc.signature': doc.type === 'devis' && st.showSignature ? r(<div className="sign"><div>{tr(doc, 'approval')}</div></div>)
+    'bloc.signature': doc.type === 'devis' && doc.signature ? r(
+      <div className="sign"><div className="signed">
+        <strong>{tr(doc, 'approval')}</strong>
+        {doc.signature.image && <img src={doc.signature.image} alt="Signature" />}
+        <div>Signé électroniquement par <strong>{doc.signature.name}</strong>{doc.signature.role ? `, ${doc.signature.role}` : ''}{doc.snapshot.client?.company ? ` (${doc.snapshot.client.company})` : ''}</div>
+        <div>le {fmtDate(doc.signature.at)} · {doc.signature.email}{doc.signature.emailVerified ? ' (adresse vérifiée par code)' : ''}</div>
+      </div></div>)
+      : doc.type === 'devis' && st.showSignature ? r(<div className="sign"><div>{tr(doc, 'approval')}</div></div>)
       : isPacking ? r(<div className="sign"><div>{tr(doc, 'preparedBy')}</div><div>{tr(doc, 'checkedBy')}</div></div>) : '',
     'bloc.paiement': paymentBlock(doc),
     'bloc.mention_tva': s.vatMention ? `<p class="mention">${esc(s.vatMention)}</p>` : '',

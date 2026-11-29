@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { db } from '../db';
 import { buildEml, canShareFiles, mailtoUrl, shareFiles, type Attachment, type MailDraft } from '../email';
-import { fillVars, mailServer, replyAddress, MAIL_KINDS, newTemplate, sendMail, splitAddrs, templatesFor, toTemplate, withSignature, type MailMeta, type MailServer } from '../mailer';
+import { ensureBlock, fillVars, mailServer, replyAddress, MAIL_KINDS, newTemplate, sendMail, splitAddrs, templatesFor, toTemplate, withSignature, type MailMeta, type MailServer } from '../mailer';
 import { requestLogin } from '../serverAuth';
 import { safeFileName } from '../pdf';
 import type { MailKind } from '../types';
@@ -101,7 +101,7 @@ function AddressBook({ book, selected, onClose }: { book: BookEntry[]; selected:
  * - sinon : partage natif, brouillon .eml, ou fichiers + messagerie.
  * Modèles de mail par type (kind), destinataires depuis le carnet d'adresses.
  */
-export function EmailModal({ initial, prepare, onSent, onClose, kind, vars, hints, meta }: {
+export function EmailModal({ initial, prepare, onSent, onClose, kind, vars, hints, meta, mustInclude }: {
   initial: MailDraft;
   /** fabrique les pièces jointes (PDF…) à l'ouverture */
   prepare: () => Promise<Attachment[]>;
@@ -116,11 +116,13 @@ export function EmailModal({ initial, prepare, onSent, onClose, kind, vars, hint
   hints?: string[];
   /** rattachement au registre des mails (projet, document, contact, technicien) */
   meta?: MailMeta;
+  /** texte toujours présent dans le message, même avec un modèle qui ne le contient pas (lien du devis en ligne…) */
+  mustInclude?: string;
 }) {
   const settings = useSettings();
   const book = useAddressBook();
   const own = kind ? (settings.mailTemplates || []).filter((t) => t.kind === kind) : [];
-  const [m, setM] = useState(() => ({ ...initial, body: withSignature(initial.body, settings) }));
+  const [m, setM] = useState(() => ({ ...initial, body: ensureBlock(withSignature(initial.body, settings), mustInclude) }));
   const [cc, setCc] = useState('');
   const [copyMe, setCopyMe] = useState(true);
   const [files, setFiles] = useState<Attachment[] | null>(null);
@@ -144,7 +146,7 @@ export function EmailModal({ initial, prepare, onSent, onClose, kind, vars, hint
     if (applied.current || !own.length || !vars) return;
     applied.current = true;
     setTpl(own[0].id);
-    setM((x) => ({ ...x, subject: fillVars(own[0].subject, vars), body: withSignature(fillVars(own[0].body, vars), settings) }));
+    setM((x) => ({ ...x, subject: fillVars(own[0].subject, vars), body: ensureBlock(withSignature(fillVars(own[0].body, vars), settings), mustInclude) }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [own.length]);
 
@@ -155,7 +157,7 @@ export function EmailModal({ initial, prepare, onSent, onClose, kind, vars, hint
     setTpl(id);
     if (!id) { setM({ ...m, subject: initial.subject, body: initial.body }); return; }
     const t = kind && templatesFor(settings, kind).concat(own).find((x) => x.id === id);
-    if (t) setM({ ...m, subject: fillVars(t.subject, vars || {}), body: fillVars(t.body, vars || {}) });
+    if (t) setM({ ...m, subject: fillVars(t.subject, vars || {}), body: ensureBlock(fillVars(t.body, vars || {}), mustInclude) });
   };
   const saveTemplate = async () => {
     if (!kind) return;

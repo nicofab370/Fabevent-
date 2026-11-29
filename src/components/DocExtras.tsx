@@ -6,7 +6,7 @@
  */
 import { useState } from 'react';
 import { db } from '../db';
-import { newToken } from '../mailer';
+import { quotePasswordFor } from '../mailer';
 import type { Doc, Payment } from '../types';
 import { fmtDate, money, parseNumber, round2, save, uid } from '../utils';
 import { Field, useSettings } from './ui';
@@ -14,7 +14,7 @@ import { ago } from './Notifications';
 
 const EVENTS: Record<string, string> = {
   cree: 'Créé', publie: 'Publié en ligne', envoye: 'Envoyé', ouvert: 'Ouvert par le client', accepte: 'Accepté par le client', refuse: 'Refusé par le client',
-  remarque: 'Demande de modification', hors_ligne: 'Mis hors ligne', en_ligne: 'Remis en ligne', mot_de_passe: 'Mot de passe changé', paiement: 'Paiement enregistré',
+  remarque: 'Demande de modification', hors_ligne: 'Mis hors ligne', en_ligne: 'Remis en ligne', mot_de_passe: 'Mot de passe changé', paiement: 'Paiement enregistré', signe: 'Signé en ligne par le client',
 };
 export const eventLabel = (e: string) => EVENTS[e] || e;
 
@@ -28,7 +28,7 @@ export function OnlineQuotePanel({ doc }: { doc: Doc }) {
   if (doc.type !== 'devis' || !doc.publicToken) return null;
   const views = doc.views || [];
   const setPassword = async (on: boolean) => {
-    const pw = on ? newToken(8).toLowerCase() : undefined;
+    const pw = on ? quotePasswordFor(doc) : undefined;
     await save(db.docs, withEvent({ ...doc, publicPassword: pw }, 'mot_de_passe'));
   };
   return (
@@ -43,9 +43,18 @@ export function OnlineQuotePanel({ doc }: { doc: Doc }) {
         <button className="secondary small" onClick={() => save(db.docs, withEvent({ ...doc, publicDisabled: !doc.publicDisabled }, doc.publicDisabled ? 'en_ligne' : 'hors_ligne'))}>
           {doc.publicDisabled ? 'Remettre en ligne' : 'Mettre le devis hors ligne'}
         </button>
-        <button className="secondary small" onClick={() => setPassword(true)}>{doc.publicPassword ? 'Nouveau mot de passe' : 'Exiger un mot de passe'}</button>
+        <button className="secondary small" onClick={() => setPassword(true)}>{doc.publicPassword ? (doc.publicPassword === quotePasswordFor(doc) ? 'Recréer le mot de passe' : 'Mot de passe standard (client + n° de projet)') : 'Exiger un mot de passe'}</button>
         {doc.publicPassword && <button className="secondary small" onClick={() => setPassword(false)}>Retirer le mot de passe</button>}
       </div>
+      {doc.signature && (
+        <div className="oq-signature">
+          <h3>Signature du client</h3>
+          {doc.signature.image && <img src={doc.signature.image} alt="Signature du client" style={{ maxHeight: 90, maxWidth: '100%', background: '#fff', border: '1px solid var(--border)', borderRadius: 8 }} />}
+          <div><strong>{doc.signature.name}</strong>{doc.signature.role ? `, ${doc.signature.role}` : ''} — {fmtDate(doc.signature.at)}</div>
+          <div className="muted">{doc.signature.email} {doc.signature.emailVerified ? <span className="avail ok">adresse vérifiée par code</span> : <span className="avail ko">adresse non vérifiée (envoi du code impossible)</span>}</div>
+          <div className="muted" style={{ fontSize: 12 }}>Adresse IP {doc.signature.ip || '—'} · empreinte du devis signé {doc.signature.docHash?.slice(0, 16)}…</div>
+        </div>
+      )}
       {settings.quotePassword && !doc.publicPassword && <p className="muted">Les paramètres demandent un mot de passe pour les devis en ligne : clique sur « Exiger un mot de passe ».</p>}
       {(doc.clientRemarks || []).length > 0 && (
         <>

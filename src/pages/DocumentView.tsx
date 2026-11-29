@@ -1,5 +1,5 @@
 import { useLiveQuery } from 'dexie-react-hooks';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { EmailModal } from '../components/EmailModal';
 import type { Attachment } from '../email';
 import { htmlToPdf, safeFileName } from '../pdf';
@@ -9,11 +9,11 @@ import { Modal, PageHead } from '../components/ui';
 import { setStatusDeep } from '../documents';
 import { db } from '../db';
 import { createDocument } from '../documents';
-import type { DocStatus, SnapshotSub } from '../types';
+import type { Doc, DocStatus, SnapshotSub } from '../types';
 import { DOC_LABELS, DOC_STATUS_LABELS, INVOICE_TYPES } from '../types';
 import { buildUbl, peppolProblems } from '../ubl';
 import { download, fmtDate, fmtRange, money, orderedSubprojects, parseNumber, save, subKey } from '../utils';
-import { newToken, quoteLink } from '../mailer';
+import { newToken, quoteLink, quotePasswordFor } from '../mailer';
 import { Icon } from '../components/Icon';
 import { DocOptions, InternalNotes, OnlineQuotePanel, PaymentsPanel, withEvent } from '../components/DocExtras';
 import { fireWebhook } from '../webhooks';
@@ -22,12 +22,22 @@ export default function DocumentView() {
   const { id } = useParams();
   const nav = useNavigate();
   const ref = useRef<HTMLDivElement>(null);
+  /** HTML du devis pour la page du devis en ligne (le client le consulte tel quel) */
+  const htmlForClient = () => (ref.current ? `<style>${DOC_CSS}</style>${ref.current.innerHTML}` : undefined);
   const [mailing, setMailing] = useState(false);
+  /** document tel qu'au moment d'ouvrir le mail (lien et mot de passe du devis en ligne compris) */
+  const [mailDoc, setMailDoc] = useState<Doc | null>(null);
   const [busy, setBusy] = useState(false);
   const [quoteUrl, setQuoteUrl] = useState<string | null>(null);
   const [qMsg, setQMsg] = useState('');
   const [ordering, setOrdering] = useState(false);
   const doc = useLiveQuery(() => db.docs.get(id!), [id]);
+  // devis en ligne : la version consultable par le client suit l'affichage (styles, ordre des salles, signature)
+  useEffect(() => {
+    if (!doc || doc.type !== 'devis' || !doc.publicToken) return;
+    const t = setTimeout(() => { const h = htmlForClient(); if (h && h !== doc.publicHtml) void save(db.docs, { ...doc, publicHtml: h }); }, 800);
+    return () => clearTimeout(t);
+  });
   const siblings = useLiveQuery(
     async () => (doc ? (await db.docs.where({ projectId: doc.projectId }).toArray()).filter((d) => d.type === doc.type).sort((a, b) => b.createdAt.localeCompare(a.createdAt)) : []),
     [doc?.projectId, doc?.type],
@@ -107,24 +117,38 @@ export default function DocumentView() {
     if (title) return `Bonjour ${title}`;
     return 'Madame, Monsieur';
   };
-  const mailDraft = () => ({
+  /** devis : lien du devis en ligne et mot de passe, insérés dans le mail */
+  const access = (d: Doc = doc) => {
+    const link = d.type === 'devis' && d.publicToken && !d.publicDisabled ? quoteLink(d.publicToken) : '';
+    return link ? `Vous pouvez consulter le devis, choisir les options et le signer en ligne :\n${link}${d.publicPassword ? `\nMot de passe : ${d.publicPassword}` : ''}` : '';
+  };
+  /** avant d'écrire le mail d'un devis : le devis est mis en ligne, avec un mot de passe */
+  const openMail = async () => {
+    if (doc.type === 'devis' && quoteLink('x') && (!doc.publicToken || !doc.publicPassword || doc.publicDisabled)) {
+      const next = { ...doc, publicToken: doc.publicToken || newToken(24), publicPassword: doc.publicPassword || quotePasswordFor(doc), publicDisabled: undefined, publicHtml: htmlForClient() };
+      await save(db.docs, withEvent(next, doc.publicToken ? (doc.publicDisabled ? 'en_ligne' : 'mot_de_passe') : 'publie'));
+      setMailDoc(next);
+    } else setMailDoc(doc);
+    setMailing(true);
+  };
+  const mailDraft = (d: Doc = doc) => ({
     // feuille de route / bon de sortie : envoyés aux techniciens concernés, jamais au client
     to: (doc.type === 'feuille_route' || doc.type === 'bon_sortie') ? crewEmails.join(', ') : doc.snapshot.contactEmail || doc.snapshot.department?.email || doc.snapshot.client?.email || '',
     subject: doc.mailSubject || `${title} — ${doc.snapshot.project.name}`,
     body: (doc.type === 'feuille_route' || doc.type === 'bon_sortie')
       ? `Bonjour,\n\nVoici le document ${doc.number} pour « ${doc.snapshot.project.name} ».\n\nCordialement,\n${doc.snapshot.company.name}`
-      : `${salutation()},\n\nVeuillez trouver ci-joint notre ${DOC_LABELS[doc.type].toLowerCase()} ${doc.number} pour « ${doc.snapshot.project.name} ».\n\nNous vous prions d'agréer nos salutations distinguées.\n${doc.snapshot.company.name}`,
+      : `${salutation()},\n\nVeuillez trouver ci-joint notre ${DOC_LABELS[doc.type].toLowerCase()} ${doc.number} pour « ${doc.snapshot.project.name} ».${access(d) ? `\n\n${access(d)}` : ''}\n\nNous vous prions d'agréer nos salutations distinguées.\n${doc.snapshot.company.name}`,
   });
 
   /** variables des modèles de mail */
-  const mailVars = () => {
+  const mailVars = (d: Doc = doc) => {
     const sn = doc.snapshot;
     return {
       prenom: doc.contactPerson?.split(' ')[0] || '', client: sn.client?.company, projet: sn.project.name, numero: doc.number, lieu: sn.project.venue,
       dates: sn.project.start ? fmtRange(sn.project.start, sn.project.end) : '', montant: money(sn.totalTTC), echeance: sn.dueDate ? fmtDate(sn.dueDate, false) : '',
       societe: sn.company.name, contact: sn.contacts?.map((c) => `${c.name}${c.phone ? ' ' + c.phone : ''}`).join(', '),
       lien: doc.type === 'devis' && doc.publicToken ? quoteLink(doc.publicToken) : '',
-      lien_devis: doc.publicToken ? quoteLink(doc.publicToken) : '', mot_de_passe: doc.publicPassword || '',
+      lien_devis: d.publicToken ? quoteLink(d.publicToken) : '', mot_de_passe: d.publicPassword || '', acces_devis: access(d),
       formule: doc.snapshot.client?.persons?.find((p) => p.name === doc.contactPerson)?.title || '',
       salutation: salutation(),
     };
@@ -151,13 +175,13 @@ export default function DocumentView() {
             setBusy(true);
             try { const f = await makePdf(); download(f.name, f.blob, f.type); } catch (e) { alert('PDF impossible : ' + (e as Error).message); } finally { setBusy(false); }
           }}>{busy ? 'PDF…' : 'Télécharger le PDF'}</button>
-          <button className="secondary" onClick={() => setMailing(true)}>Envoyer par email</button>
+          <button className="secondary" onClick={openMail}>Envoyer par email</button>
           {doc.type === 'devis' && <button className="secondary" title="Lien public : le client accepte ou refuse le devis en ligne (arrive ici, statut « accepté » + projet confirmé)" onClick={async () => {
             let tok = doc.publicToken;
             if (!tok) {
               tok = newToken(24);
               const settings = await db.settings.get('main');
-              await save(db.docs, withEvent({ ...doc, publicToken: tok, publicPassword: settings?.quotePassword ? newToken(8).toLowerCase() : undefined }, 'publie'));
+              await save(db.docs, withEvent({ ...doc, publicToken: tok, publicPassword: settings?.quotePassword ? quotePasswordFor(doc) : undefined, publicHtml: htmlForClient() }, 'publie'));
             }
             const u = quoteLink(tok);
             setQuoteUrl(u);
@@ -206,7 +230,7 @@ export default function DocumentView() {
       </div>
       <div className="doc-wrap" ref={ref}><DocRender doc={doc} /></div>
       {mailing && (
-        <EmailModal initial={mailDraft()} prepare={attachments} onClose={() => setMailing(false)} kind={doc.type} vars={mailVars()} hints={hints}
+        <EmailModal initial={mailDraft(mailDoc || doc)} prepare={attachments} onClose={() => setMailing(false)} kind={doc.type} vars={mailVars(mailDoc || doc)} mustInclude={access(mailDoc || doc)} hints={hints}
           meta={{ projectId: doc.projectId, docId: doc.id, contactId: doc.snapshot.client?.id }}
           onSent={async () => { const fresh = await db.docs.get(doc.id); if (fresh) await save(db.docs, withEvent({ ...fresh, status: fresh.status === 'brouillon' ? 'envoye' : fresh.status }, 'envoye')); }} />
       )}
