@@ -32,10 +32,11 @@ export default function DocumentView() {
   const [qMsg, setQMsg] = useState('');
   const [ordering, setOrdering] = useState(false);
   const doc = useLiveQuery(() => db.docs.get(id!), [id]);
-  // devis en ligne : la version consultable par le client suit l'affichage (styles, ordre des salles, signature)
+  // devis en ligne : la version consultable par le client est figée à la mise en ligne (la même que le PDF envoyé) ;
+  // seul un devis mis en ligne avant cette fonction, sans version enregistrée, la reçoit une fois
   useEffect(() => {
-    if (!doc || doc.type !== 'devis' || !doc.publicToken) return;
-    const t = setTimeout(() => { const h = htmlForClient(); if (h && h !== doc.publicHtml) void save(db.docs, { ...doc, publicHtml: h }); }, 800);
+    if (!doc || doc.type !== 'devis' || !doc.publicToken || doc.publicHtml) return;
+    const t = setTimeout(() => { const h = htmlForClient(); if (h) void save(db.docs, { ...doc, publicHtml: h }); }, 800);
     return () => clearTimeout(t);
   });
   const siblings = useLiveQuery(
@@ -125,7 +126,7 @@ export default function DocumentView() {
   /** avant d'écrire le mail d'un devis : le devis est mis en ligne, avec un mot de passe */
   const openMail = async () => {
     if (doc.type === 'devis' && quoteLink('x') && (!doc.publicToken || !doc.publicPassword || doc.publicDisabled)) {
-      const next = { ...doc, publicToken: doc.publicToken || newToken(24), publicPassword: doc.publicPassword || quotePasswordFor(doc), publicDisabled: undefined, publicHtml: htmlForClient() };
+      const next = { ...doc, publicToken: doc.publicToken || newToken(24), publicPassword: doc.publicPassword || quotePasswordFor(doc), publicDisabled: undefined, publicHtml: doc.publicHtml || htmlForClient() };
       await save(db.docs, withEvent(next, doc.publicToken ? (doc.publicDisabled ? 'en_ligne' : 'mot_de_passe') : 'publie'));
       setMailDoc(next);
     } else setMailDoc(doc);
