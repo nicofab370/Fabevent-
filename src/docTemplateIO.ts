@@ -85,7 +85,7 @@ Réponds avec le fichier HTML complet, dans le même format que celui fourni en 
 \`<!-- fabevent:… -->\`, même \`<style id="fabevent-css">\`, même \`<script id="fabevent-options">\`), pour que je puisse le réimporter.
 
 ## Règles
-- Le document est rendu dans un \`<div class="doc">\` de 820 px de large, imprimé en A4 et converti en PDF (html2canvas) :
+- Le document est rendu dans un \`<div class="doc">\` de 820 px de large, imprimé en A4 et converti en PDF (image html2canvas + couche de texte invisible, donc sélectionnable) :
   pas de JavaScript (il est retiré), pas de police externe, pas d'image externe sauf le logo ({{societe.logo}}).
 - Les variables \`{{groupe.nom}}\` sont remplacées par les données (texte échappé). Les \`{{bloc.xxx}}\` sont des morceaux
   de HTML générés par FabEvent (tableaux de matériel, totaux…) : on peut les déplacer, les entourer ou les retirer, pas les réécrire.
