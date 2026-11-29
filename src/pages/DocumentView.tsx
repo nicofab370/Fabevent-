@@ -99,11 +99,21 @@ export default function DocumentView() {
     if (isInvoice && st?.attachUbl !== false && !peppolProblems(doc).length) list.push({ name: `${doc.number}.xml`, type: 'application/xml', blob: new Blob([buildUbl(doc)], { type: 'application/xml' }) });
     return list;
   };
+  /** client : « Bonjour Madame Dupont » (formule d'appel + nom), sinon « Madame, Monsieur » ; jamais le prénom seul */
+  const salutation = () => {
+    const name = (doc.contactPerson || '').trim();
+    const title = doc.snapshot.client?.persons?.find((p) => p.name === doc.contactPerson)?.title?.trim();
+    if (title && name) return `Bonjour ${title} ${name.split(/\s+/).slice(1).join(' ') || name}`;
+    if (title) return `Bonjour ${title}`;
+    return 'Madame, Monsieur';
+  };
   const mailDraft = () => ({
     // feuille de route / bon de sortie : envoyés aux techniciens concernés, jamais au client
     to: (doc.type === 'feuille_route' || doc.type === 'bon_sortie') ? crewEmails.join(', ') : doc.snapshot.contactEmail || doc.snapshot.department?.email || doc.snapshot.client?.email || '',
     subject: doc.mailSubject || `${title} — ${doc.snapshot.project.name}`,
-    body: `Bonjour${doc.contactPerson ? ' ' + doc.contactPerson.split(' ')[0] : ''},\n\nVeuillez trouver ci-joint notre ${DOC_LABELS[doc.type].toLowerCase()} ${doc.number} pour « ${doc.snapshot.project.name} ».\n\nCordialement,\n${doc.snapshot.company.name}`,
+    body: (doc.type === 'feuille_route' || doc.type === 'bon_sortie')
+      ? `Bonjour,\n\nVoici le document ${doc.number} pour « ${doc.snapshot.project.name} ».\n\nCordialement,\n${doc.snapshot.company.name}`
+      : `${salutation()},\n\nVeuillez trouver ci-joint notre ${DOC_LABELS[doc.type].toLowerCase()} ${doc.number} pour « ${doc.snapshot.project.name} ».\n\nNous vous prions d'agréer nos salutations distinguées.\n${doc.snapshot.company.name}`,
   });
 
   /** variables des modèles de mail */
@@ -116,6 +126,7 @@ export default function DocumentView() {
       lien: doc.type === 'devis' && doc.publicToken ? quoteLink(doc.publicToken) : '',
       lien_devis: doc.publicToken ? quoteLink(doc.publicToken) : '', mot_de_passe: doc.publicPassword || '',
       formule: doc.snapshot.client?.persons?.find((p) => p.name === doc.contactPerson)?.title || '',
+      salutation: salutation(),
     };
   };
 

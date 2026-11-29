@@ -912,6 +912,9 @@ export interface SnapshotLine {
   /** taux de TVA de la ligne (%) quand l'article a un taux spécifique */
   vatRate?: number;
   group?: string;
+  /** catégorie de l'article (« Son › Micro ») et son rang dans l'arbre des catégories (tri du document) */
+  category?: string;
+  catSort?: number;
   optional?: boolean;
   /** groupe d'options repris du devis */
   optionGroup?: string;
@@ -960,6 +963,8 @@ export interface DocStyle {
   showFactor: boolean;
   showDiscount: boolean;
   showGroups: boolean;
+  /** dans chaque sous-projet, le matériel est regroupé par catégorie (défaut), par groupe du projet, ou laissé dans l'ordre du projet */
+  groupBy?: 'categorie' | 'groupe' | 'aucun';
   showSubtotals: boolean;
   showPeriods: boolean;
   /** masque les lignes à 0 € (accessoires gratuits…) sur les documents chiffrés */

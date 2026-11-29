@@ -44,6 +44,7 @@ export const DOC_CSS = `
 .doc .pay{display:flex;gap:16px;align-items:center;border:1px solid var(--accent-line);background:#fff;border-left:4px solid var(--accent);border-radius:8px;padding:12px 14px;margin-top:18px}.doc .pay svg{flex:none}
 .doc .pay .comm{font-family:ui-monospace,Menlo,monospace;font-size:15px;font-weight:700;color:var(--accent)}.doc .pre{white-space:pre-line}
 .doc tr.opt td{color:#6b7280;font-style:italic}
+.doc td.kid{box-shadow:inset 3px 0 0 var(--accent2)}
 .doc .doc-options{border:1px dashed var(--accent-line);border-radius:8px;padding:6px 10px;margin:10px 0}
 .doc .deposit{background:var(--accent-soft);border-radius:8px;padding:8px 12px}
 .doc .sign{display:flex;gap:24px;margin-top:26px}.doc .sign div{flex:1;border:1.5px dashed var(--accent-line);height:86px;padding:8px 10px;border-radius:8px;color:#4b5563;font-size:11px}
@@ -202,6 +203,35 @@ export function buildDocHtml(doc: Doc, opts: { mark?: boolean } = {}): string {
   return stripScripts(css + fillTemplate(h.layout, doc, blocks) + tail);
 }
 
+type Line = Doc['snapshot']['subprojects'][number]['equipment'][number];
+/**
+ * Matériel d'un sous-projet regroupé : chaque article suivi de son contenu de kit, les articles rangés
+ * par catégorie (ordre de l'arbre des catégories) ou par groupe du projet (ordre de première apparition) ;
+ * chaque ligne reçoit le titre à afficher quand on change de catégorie / groupe.
+ */
+export function arrangeLines(lines: Line[], mode: 'categorie' | 'groupe' | 'aucun'): { l: Line; head?: string }[] {
+  // anciens documents (sans catégorie) : regroupés par groupe
+  const m = mode === 'categorie' && !lines.some((l) => l.category) ? 'groupe' : mode;
+  if (m === 'aucun') return lines.map((l, i) => ({ l, head: l.group && l.group !== lines[i - 1]?.group ? l.group : undefined }));
+  const units: Line[][] = [];
+  for (const l of lines) { if (l.kid && units.length) units[units.length - 1].push(l); else units.push([l]); }
+  const key = (u: Line[]) => (m === 'categorie' ? u[0].category || '' : u[0].group || '');
+  const first = new Map<string, number>();
+  units.forEach((u, i) => { if (!first.has(key(u))) first.set(key(u), i); });
+  const rank = (u: Line[]) => (m === 'categorie' ? (u[0].category ? u[0].catSort ?? 9e5 : 1e6) : first.get(key(u))!);
+  const sorted = units.map((u, i) => ({ u, i })).sort((a, b) => rank(a.u) - rank(b.u) || key(a.u).localeCompare(key(b.u), 'fr') || a.i - b.i);
+  const out: { l: Line; head?: string }[] = [];
+  let prev: string | undefined;
+  for (const { u } of sorted) {
+    const k = key(u);
+    u.forEach((l, j) => out.push({ l, head: j === 0 && k !== prev ? (k || (m === 'categorie' ? 'Autres' : undefined)) : undefined }));
+    prev = k;
+  }
+  // un seul titre « Autres » sans autre catégorie : inutile
+  if (out.every((x) => !x.head || x.head === 'Autres')) out.forEach((x) => { x.head = undefined; });
+  return out;
+}
+
 /** Bloc des salles : horaires, matériel, personnel, transport, sous-totaux. */
 function Rooms({ doc, st }: { doc: Doc; st: DocStyle }) {
   const s = doc.snapshot;
@@ -254,9 +284,9 @@ function Rooms({ doc, st }: { doc: Doc; st: DocStyle }) {
                     </tr>
                   </thead>
                   <tbody>
-                    {lines.map((l, j) => (<Fragment key={j}>
-                      {st.showGroups && l.group && l.group !== lines[j - 1]?.group && (
-                        <tr className="grp"><td colSpan={(isPacking ? 4 : 2) + (showPrices ? priceCols : 0)}>{l.group}</td></tr>
+                    {arrangeLines(lines, st.groupBy || 'categorie').map(({ l, head }, j) => (<Fragment key={j}>
+                      {st.showGroups && head && (
+                        <tr className="grp"><td colSpan={(isPacking ? 4 : 2) + (showPrices ? priceCols : 0)}>{head}</td></tr>
                       )}
                       <tr className={(l.optional ? 'opt' : '') + (l.kid ? ' kid' : '')}>
                         {isPacking && <td><span className="check" /></td>}

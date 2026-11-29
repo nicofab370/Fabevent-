@@ -6,6 +6,7 @@ import { VAT_MENTIONS_I18N } from './i18n';
 import { DEFAULT_VAT_MENTIONS, structuredCommunication } from './payment';
 import { DISCOUNT_PARTS, INVOICE_TYPES, VENUE_INFO_LABELS, type DiscountPart, type VenueInfo } from './types';
 import { contentsText } from './codes';
+import { categoryLabel, categoryTree } from './categories';
 import { deptOf, ownAddress, placeAddress, placeName, projectPerson, spotOf } from './places';
 import { crewAmount, crewCostProfile, crewWindow, factorFor, lineDays, lineTotal, round2, save, sortPeriods } from './utils';
 
@@ -79,7 +80,9 @@ async function buildSnapshot(projectId: string, type: DocType, only?: { include?
   ]);
   const pMap = new Map(people.map((p) => [p.id, p]));
   const cMap = new Map(allContacts.map((c) => [c.id, c]));
-  const catMap = new Map((await db.categories.toArray()).map((c) => [c.id, c]));
+  const allCats = await db.categories.toArray();
+  const catMap = new Map(allCats.map((c) => [c.id, c]));
+  const catRank = new Map(categoryTree(allCats).map((x, i) => [x.cat.id, i]));
   const vMap = new Map(vehicles.map((v) => [v.id, v]));
   const eMap = new Map(equipment.map((e) => [e.id, e]));
   const isQuote = type === 'devis';
@@ -119,6 +122,8 @@ async function buildSnapshot(projectId: string, type: DocType, only?: { include?
             optId: l.id,
             kid: !!(l.parentLineId && kitLineIds.has(l.parentLineId)),
             group: (l.groupId && groupName.get(l.groupId)) || l.group,
+            category: (e?.categoryId && categoryLabel(allCats, e.categoryId)) || undefined,
+            catSort: e?.categoryId ? catRank.get(e.categoryId) : undefined,
             optional: !!l.optional,
             unit: perPiece ? 'pièce' as const : 'jour' as const,
             remark: (isPacking ? l.internalRemark || l.remark : l.remark) || undefined,

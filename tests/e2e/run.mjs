@@ -1496,11 +1496,14 @@ await step('Document : PDF téléchargeable (vrai fichier PDF)', async () => {
   expect(dl.suggestedFilename().endsWith('.pdf'), 'nom en .pdf');
   expect(buf.subarray(0, 5).toString() === '%PDF-', 'fichier PDF');
   expect(pdfPages(buf) >= 1 && buf.length > 20000, `PDF avec du contenu (${pdfPages(buf)} page(s), ${buf.length} octets)`);
+  if (process.env.PDF_OUT) { writeFileSync(process.env.PDF_OUT, buf); await page.locator('.doc').first().screenshot({ path: process.env.PDF_OUT + '.apercu.png' }); }
+  // PDF vectoriel : police intégrée, texte réel (sélectionnable, extractible)
   const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
   const pdoc = await pdfjs.getDocument({ data: new Uint8Array(buf), standardFontDataUrl: resolve('node_modules/pdfjs-dist/standard_fonts/') }).promise;
   let extracted = '';
-  for (let i = 1; i <= pdoc.numPages; i++) extracted += (await (await pdoc.getPage(i)).getTextContent()).items.map((t) => t.str).join('');
-  expect(extracted.length > 100 && /devis/i.test(extracted) && /total/i.test(extracted), `texte du PDF sélectionnable/extractible (${extracted.length} caractères extraits : ${extracted.slice(0, 80).replace(/\s+/g, ' ')}…)`);
+  for (let i = 1; i <= pdoc.numPages; i++) extracted += (await (await pdoc.getPage(i)).getTextContent()).items.map((t) => t.str).join(' ');
+  expect(extracted.length > 100 && /devis/i.test(extracted) && /total/i.test(extracted) && extracted.includes('Conférence annuelle') && /€/.test(extracted), `texte du PDF sélectionnable/extractible (${extracted.length} caractères extraits : ${extracted.slice(0, 80).replace(/\s+/g, ' ')}…)`);
+  expect(buf.toString('latin1').includes('FabPdfSans'), 'PDF vectoriel (police intégrée)');
 });
 
 await step('Email : brouillon .eml avec le PDF joint, statut « Envoyé »', async () => {

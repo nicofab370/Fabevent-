@@ -1,8 +1,9 @@
 /**
- * PDF généré dans le navigateur (hors ligne compris) à partir du HTML d'un document.
+ * PDF généré dans le navigateur (hors ligne compris) à partir du HTML d'un document :
+ * vectoriel (voir pdfVector.ts), ou image en secours.
  * Les bibliothèques ne sont chargées qu'au premier PDF, pour garder l'application légère.
  *
- * Le rendu visuel passe par html2canvas (une image par page A4), mais chaque mot du HTML
+ * Secours (PDF image) : le rendu visuel passe par html2canvas (une image par page A4), mais chaque mot du HTML
  * est en plus écrit en texte réel invisible (rendering mode 3) par-dessus l'image :
  * le texte des PDF produits est donc sélectionnable, copiable et recherchable.
  */
@@ -70,6 +71,18 @@ const collectWords = (root: HTMLElement, scale: number): PdfWord[] => {
  * sans couper une ligne de tableau ni un paragraphe en deux.
  */
 export async function htmlToPdf(html: string, css: string): Promise<Blob> {
+  // PDF vectoriel (texte sélectionnable, identique à l'aperçu) ; en cas d'échec, PDF image comme avant
+  try {
+    const { htmlToVectorPdf } = await import('./pdfVector');
+    return await htmlToVectorPdf(html, css);
+  } catch (e) {
+    console.warn('PDF vectoriel impossible, PDF image à la place', e);
+    return htmlToPdfImage(html, css);
+  }
+}
+
+/** PDF « image » (capture de la page découpée en A4) : solution de secours */
+export async function htmlToPdfImage(html: string, css: string): Promise<Blob> {
   const [{ jsPDF }, { default: html2canvas }] = await Promise.all([import('jspdf'), import('html2canvas-pro')]);
   const host = document.createElement('div');
   host.setAttribute('aria-hidden', 'true');

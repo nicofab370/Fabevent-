@@ -148,16 +148,19 @@ export const MAIL_VARS: Record<string, string> = {
   prenom: 'prénom du destinataire', client: 'client', projet: 'nom du projet', numero: 'n° du document', lieu: 'lieu', adresse: 'adresse du lieu', dates: 'dates du projet',
   montant: 'montant TTC', echeance: 'échéance', societe: 'ta société', lien: 'lien de réponse', postes: 'liste des postes', contact: 'contact sur place',
   lien_devis: 'lien du devis en ligne', mot_de_passe: 'mot de passe du devis en ligne', formule: 'formule d\'appel (Madame, Monsieur…)',
+  salutation: 'salutation polie : « Bonjour Madame Dupont », ou « Madame, Monsieur » sans formule d\'appel',
 };
 
 const SIGN = '\n\nCordialement,\n{societe}';
+/** documents envoyés aux clients : vouvoiement et formule de politesse complète */
+const SIGN_CLIENT = '\n\nNous vous prions d\'agréer nos salutations distinguées.\n{societe}';
 export const DEFAULT_TEMPLATES: Record<MailKind, Omit<MailTemplate, 'id' | 'kind'>> = {
-  contrat: { name: 'Contrat (standard)', subject: 'Contrat {numero} — {projet}', body: 'Bonjour {prenom},\n\nVeuillez trouver ci-joint le contrat de location {numero} pour « {projet} » ({dates}), à nous retourner signé.' + SIGN },
-  devis: { name: 'Devis (standard)', subject: 'Devis {numero} — {projet}', body: 'Bonjour {prenom},\n\nVeuillez trouver ci-joint notre devis {numero} pour « {projet} » ({dates}).\nN\'hésitez pas à revenir vers nous pour toute question.' + SIGN },
-  facture: { name: 'Facture (standard)', subject: 'Facture {numero} — {projet}', body: 'Bonjour {prenom},\n\nVeuillez trouver ci-joint notre facture {numero} pour « {projet} », d\'un montant de {montant}, payable pour le {echeance}.' + SIGN },
-  acompte: { name: 'Acompte (standard)', subject: 'Facture d\'acompte {numero} — {projet}', body: 'Bonjour {prenom},\n\nVeuillez trouver ci-joint la facture d\'acompte {numero} pour « {projet} » ({montant}).' + SIGN },
-  avoir: { name: 'Avoir (standard)', subject: 'Avoir {numero} — {projet}', body: 'Bonjour {prenom},\n\nVeuillez trouver ci-joint notre avoir {numero} pour « {projet} ».' + SIGN },
-  rappel: { name: 'Rappel (courtois)', subject: 'Rappel — facture {numero}', body: 'Bonjour {prenom},\n\nSauf erreur de notre part, la facture {numero} ({montant}), échue le {echeance}, reste impayée. Vous la trouverez en pièce jointe.\nSi le paiement est en cours, merci de ne pas tenir compte de ce rappel.' + SIGN },
+  contrat: { name: 'Contrat (standard)', subject: 'Contrat {numero} — {projet}', body: '{salutation},\n\nVeuillez trouver ci-joint le contrat de location {numero} pour « {projet} » ({dates}), à nous retourner signé.' + SIGN_CLIENT },
+  devis: { name: 'Devis (standard)', subject: 'Devis {numero} — {projet}', body: '{salutation},\n\nVeuillez trouver ci-joint notre devis {numero} pour « {projet} » ({dates}).\nNous restons à votre disposition pour toute question.' + SIGN_CLIENT },
+  facture: { name: 'Facture (standard)', subject: 'Facture {numero} — {projet}', body: '{salutation},\n\nVeuillez trouver ci-joint notre facture {numero} pour « {projet} », d\'un montant de {montant}, payable au plus tard le {echeance}.\nNous vous remercions pour votre confiance.' + SIGN_CLIENT },
+  acompte: { name: 'Acompte (standard)', subject: 'Facture d\'acompte {numero} — {projet}', body: '{salutation},\n\nVeuillez trouver ci-joint la facture d\'acompte {numero} pour « {projet} » ({montant}).' + SIGN_CLIENT },
+  avoir: { name: 'Avoir (standard)', subject: 'Avoir {numero} — {projet}', body: '{salutation},\n\nVeuillez trouver ci-joint notre avoir {numero} pour « {projet} ».' + SIGN_CLIENT },
+  rappel: { name: 'Rappel (courtois)', subject: 'Rappel — facture {numero}', body: '{salutation},\n\nSauf erreur de notre part, la facture {numero} ({montant}), échue le {echeance}, reste impayée. Vous la trouverez en pièce jointe.\nSi le paiement est en cours, merci de ne pas tenir compte de ce rappel.' + SIGN_CLIENT },
   bon_sortie: { name: 'Bon de sortie', subject: 'Bon de sortie — {projet}', body: 'Bonjour {prenom},\n\nVeuillez trouver ci-joint le bon de sortie du matériel pour « {projet} ».' + SIGN },
   feuille_route: { name: 'Feuille de route', subject: 'Feuille de route — {projet}', body: 'Bonjour {prenom},\n\nVoici la feuille de route pour « {projet} » ({dates}, {lieu}).' + SIGN },
   planning: { name: 'Planning technicien', subject: 'Planning — {projet}', body: 'Bonjour {prenom},\n\nVoici ton planning pour « {projet} » ({lieu}) :\n\n{postes}\n\nLe fichier agenda joint (.ics) ajoute ces horaires à ton calendrier.' + SIGN },

@@ -25,7 +25,7 @@ export default defineConfig({
       // remplacées par l'application en cache : sinon, sur un appareil où FabEvent a déjà été ouvert
       // (ex. Safari sur iPhone), ces liens affichent une page blanche
       workbox: {
-        globPatterns: ['**/*.{js,mjs,css,html,svg,png,ico,wasm}'],
+        globPatterns: ['**/*.{js,mjs,css,html,svg,png,ico,wasm,ttf}'],
         maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
         navigateFallbackDenylist: [/\/api\//, /\.php$/],
       },

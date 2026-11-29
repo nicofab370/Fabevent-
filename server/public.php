@@ -524,7 +524,7 @@ if (isset($_GET['d'])) {
             $bad = true;
         }
         page('Devis protégé', '<h1>Devis ' . h((string)($d['number'] ?? '')) . '</h1><div class="c"><form method="post" action="' . $self . '">'
-            . ($bad ? '<div class="msg ko">Mot de passe incorrect.</div>' : '<p class="m">Ce devis est protégé : entre le mot de passe reçu avec le lien.</p>')
+            . ($bad ? '<div class="msg ko">Mot de passe incorrect.</div>' : '<p class="m">Ce devis est protégé : veuillez saisir le mot de passe reçu avec le lien.</p>')
             . '<label for="pw">Mot de passe</label><input id="pw" name="pw" type="password" autocomplete="off" required autofocus><button>Ouvrir le devis</button></form></div>', $bad ? 403 : 200);
     }
     // ordre des salles choisi dans FabEvent (subOrder) : même ordre ici pour les options
@@ -556,7 +556,7 @@ if (isset($_GET['d'])) {
             $hist('remarque');
             put_row($db, $row['space'], 'docs', $row['id'], $d);
         }
-        page('Merci', $head . '<div class="c"><div class="msg ok">Merci, ta demande est transmise. Tu recevras une nouvelle version du devis.</div></div>');
+        page('Merci', $head . '<div class="c"><div class="msg ok">Merci, votre demande est transmise. Vous recevrez une nouvelle version du devis.</div></div>');
     }
     $expired = !empty($sn['validUntil']) && substr((string)$sn['validUntil'], 0, 10) < gmdate('Y-m-d') && empty($set['quoteAllowExpired']);
     if (in_array((string)($d['status'] ?? ''), ['accepte', 'refuse'], true))
@@ -602,7 +602,7 @@ if (isset($_GET['d'])) {
         page('Merci', $head . '<div class="c"><div class="msg ' . ($ans === 'accepte' ? 'ok' : 'ko') . '">'
             . ($ans === 'accepte'
                 ? 'Merci ! Le devis est accepté' . ($accepted ? ' avec ' . count($accepted) . ' option(s) — total ' . $ttcAll : '') . ' : le projet est confirmé et le matériel réservé.'
-                : 'Devis refusé, c\'est noté. N\'hésite pas à nous contacter si tu as des questions.')
+                : 'Devis refusé, c\'est noté. N\'hésitez pas à nous contacter si vous avez des questions.')
             . '</div></div>');
     }
     // ouverture de la page : comptée (vues), la première est notée dans l'historique
@@ -650,7 +650,7 @@ if (isset($_GET['d'])) {
               . '<button class="ok" name="answer" value="accepte">' . ICO_CHECK . 'J\'accepte ce devis</button>'
               . '<button class="ko" name="answer" value="refuse">' . ICO_X . 'Je refuse ce devis</button></form>')
         . '<form method="post" action="' . $self . '" class="c"><input type="hidden" name="t" value="' . h($tok) . '">'
-        . '<label for="remark">Demander une modification</label><textarea id="remark" name="remark" maxlength="3000" required placeholder="Ce que tu voudrais changer dans le devis…"></textarea>'
+        . '<label for="remark">Demander une modification</label><textarea id="remark" name="remark" maxlength="3000" required placeholder="Ce que vous souhaitez changer dans le devis…"></textarea>'
         . '<button>Envoyer la demande</button></form>');
 }
 

@@ -21,7 +21,7 @@ const ZONES: [keyof DocHtml, string, string][] = [
   ['css', 'CSS', 'Styles personnalisés, ex. .doc h2 { text-transform: uppercase; }'],
 ];
 const TOGGLES: [keyof DocStyle, string][] = [
-  ['showGroups', 'Titres des groupes de matériel'],
+  ['showGroups', 'Titres des catégories / groupes de matériel'],
   ['showCode', 'Références des articles'],
   ['showFactor', 'Colonne coefficient / jours'],
   ['showDiscount', 'Colonne remise'],
@@ -233,6 +233,13 @@ function DocTemplates() {
           {TOGGLES.filter(([k]) => k !== 'showSignature').map(([k, label]) => (
             <label key={k} className="check-row"><input type="checkbox" checked={!!style[k]} onChange={(e) => setStyle({ [k]: e.target.checked } as Partial<DocStyle>)} /> {label}</label>
           ))}
+          <label className="check-row">Matériel de chaque sous-projet regroupé
+            <select value={style.groupBy || 'categorie'} onChange={(e) => setStyle({ groupBy: e.target.value as DocStyle['groupBy'] })} aria-label="Regroupement du matériel" style={{ width: 'auto' }}>
+              <option value="categorie">par catégorie</option>
+              <option value="groupe">par groupe du projet (Son, Lumière…)</option>
+              <option value="aucun">dans l'ordre du projet</option>
+            </select>
+          </label>
         </div>
       );
       case 'conditions': return <p className="muted" style={{ margin: 0 }}>Le texte se règle dans Paramètres, « Conditions générales ».</p>;
