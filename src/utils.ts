@@ -656,7 +656,7 @@ export function crewAmount(
   const perDay = single ? [total] : hoursPerDay(a, b);
   const over = (limit: number) => round2(perDay.reduce((x, h) => x + Math.max(0, h - limit), 0));
   const hours = round2(perDay.reduce((x, h) => x + h, 0));
-  const days = daysBetween(c.start, c.end);
+  const days = single ? 1 : daysBetween(c.start, c.end);
 
   // coût : saisi sur le poste, sinon le profil de la personne
   const unitOf = c.costUnit ?? c.rateUnit ?? 'jour';
@@ -690,7 +690,11 @@ export function crewAmount(
   cost = round2(cost);
   const extra = { cost, costOvertime: workedOver, worked, estimated };
 
-  if (c.rateUnit !== 'heure') return { unit: 'jour', qty: days, hours: 0, overtime: 0, billed: round2(days * c.rate), ...extra };
+  if (c.rateUnit !== 'heure') {
+    const limit = s.overtimeAfter || 10;
+    const overtime = estimated ? 0 : over(limit);
+    return { unit: 'jour', qty: days, hours: 0, overtime, billed: round2(days * c.rate + overtime * (c.rate / limit) * k), ...extra };
+  }
   const overtime = over(s.overtimeAfter ?? 10);
   const normal = hours - overtime;
   return { unit: 'heure', qty: hours, hours, overtime, billed: round2(normal * c.rate + overtime * c.rate * k), ...extra };
@@ -738,6 +742,6 @@ export function functionRate(
   person?: { dailyRate?: number; hourlyRate?: number },
 ): number | undefined {
   const f = catalogue.find((x) => x.name.trim().toLowerCase() === fn.trim().toLowerCase());
-  if (f) return unit === 'heure' ? f.hourRate : f.dayRate;
+  if (f) return unit === 'heure' ? (f.hourRate ?? person?.hourlyRate) : f.dayRate;
   return unit === 'heure' ? person?.hourlyRate : person?.dailyRate;
 }
