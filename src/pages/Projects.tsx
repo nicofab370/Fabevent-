@@ -18,6 +18,7 @@ import { deleteProject } from '../utils';
 import { setProjectStatus } from './project/status';
 import type { ProjectData } from './project/shared';
 import { INVOICE_TYPES } from '../types';
+import { hashParam, useFilter } from '../filterMemory';
 
 type Draft = Omit<Project, 'id' | 'createdAt' | 'updatedAt' | 'number'> & Partial<Project>;
 
@@ -112,10 +113,10 @@ export default function Projects() {
   const nav = useNavigate();
   const projects = useLiveQuery(() => db.projects.orderBy('start').reverse().toArray(), []) || [];
   const contacts = useLiveQuery(() => db.contacts.toArray(), []) || [];
-  const [q, setQ] = useState(() => new URLSearchParams(window.location.hash.split('?')[1] || '').get('q') || '');
-  const [status, setStatus] = useState('');
-  const [period, setPeriod] = useState('');
-  const [manager, setManager] = useState('');
+  const [q, setQ] = useFilter('projets.q', '', hashParam('q'));
+  const [status, setStatus] = useFilter('projets.status', '');
+  const [period, setPeriod] = useFilter('projets.period', '');
+  const [manager, setManager] = useFilter('projets.manager', '');
   const [searchParams, setSearchParams] = useSearchParams();
   // ?date=AAAA-MM-JJ (clic sur un jour du planning) : nouveau projet pré-rempli à cette date
   const dateParam = searchParams.get('date');
@@ -124,9 +125,9 @@ export default function Projects() {
   const [showTemplates, setShowTemplates] = useState(false);
   const cMap = new Map(contacts.map((c) => [c.id, c.company]));
   const templates = projects.filter((p) => p.isTemplate);
-  const [tag, setTag] = useState('');
+  const [tag, setTag] = useFilter('projets.tag', '');
   const listFields = (useSettings().customFields || []).filter((f) => f.entity === 'projet' && f.inList);
-  const [fieldFilter, setFieldFilter] = useState<Record<string, string>>({});
+  const [fieldFilter, setFieldFilter] = useFilter<Record<string, string>>('projets.fields', {});
   const allTags = Array.from(new Set(projects.flatMap((p) => p.tags || []))).sort();
   const filtered = projects.filter((p) =>
     !!p.isTemplate === showTemplates &&

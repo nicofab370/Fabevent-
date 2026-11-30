@@ -17,7 +17,7 @@ export function ContactPicker({ client, value, onChange }: { client: Contact; va
   return (
     <div style={{ display: 'flex', gap: 6 }}>
       <select aria-label="Interlocuteur" value={contactValue(client, value)} onChange={(e) => onChange(pickContact(client, e.target.value))}>
-        <option value="">— Société ({client.company})</option>
+        <option value="">Toute la société</option>
         {groups.map((g) => (
           g.dept ? (
             <optgroup key={g.dept.id} label={`Service ${g.dept.name}`}>

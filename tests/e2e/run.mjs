@@ -2761,12 +2761,12 @@ await step('Annuler : un contact supprimé revient (bouton et Ctrl+Z)', async ()
   const rows = page.locator('table.list tbody tr', { has: page.locator('td .badge:not(:text-is("Lieu"))') });
   const name = (await rows.first().locator('strong').innerText()).trim();
   const count = async () => page.locator('table.list tbody tr', { hasText: name }).count();
-  expect(await page.locator('.sidebar .undo-btn').isDisabled() || true, 'bouton présent');
+  expect(await page.locator('.topbar .undo-btn').isDisabled() || true, 'bouton présent');
   await rows.first().click();
   await page.click('.modal button:text-is("Supprimer")'); await page.waitForTimeout(400);
   expect(await count() === 0, 'contact supprimé');
-  expect((await page.locator('.sidebar .undo-btn').getAttribute('title')).includes('Suppression'), 'libellé de l’étape');
-  await page.click('.sidebar .undo-btn'); await page.waitForTimeout(500);
+  expect((await page.locator('.topbar .undo-btn').getAttribute('title')).includes('Suppression'), 'libellé de l’étape');
+  await page.click('.topbar .undo-btn'); await page.waitForTimeout(500);
   expect(await count() === 1, 'contact revenu');
   expect((await page.locator('.undo-toast').innerText()).includes('Annulé'), 'message');
   // Ctrl+Z hors d'un champ
@@ -3187,7 +3187,7 @@ await step('Comptes et rôles : verrouillage, admin, entrepôt (sans les prix), 
   await page.reload();
   await page.waitForSelector('.login-card');
   await loginAs('nico@fab.be', 'secret1');
-  expect((await page.locator('.sidebar nav a').count()) > 15, 'admin : menu complet');
+  expect((await page.locator('.sidebar nav a, .sidebar nav .nav-group-btn').count()) >= 7, 'admin : menu complet (sous-menus)');
   await addUser('Magasin', 'mag@fab.be', 'secret2', 'warehouse');
   await addUser('Sam', 'sam@fab.be', 'secret3', 'subcontractor', 'Sam Moreau (démo)');
   // entrepôt : menu restreint, prix verrouillés
@@ -3882,12 +3882,12 @@ await step('Notifications : facture échue dans la cloche, tout marquer comme lu
   await resetDemo();
   await go('');
   await page.waitForTimeout(4500); // première vérification 3 s après le démarrage
-  await page.locator('.sidebar .bell-btn').click();
+  await page.locator('.topbar .bell-btn').click();
   await page.waitForSelector('.bell-pop');
   expect((await page.locator('.bell-pop').innerText()).includes('Facture échue'), 'facture échue notifiée');
   await page.click('.bell-pop button:has-text("Tout marquer comme lu")');
   await page.waitForTimeout(300);
-  expect(await page.locator('.sidebar .bell-btn .nav-badge').count() === 0, 'plus de non lues');
+  expect(await page.locator('.topbar .bell-btn .nav-badge').count() === 0, 'plus de non lues');
 });
 
 await step('Avertissement sur un contact : affiché dans le projet', async () => {
@@ -3932,7 +3932,7 @@ await step('Bon de commande : créé, approuvé, montant dépassé → nouvelle 
 });
 
 await step('Disponibilité rapide : article et période → quantité libre', async () => {
-  await page.locator('.sidebar button[aria-label="Vérifier la disponibilité d\'un article"]').click();
+  await page.locator('.topbar button[aria-label="Vérifier la disponibilité d\'un article"]').click();
   await page.waitForSelector('.modal');
   await page.locator('.modal input').first().fill('a');
   await page.locator('.modal .pick-list button').first().click();

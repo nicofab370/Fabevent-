@@ -10,6 +10,7 @@ import { fmtDate, fmtRange, nowIso, patch, uid } from '../utils';
 import { ContactForm, deleteContacts } from './Contacts';
 import { BulkBar, SelectAllTh, SelectTd, useSelection } from '../components/Selection';
 import { Icon } from '../components/Icon';
+import { useFilter } from '../filterMemory';
 
 /** Projets tenus dans un lieu (lieu enregistré, ou même nom affiché). */
 function venueProjects(venue: Contact, projects: Project[]): Project[] {
@@ -35,7 +36,7 @@ export default function Venues() {
   const nav = useNavigate();
   const venues = useLiveQuery(() => db.contacts.where({ type: 'lieu' }).sortBy('company'), []) || [];
   const projects = useLiveQuery(() => db.projects.toArray(), []) || [];
-  const [q, setQ] = useState('');
+  const [q, setQ] = useFilter('lieux.q', '');
   const [creating, setCreating] = useState(false);
   const list = venues.filter((v) => [v.company, v.city, v.address, ...(v.comments || []).map((c) => c.text), ...Object.values(v.venueInfo || {}),
     ...(v.spots || []).flatMap((x) => [x.name, x.address, x.city])]

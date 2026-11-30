@@ -19,6 +19,7 @@ import { composeName, splitName } from '../equipmentName';
 import { useUser } from '../auth';
 import { dimsLabel, fillFromSimilar, searchSpecs, similarEquipment, specChoices, specImageUrl, specQuery, specSearchUrl, volumeL, type SpecChoice, type SpecField, type SpecHit } from '../lookup';
 import { canEditEquipment, canEditPrices } from '../roles';
+import { hashParam, useFilter } from '../filterMemory';
 
 type Draft = Omit<Equipment, 'id' | 'createdAt' | 'updatedAt'> & Partial<Equipment>;
 const blank = (): Draft => ({ name: '', quantity: 1, dailyPrice: 0, isKit: false, kitItems: [] });
@@ -355,23 +356,23 @@ export default function EquipmentList() {
   const nav = useNavigate();
   const me = useUser();
   const { equipment, res, depots } = useAvailability();
-  const [depot, setDepot] = useState('');
+  const [depot, setDepot] = useFilter('materiel.depot', '');
   const cats = useLiveQuery(() => db.categories.toArray(), []) || [];
-  const [q, setQ] = useState(() => new URLSearchParams(window.location.hash.split('?')[1] || '').get('q') || '');
-  const [cat, setCat] = useState('');
-  const [tag, setTag] = useState('');
+  const [q, setQ] = useFilter('materiel.q', '', hashParam('q'));
+  const [cat, setCat] = useFilter('materiel.cat', '');
+  const [tag, setTag] = useFilter('materiel.tag', '');
   const [creating, setCreating] = useState(false);
   const [printId, setPrintId] = useState<string | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [bulk, setBulk] = useState(false);
   const now = new Date();
-  const [from, setFrom] = useState(toLocalInput(now));
-  const [to, setTo] = useState(toLocalInput(new Date(now.getTime() + 86400000)));
+  const [from, setFrom] = useFilter('materiel.from', () => toLocalInput(now));
+  const [to, setTo] = useFilter('materiel.to', () => toLocalInput(new Date(now.getTime() + 86400000)));
 
   const catName = new Map(cats.map((c) => [c.id, categoryLabel(cats, c.id)]));
   const [showCats, setShowCats] = useState(false);
-  const [showArchived, setShowArchived] = useState(false);
-  const [showAcc, setShowAcc] = useState(false);
+  const [showArchived, setShowArchived] = useFilter('materiel.archived', false);
+  const [showAcc, setShowAcc] = useFilter('materiel.acc', false);
   /** contenu des kits affiché sous chaque kit (mémorisé sur l'appareil) ; kits repliés un par un */
   const [kitContents, setKitContents] = useState(() => { try { return localStorage.getItem('fab.materiel.kits') !== '0'; } catch { return true; } });
   const [folded, setFolded] = useState<Set<string>>(new Set());

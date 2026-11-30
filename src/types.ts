@@ -1108,6 +1108,8 @@ export interface Doc extends Base {
   payments?: Payment[];
   /** options du document : contenu des kits masqué, nom du fichier, sujet du mail, texte d'introduction propre */
   collapseKits?: boolean;
+  /** devis / facture : « categories » = matériel listé sans prix, seulement le total de chaque catégorie */
+  priceMode?: 'categories';
   fileName?: string;
   mailSubject?: string;
   introText?: string;

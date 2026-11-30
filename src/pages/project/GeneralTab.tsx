@@ -153,7 +153,7 @@ export default function GeneralTab({ d, goTab }: { d: ProjectData; goTab: (t: st
             )}
           </div>
           {client && (
-            <dl className="kv" style={{ marginTop: 10 }}>
+            <dl className="kv kv-stack" style={{ marginTop: 10 }}>
               {(client.address || client.city) && <><dt>Adresse</dt><dd>{[client.address, client.postalCode, client.city].filter(Boolean).join(', ')}</dd></>}
               {client.email && <><dt>Email</dt><dd><a href={`mailto:${client.email}`}>{client.email}</a></dd></>}
               {client.phone && <><dt>Téléphone</dt><dd><a href={`tel:${client.phone}`}>{client.phone}</a></dd></>}

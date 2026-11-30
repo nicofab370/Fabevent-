@@ -1,10 +1,10 @@
 import { useLiveQuery } from 'dexie-react-hooks';
-import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Empty, PageHead, StatusBadge } from '../components/ui';
 import { db } from '../db';
 import { FIRM } from '../types';
 import { blockPeriod, fmtDate, fmtRange, save, toLocalInput } from '../utils';
+import { useFilter } from '../filterMemory';
 
 /** Liste des préparations à venir. */
 export default function Warehouse() {
@@ -13,7 +13,7 @@ export default function Warehouse() {
   const projects = useLiveQuery(() => db.projects.toArray(), []) || [];
   const lines = useLiveQuery(() => db.lines.toArray(), []) || [];
   const pMap = new Map(projects.map((p) => [p.id, p]));
-  const [onlyReady, setOnlyReady] = useState(false);
+  const [onlyReady, setOnlyReady] = useFilter('entrepot.ready', false);
   const now = toLocalInput(new Date(Date.now() - 7 * 86400000));
   // l'entrepôt voit les salles confirmées, et celles marquées « prêtes pour la préparation »
   const list = subs
