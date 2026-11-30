@@ -698,6 +698,14 @@ tr.post-open td:first-child { box-shadow: inset 4px 0 0 #d97706; }
   .cards-sm td.nowrap, .cards-sm td { white-space: normal; overflow-wrap: anywhere; }
   .cards-sm td input[type=datetime-local] { min-width: 0; max-width: 70%; }
 }
+/* fiche sur téléphone : cellule du nom (nom + pastilles Kit, n° série, étiquettes) passe à la ligne au lieu d'écraser le nom lettre par lettre */
+@media screen and (max-width: 640px) {
+  .cards-sm td:has(> strong) { flex-wrap: wrap; justify-content: flex-start; text-align: left; row-gap: 4px; column-gap: 6px; }
+  .cards-sm td:has(> strong)::before { display: none; }
+  .cards-sm td > strong { flex: 1 1 100%; min-width: 0; overflow-wrap: break-word; word-break: normal; }
+  .cards-sm td > .badge, .cards-sm td > .tag { flex: none; white-space: nowrap; overflow-wrap: normal; }
+  .cards-sm td > .thumb { flex: none; }
+}
 
 /* Onglets des fiches ouvertes */
 .open-tabs { display: flex; gap: 4px; align-items: stretch; margin: -12px 0 16px; padding-bottom: 6px; border-bottom: 1px solid var(--border); overflow-x: auto; scrollbar-width: thin; }
