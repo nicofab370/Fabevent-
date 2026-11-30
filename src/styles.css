@@ -1149,3 +1149,8 @@ label.file-btn { display: inline-flex; align-items: center; gap: 6px; cursor: po
 .place-box { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 12px; align-items: start; }
 @media screen and (max-width: 700px) { .place-box { grid-template-columns: minmax(0, 1fr); } }
 @media screen and (pointer: coarse), screen and (max-width: 820px) { .sf-cell { min-height: 48px; } .sf-item { min-height: 36px; } }
+/* étages d'un dépôt : un onglet par étage (le plus haut en premier) */
+.floor-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
+.floor-tabs { flex-wrap: wrap; }
+.floor-tabs button { display: inline-flex; align-items: center; gap: 6px; }
+.floor-tabs .nav-badge { background: #f59e0b; color: #111; border-radius: 99px; font-size: 11px; font-weight: 700; padding: 2px 6px; line-height: 1; }

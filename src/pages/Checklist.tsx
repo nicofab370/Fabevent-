@@ -3,7 +3,7 @@ import { unitNo } from '../unitNumbers';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Empty, Field, Modal, PageHead, StatusBadge, useSettings } from '../components/ui';
-import { findShelf, placeRank } from '../plans';
+import { findShelf, floorName, placeRank } from '../plans';
 import { Scanner } from '../components/Scanner';
 import { addExtraCode, contentsText, findByCode, setUnitState, unitState, type CodeHit } from '../codes';
 import { useAvailability } from '../data';
@@ -301,7 +301,10 @@ function ChecklistView({ src }: { src: ChecklistSource }) {
   const groupOf = (l: CLine) => {
     if (!byPlace) return l.cat;
     const f = findShelf(plans, placeOf(l));
-    return f ? `${plans.length > 1 ? (settings.depots?.find((d) => d.id === f.plan.depotId)?.name || f.plan.name || 'Dépôt') + ' · ' : ''}${f.shelf.name}` : 'Sans place sur le plan';
+    if (!f) return 'Sans place sur le plan';
+    const depot = new Set(plans.map((x) => x.depotId)).size > 1 ? (settings.depots?.find((d) => d.id === f.plan.depotId)?.name || f.plan.name || 'Dépôt') + ' · ' : '';
+    const floor = plans.filter((x) => x.depotId === f.plan.depotId).length > 1 ? floorName(f.plan) + ' · ' : '';
+    return depot + floor + f.shelf.name;
   };
   const tops0 = src.kitMode ? src.lines.filter((l) => !l.parentKey || !src.lines.some((p) => p.key === l.parentKey)) : src.lines;
   const tops = byPlace ? tops0.map((l, i) => ({ l, i, r: rankOf(l) })).sort((a, b) => a.r - b.r || a.i - b.i).map((x) => x.l) : tops0;

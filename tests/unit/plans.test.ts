@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clampShelf, placeLabel, placeRank, shelfContents, shelfRoute } from '../../src/plans';
+import { clampShelf, depotFloors, placeLabel, placeRank, placeText, shelfContents, shelfRoute } from '../../src/plans';
 import type { Equipment, Shelf, StoragePlan } from '../../src/types';
 
 const S = (id: string, x: number, y: number, o: Partial<Shelf> = {}): Shelf => ({ id, name: id, x, y, w: 300, h: 60, levels: 4, cols: 3, ...o });
@@ -26,5 +26,20 @@ describe('Plans des dépôts', () => {
   });
   it('étagère gardée dans le plan, alignée sur 10 cm', () => {
     expect(clampShelf(S('A', 1903, -40, { w: 304 }), plan)).toMatchObject({ x: 1700, y: 0, w: 300 });
+  });
+});
+
+describe('Plans : étages', () => {
+  const rez = { ...plan, id: 'rez', floorOrder: 0 };
+  const mez = { ...plan, id: 'mez', floor: 'Mezzanine', floorOrder: 1, shelves: [S('M1', 100, 100)] };
+  it('libellé avec l’étage quand le dépôt en a plusieurs', () => {
+    expect(placeText([rez], rez, rez.shelves[0], { level: 2, col: 1 })).toBe('B · niveau 2 · case 1');
+    expect(placeText([mez, rez], mez, mez.shelves[0], { level: 2, col: 1 })).toBe('Mezzanine · M1 · niveau 2 · case 1');
+    expect(placeText([mez, rez], rez, rez.shelves[1], { level: 1, col: 1 })).toBe('A · niveau 1 · case 1');
+    expect(placeText([mez, { ...rez, floor: 'Rez' }], { ...rez, floor: 'Rez' }, rez.shelves[1], { level: 1, col: 1 })).toBe('Rez · A · niveau 1 · case 1');
+  });
+  it('ordre de passage : rez-de-chaussée avant la mezzanine', () => {
+    expect(placeRank([mez, rez], { planId: 'rez', shelfId: 'C' }) < placeRank([mez, rez], { planId: 'mez', shelfId: 'M1' })).toBe(true);
+    expect(depotFloors([mez, rez], 'd').map((p) => p.id)).toEqual(['rez', 'mez']);
   });
 });

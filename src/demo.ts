@@ -11,7 +11,7 @@ import { nowIso, syncPeriods, toLocalInput, uid } from './utils';
 import { tripKm, vehiclePrice } from './geo';
 import { copyProject } from './projectOps';
 import { articleCode, unitSuffix } from './codegen';
-import { placeLabel } from './plans';
+import { placeText } from './plans';
 
 export const DEMO_WORKSPACE = 'demo';
 
@@ -207,11 +207,16 @@ async function seedAll() {
       S('rs', 'Rack S', 100, 100, 400, 80, 5, 1, '#2563eb'), S('rl', 'Rack L', 600, 100, 400, 80, 5, 1, '#d97706'),
       S('re', 'Rack E', 1100, 100, 300, 80, 3, 1, '#dc2626'), S('rv', 'Rack V', 1500, 100, 300, 80, 3, 1, '#9333ea'),
       S('bc', 'Bacs câbles', 100, 450, 500, 80, 1, 3, '#16a34a'), S('ex', 'Étagère X', 700, 450, 300, 80, 3, 2, '#0891b2'),
-      S('vm', 'Valises micros', 1100, 450, 340, 80, 2, 1, '#2563eb'),
       S('zf', 'Zone flights', 100, 800, 900, 250, 1, 6, '#64748b'), S('zt', 'Zone truss', 1100, 800, 500, 250, 1, 1, '#64748b'), S('zp', 'Zone praticables', 1700, 800, 500, 250, 1, 1, '#64748b'),
     ];
     const planId = uid();
-    await db.plans.put({ ...base(), id: planId, depotId: DEPOT_LIEGE, name: 'Dépôt Liège', width: 2400, height: 1300, shelves });
+    await db.plans.put({ ...base(), id: planId, depotId: DEPOT_LIEGE, name: 'Dépôt Liège', floorOrder: 0, width: 2400, height: 1300, shelves });
+    // mezzanine : valises micros et petit matériel
+    const mezId = uid();
+    const mezShelves = [S('vm', 'Valises micros', 100, 100, 340, 80, 2, 1, '#2563eb'), S('mp', 'Petit matériel', 600, 100, 400, 80, 4, 2, '#0891b2')];
+    const mez = { ...base(), id: mezId, depotId: DEPOT_LIEGE, name: 'Dépôt Liège', floor: 'Mezzanine', floorOrder: 1, width: 1200, height: 500, shelves: mezShelves };
+    await db.plans.put(mez);
+    const allPlans = [{ ...base(), id: planId, depotId: DEPOT_LIEGE, floorOrder: 0, width: 2400, height: 1300, shelves }, mez];
     const flights = ['Flight F1', 'Flight F2', 'Flight L2', 'Flight L3', 'Flight L4', 'Flight V1'];
     const where = (loc: string): [string, number, number] | undefined => {
       const m = /^(Rack|Bac) ([SLEV])(\d)$/.exec(loc);
@@ -225,9 +230,10 @@ async function seedAll() {
     for (const e of await db.equipment.toArray()) {
       const w = e.location ? where(e.location) : undefined;
       if (!w) continue;
-      const shelf = shelves.find((x) => x.id === w[0])!;
-      const place = { planId, shelfId: shelf.id, level: Math.min(w[1], shelf.levels), col: Math.min(w[2], shelf.cols) };
-      await db.equipment.update(e.id, { place, location: placeLabel(shelf, place) });
+      const onMez = mezShelves.some((x) => x.id === w[0]);
+      const shelf = (onMez ? mezShelves : shelves).find((x) => x.id === w[0])!;
+      const place = { planId: onMez ? mezId : planId, shelfId: shelf.id, level: Math.min(w[1], shelf.levels), col: Math.min(w[2], shelf.cols) };
+      await db.equipment.update(e.id, { place, location: placeText(allPlans, onMez ? mez : allPlans[0], shelf, place) });
     }
   }
   // Une lyre en réparation, un contrôle bientôt dû

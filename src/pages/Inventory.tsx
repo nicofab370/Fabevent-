@@ -15,7 +15,7 @@ import { AssociateModal, stockMove } from './Checklist';
 import { Icon } from '../components/Icon';
 import { CategoryOptions } from '../components/CategoryOptions';
 import { categoryLabel, inCategory } from '../categories';
-import { findShelf, placeLabel, placeRank, shelfRoute } from '../plans';
+import { findShelf, floorName, placeRank, placeText, shelfRoute, sortPlans } from '../plans';
 import { ArticlePlace } from '../components/ArticlePlace';
 
 /*
@@ -249,7 +249,7 @@ export default function Inventory() {
   const catName = (id?: string) => categoryLabel(cats, id) || 'Sans catégorie';
   // une étagère choisie : rangé case par case (niveau, case) dans l'ordre de passage
   const byShelf = !!ui.shelf && ui.shelf !== 'none';
-  const groupName = (e: Equipment) => { if (!byShelf) return catName(e.categoryId); const f = findShelf(plans, e.place); return f ? placeLabel(f.shelf, e.place!) : catName(e.categoryId); };
+  const groupName = (e: Equipment) => { if (!byShelf) return catName(e.categoryId); const f = findShelf(plans, e.place); return f ? placeText(plans, f.plan, f.shelf, e.place!) : catName(e.categoryId); };
   rows.sort((a, b) => (byShelf ? placeRank(plans, a.place) - placeRank(plans, b.place) : 0) || catName(a.categoryId).localeCompare(catName(b.categoryId), 'fr') || Number(!!a.isKit) - Number(!!b.isKit)
     || (a.code || '').localeCompare(b.code || '', 'fr', { numeric: true }) || a.name.localeCompare(b.name, 'fr'));
   const groups: { name: string; list: Equipment[] }[] = [];
@@ -313,7 +313,7 @@ export default function Inventory() {
           {plans.some((p) => p.shelves.length) && (
             <select value={ui.shelf || ''} onChange={(e) => setUiP({ shelf: e.target.value || undefined })} aria-label="Étagère">
               <option value="">Toutes les étagères et zones</option>
-              {plans.flatMap((p) => shelfRoute(p).map((sh) => <option key={p.id + sh.id} value={`${p.id}:${sh.id}`}>{plans.length > 1 ? `${av.depots.find((d) => d.id === p.depotId)?.name || p.name || 'Dépôt'} · ` : ''}{sh.name}</option>))}
+              {sortPlans(plans).flatMap((p) => shelfRoute(p).map((sh) => <option key={p.id + sh.id} value={`${p.id}:${sh.id}`}>{new Set(plans.map((x) => x.depotId)).size > 1 ? `${av.depots.find((d) => d.id === p.depotId)?.name || p.name || 'Dépôt'} · ` : ''}{plans.filter((x) => x.depotId === p.depotId).length > 1 ? `${floorName(p)} · ` : ''}{sh.name}</option>))}
               <option value="none">Sans place sur le plan</option>
             </select>
           )}

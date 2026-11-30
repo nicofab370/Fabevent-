@@ -2,7 +2,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { db } from '../db';
-import { findShelf, placeLabel, shelfContents } from '../plans';
+import { findShelf, floorName, placeText, shelfContents, sortPlans } from '../plans';
 import type { Equipment, Shelf, ShelfPlace, StoragePlan } from '../types';
 import { patch } from '../utils';
 import { Icon } from './Icon';
@@ -12,13 +12,15 @@ import { Modal, useSettings } from './ui';
 /** Choisir une case sur le plan d'un dépôt : étagère (vue de dessus) puis niveau et case (vue de face). */
 export function PlaceChooser({ value, onChoose, onClose }: { value?: ShelfPlace; onChoose: (place: ShelfPlace, label: string) => void; onClose: () => void }) {
   const settings = useSettings();
-  const plans = useLiveQuery(() => db.plans.toArray(), []) || [];
+  const plans = sortPlans(useLiveQuery(() => db.plans.toArray(), []) || []);
   const equipment = useLiveQuery(() => db.equipment.toArray(), []) || [];
   const [planId, setPlanId] = useState(value?.planId || '');
   const [shelfId, setShelfId] = useState(value?.shelfId || '');
   const plan = plans.find((p) => p.id === planId) || plans[0];
   const shelf = plan?.shelves.find((s) => s.id === shelfId);
   const depotName = (p: StoragePlan) => settings.depots?.find((d) => d.id === p.depotId)?.name || p.name || 'Dépôt';
+  /** « Dépôt Liège · Mezzanine » (l'étage seulement si le dépôt en a plusieurs) */
+  const planName = (p: StoragePlan) => depotName(p) + (plans.filter((x) => x.depotId === p.depotId).length > 1 ? ` · ${floorName(p)}` : '');
   return (
     <Modal title="Place sur le plan du dépôt" onClose={onClose} wide>
       {!plans.length ? (
@@ -26,8 +28,8 @@ export function PlaceChooser({ value, onChoose, onClose }: { value?: ShelfPlace;
       ) : (
         <>
           {plans.length > 1 && (
-            <select value={plan?.id} onChange={(e) => { setPlanId(e.target.value); setShelfId(''); }} aria-label="Dépôt" style={{ width: 'auto', marginBottom: 8 }}>
-              {plans.map((p) => <option key={p.id} value={p.id}>{depotName(p)}</option>)}
+            <select value={plan?.id} onChange={(e) => { setPlanId(e.target.value); setShelfId(''); }} aria-label="Dépôt et étage" style={{ width: 'auto', marginBottom: 8 }}>
+              {plans.map((p) => <option key={p.id} value={p.id}>{planName(p)}</option>)}
             </select>
           )}
           {plan && (
@@ -41,7 +43,7 @@ export function PlaceChooser({ value, onChoose, onClose }: { value?: ShelfPlace;
                   <>
                     <h3 style={{ margin: '0 0 6px' }}>Étagère {shelf.name}</h3>
                     <ShelfFront shelf={shelf} contents={shelfContents(equipment, plan.id, shelf.id)} mark={value?.shelfId === shelf.id ? value : undefined}
-                      onCell={(level, col) => { const p = { planId: plan.id, shelfId: shelf.id, level, col }; onChoose(p, placeLabel(shelf, p)); }} />
+                      onCell={(level, col) => { const p = { planId: plan.id, shelfId: shelf.id, level, col }; onChoose(p, placeText(plans, plan, shelf, p)); }} />
                     <p className="muted plan-hint">2. Touchez le niveau et la case.</p>
                   </>
                 ) : <p className="muted">Choisissez une étagère sur le plan.</p>}
@@ -64,7 +66,7 @@ export function ArticlePlace({ e, editable = true }: { e: Equipment; editable?: 
   return (
     <div className="card">
       <div className="shelf-head">
-        <h2 style={{ margin: 0 }}><Icon name="pin" />Emplacement{f ? ` : ${placeLabel(f.shelf, e.place!)}` : ''}</h2>
+        <h2 style={{ margin: 0 }}><Icon name="pin" />Emplacement{f ? ` : ${placeText(plans, f.plan, f.shelf, e.place!)}` : ''}</h2>
         {editable && <div className="toolbar" style={{ marginBottom: 0 }}>
           <button className="secondary small" onClick={() => setChoosing(true)}>{f ? 'Changer de place' : 'Placer sur le plan'}</button>
           {f && <button className="secondary small" onClick={() => set(undefined, undefined)}>Retirer</button>}

@@ -20,6 +20,10 @@ export interface Shelf {
 export interface StoragePlan extends Base {
   depotId: ID;
   name?: string;
+  /** étage du bâtiment (rez-de-chaussée, mezzanine, 1er étage…) : un plan par étage ; absent = rez-de-chaussée */
+  floor?: string;
+  /** ordre des étages d'un dépôt (0 = le plus bas) */
+  floorOrder?: number;
   width: number;
   height: number;
   background?: string;
