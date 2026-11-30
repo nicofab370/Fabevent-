@@ -1,5 +1,31 @@
 export type ID = string;
 
+/** place d'un article sur le plan d'un dépôt */
+export interface ShelfPlace { planId: ID; shelfId: ID; level?: number; col?: number }
+/** étagère (ou rack, palette, zone au sol) dessinée sur le plan du dépôt, vue de dessus ; positions en cm */
+export interface Shelf {
+  id: ID;
+  name: string;
+  x: number; y: number; w: number; h: number;
+  /** rotation en degrés (multiple de 90) */
+  rot?: number;
+  /** niveaux (étages) et cases par niveau, pour la vue de face */
+  levels: number;
+  cols: number;
+  color?: string;
+  /** ordre de passage pour la sortie du matériel (sinon de gauche à droite, de haut en bas) */
+  order?: number;
+}
+/** plan d'un dépôt : dimensions en cm, image de fond (plan scanné, photo), étagères */
+export interface StoragePlan extends Base {
+  depotId: ID;
+  name?: string;
+  width: number;
+  height: number;
+  background?: string;
+  shelves: Shelf[];
+}
+
 export interface Base {
   id: ID;
   createdAt: string;
@@ -299,6 +325,8 @@ export interface Equipment extends Base {
   /** mouvements de stock (ajout, inventaire, perte…), le plus récent en dernier */
   stockLog?: { at: string; delta: number; text: string; projectId?: ID }[];
   location?: string;
+  /** place fixe sur le plan du dépôt : étagère, niveau (1 = en bas) et case (1 = à gauche) ; `location` en est le texte */
+  place?: ShelfPlace;
   notes?: string;
   /** seuil de réapprovisionnement (consommables) */
   criticalStock?: number;

@@ -1078,11 +1078,11 @@ await step('Modification groupée : infos communes pré-remplies, seules les inf
   for (const n of ['Câble XLR 10 m', 'Câble XLR 5 m']) await row(n).locator('input[type=checkbox]').check();
   await page.click('text=Modifier en groupe…');
   const m = page.locator('.modal');
-  await page.waitForFunction(() => document.querySelector('.modal input[aria-label="Emplacement"]')?.value === 'Bac C1', null, { timeout: 4000 });
+  await page.waitForFunction(() => document.querySelector('.modal input[aria-label="Emplacement"]')?.value === 'Bacs câbles · case 1', null, { timeout: 4000 });
   const cat = await m.locator('select[aria-label="Catégorie"] option:checked').innerText();
   expect(/Câblage/.test(cat), `catégorie commune pré-remplie (${cat})`);
   expect(await m.locator('input[aria-label="Modifier : Catégorie"]').isChecked() === false, 'rien de coché au départ');
-  expect(await m.locator('input[aria-label="Emplacement"]').inputValue() === 'Bac C1', 'emplacement commun pré-rempli');
+  expect(await m.locator('input[aria-label="Emplacement"]').inputValue() === 'Bacs câbles · case 1', 'emplacement commun pré-rempli');
   expect(await m.locator('input[aria-label="Poids"]').inputValue() === '' && (await m.locator('.bulk-field', { hasText: 'Poids' }).innerText()).includes('valeurs différentes'), 'poids différents signalés');
   await m.locator('input[aria-label="Emplacement"]').fill('Bac câbles B2');
   await m.locator('input[aria-label="Poids"]').fill('0,6');

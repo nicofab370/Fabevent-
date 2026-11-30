@@ -16,6 +16,7 @@ import { Icon } from '../components/Icon';
 import { ConsumableStock } from '../components/ConsumableStock';
 import { useUser } from '../auth';
 import { canDeleteEquipment, canEditEquipment } from '../roles';
+import { ArticlePlace } from '../components/ArticlePlace';
 
 const UNIT_STATUS: Record<SerialUnit['status'], string> = { ok: 'En service', hs: 'Hors service', perdu: 'Perdu / vendu' };
 
@@ -116,6 +117,7 @@ export default function EquipmentDetail() {
           et se coche à la sortie et au retour.
         </div>
       )}
+      {!isVirtualKit(eq) && !eq.accessoryOnly && <ArticlePlace e={eq} editable={canEditEquipment(me)} />}
       {!isVirtualKit(eq) && !eq.accessoryOnly && (
         <div className="card">
           <div className="page-head" style={{ marginBottom: 8 }}>

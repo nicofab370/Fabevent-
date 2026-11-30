@@ -21,6 +21,7 @@ import { dimsLabel, fillFromSimilar, searchSpecs, similarEquipment, specChoices,
 import { canEditEquipment, canEditPrices } from '../roles';
 import { hashParam, useFilter } from '../filterMemory';
 import { unitsFromBulk } from '../serialize';
+import { PlaceChooser } from '../components/ArticlePlace';
 
 type Draft = Omit<Equipment, 'id' | 'createdAt' | 'updatedAt'> & Partial<Equipment>;
 const blank = (): Draft => ({ name: '', quantity: 1, dailyPrice: 0, isKit: false, kitItems: [] });
@@ -33,6 +34,7 @@ export function EquipmentForm({ initial, onDone, onPrint }: { initial?: Draft; o
   const [newLetter, setNewLetter] = useState('');
   const [newParent, setNewParent] = useState('');
   const [choosing, setChoosing] = useState<'' | 'kit' | 'acc' | 'alt'>('');
+  const [placing, setPlacing] = useState(false);
   const nameOf = (id: string) => all.find((a) => a.id === id)?.name || '?';
   const cats = useLiveQuery(() => db.categories.orderBy('name').toArray(), []) || [];
   const settings = useSettings();
@@ -231,7 +233,14 @@ export function EquipmentForm({ initial, onDone, onPrint }: { initial?: Draft; o
         })}
         <div><button type="button" className="secondary small" onClick={() => set('suppliers', [...(e.suppliers || []), { contactId: supplierList[0]?.id || '' }])}><Icon name="plus" />Fournisseur</button></div>
       </div>
-      <Field label="Emplacement dépôt"><input value={e.location || ''} onChange={(x) => set('location', x.target.value)} placeholder="ex. Rack A3" /></Field>
+      <Field label="Emplacement dépôt">
+        <div style={{ display: 'flex', gap: 6 }}>
+          {/* texte libre, ou place choisie sur le plan du dépôt (le texte suit la place ; le modifier à la main retire la place) */}
+          <input value={e.location || ''} onChange={(x) => setE({ ...e, location: x.target.value, place: undefined })} placeholder="ex. Rack A3" aria-label="Emplacement dépôt" />
+          <button type="button" className="secondary small" style={{ flex: 'none' }} onClick={() => setPlacing(true)} title="Choisir l'étagère, le niveau et la case sur le plan du dépôt"><Icon name="pin" />Plan</button>
+        </div>
+        {placing && <PlaceChooser value={e.place} onClose={() => setPlacing(false)} onChoose={(place, label) => { setE({ ...e, place, location: label }); setPlacing(false); }} />}
+      </Field>
       <Field label="Type d'article" full>
         <select value={!e.isKit ? '' : e.kitType === 'fixe' ? 'fixe' : 'virtuel'} aria-label="Type d'article"
           onChange={(x) => { const v = x.target.value; setE({ ...e, isKit: !!v, kitType: v === 'fixe' ? 'fixe' : undefined, kitCheck: v === 'fixe' ? e.kitCheck : undefined }); }}>
@@ -589,6 +598,8 @@ function BulkEdit({ ids, onClose }: { ids: string[]; onClose: (done: boolean) =>
             else if (k === 'contents') next.contents = ((v as Equipment['contents']) || []).filter((c) => c.name.trim());
             else (next as unknown as Record<string, unknown>)[k] = v;
           }
+          // emplacement retapé à la main : la place sur le plan ne correspond plus
+          if (on.has('location') && next.location !== e.location) next.place = undefined;
           // désignation composée (marque modèle (description)) : recomposée avec la nouvelle marque / description
           if ((on.has('brand') || on.has('summary')) && e.name === composeName(e.brand, e.model, e.summary)) next.name = composeName(next.brand, next.model, next.summary) || e.name;
           if (pct) { const price = next.dailyPrice * (1 + pct / 100); next.dailyPrice = round ? Math.round(price * 2) / 2 : Math.round(price * 100) / 100; }

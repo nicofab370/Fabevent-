@@ -2,7 +2,8 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { unitNo } from '../unitNumbers';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { Empty, Field, Modal, PageHead, StatusBadge } from '../components/ui';
+import { Empty, Field, Modal, PageHead, StatusBadge, useSettings } from '../components/ui';
+import { findShelf, placeRank } from '../plans';
 import { Scanner } from '../components/Scanner';
 import { addExtraCode, contentsText, findByCode, setUnitState, unitState, type CodeHit } from '../codes';
 import { useAvailability } from '../data';
@@ -123,6 +124,10 @@ function ChecklistView({ src }: { src: ChecklistSource }) {
   const [editing, setEditing] = useState(false);
   const [lineEdit, setLineEdit] = useState<{ line?: CLine; cat?: string; parentKey?: string } | null>(null);
   const [menu, setMenu] = useState(false);
+  /** liste rangée dans l'ordre de passage du dépôt (étagère par étagère) au lieu des catégories */
+  const [byPlace, setByPlace] = useState(() => { try { return localStorage.getItem('fab.cl.byPlace') === '1'; } catch { return false; } });
+  const plans = useLiveQuery(() => db.plans.toArray(), []) || [];
+  const settings = useSettings();
   const [perScan, setPerScan] = useState(() => { try { return localStorage.getItem('fab.cl.perScan') === '1'; } catch { return false; } });
   const inputRef = useRef<HTMLInputElement>(null);
   const askRef = useRef<HTMLInputElement>(null);
@@ -290,8 +295,17 @@ function ChecklistView({ src }: { src: ChecklistSource }) {
   const qn = norm(q);
   const match = (l: CLine) => !qn || norm(`${l.name} ${l.code || ''}`).includes(qn);
   const pass = (l: CLine) => inPhase(l, ph) && (filter === 'all' || (filter === 'todo' ? stateOf(l) !== 'done' : stateOf(l) === 'done'));
-  const tops = src.kitMode ? src.lines.filter((l) => !l.parentKey || !src.lines.some((p) => p.key === l.parentKey)) : src.lines;
-  const cats = Array.from(new Set(tops.map((l) => l.cat)));
+  const placeOf = (l: CLine) => (l.equipmentId ? eqMap.get(l.equipmentId)?.place : undefined);
+  const rankOf = (l: CLine) => placeRank(plans, placeOf(l));
+  /** groupe affiché : catégorie, ou étagère dans l'ordre de passage */
+  const groupOf = (l: CLine) => {
+    if (!byPlace) return l.cat;
+    const f = findShelf(plans, placeOf(l));
+    return f ? `${plans.length > 1 ? (settings.depots?.find((d) => d.id === f.plan.depotId)?.name || f.plan.name || 'Dépôt') + ' · ' : ''}${f.shelf.name}` : 'Sans place sur le plan';
+  };
+  const tops0 = src.kitMode ? src.lines.filter((l) => !l.parentKey || !src.lines.some((p) => p.key === l.parentKey)) : src.lines;
+  const tops = byPlace ? tops0.map((l, i) => ({ l, i, r: rankOf(l) })).sort((a, b) => a.r - b.r || a.i - b.i).map((x) => x.l) : tops0;
+  const cats = Array.from(new Set(tops.map(groupOf)));
   const allFolded = cats.every((c) => fold[`${src.title}|c|${c}`]);
 
   const lineRow = (l: CLine, kid = false) => {
@@ -337,7 +351,7 @@ function ChecklistView({ src }: { src: ChecklistSource }) {
 
   const body = cats.map((cat) => {
     const rows: ReactNode[] = [];
-    for (const t of tops.filter((l) => l.cat === cat)) {
+    for (const t of tops.filter((l) => groupOf(l) === cat)) {
       if (src.kitMode && isKit(t)) {
         const self = match(t);
         const kv = (kids.get(t.key) || []).filter((x) => pass(x) && (self || match(x)));
@@ -357,7 +371,7 @@ function ChecklistView({ src }: { src: ChecklistSource }) {
       }
     }
     if (!rows.length && !(editing && !qn && filter === 'all')) return null;
-    const lv = leaves.filter((l) => (src.kitMode && l.parentKey ? src.lines.find((p) => p.key === l.parentKey)?.cat : l.cat) === cat);
+    const lv = leaves.filter((l) => { const p = src.kitMode && l.parentKey ? src.lines.find((x) => x.key === l.parentKey) : l; return !!p && groupOf(p) === cat; });
     const dn = lv.filter(lineDone).length, fk = `${src.title}|c|${cat}`, open = !fold[fk] || !!qn;
     return (
       <section key={cat} className="card checklist-cat">
@@ -446,6 +460,12 @@ function ChecklistView({ src }: { src: ChecklistSource }) {
           <div className="seg" role="group" aria-label="Filtre">
             {([['all', 'Toutes'], ['todo', 'Restant'], ['done', 'Fait']] as [Filter, string][]).map(([v, l]) => <button key={v} type="button" aria-pressed={filter === v} onClick={() => setFilter(v)}>{l}</button>)}
           </div>
+          {plans.length > 0 && !editing && (
+            <div className="seg" role="group" aria-label="Ordre de la liste">
+              {([[false, 'Catégories'], [true, 'Ordre de passage']] as [boolean, string][]).map(([v, l]) => <button key={l} type="button" aria-pressed={byPlace === v} title={v ? 'Étagère par étagère, dans l\'ordre de passage du plan du dépôt' : undefined}
+                onClick={() => { setByPlace(v); try { localStorage.setItem('fab.cl.byPlace', v ? '1' : '0'); } catch { /* stockage indisponible */ } }}>{l}</button>)}
+            </div>
+          )}
         </div>
       </div>
 
