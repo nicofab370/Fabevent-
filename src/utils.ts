@@ -1,6 +1,6 @@
 import type { Table } from 'dexie';
 import { db } from './db';
-import type { Base, Doc, Equipment, EquipmentLine, Inspection, Period, Repair, SerialUnit, Settings, SnapshotSub, Subproject, Subrental, Transfer } from './types';
+import type { Base, Doc, Equipment, EquipmentLine, Inspection, Period, Repair, SerialUnit, Settings, SnapshotSub, Subproject, Subrental, Transfer, OwnerBlock } from './types';
 import { FIRM, RESERVING } from './types';
 
 export function uid(): string {
@@ -98,7 +98,7 @@ export interface Reservation {
   lineId: string;
   subprojectId: string;
   projectId: string;
-  source: 'projet' | 'reparation' | 'souslocation' | 'transfert' | 'kit';
+  source: 'projet' | 'reparation' | 'souslocation' | 'transfert' | 'kit' | 'proprietaire';
   depotId?: string;
   /** réservation ferme (projet confirmé ou matériel réservé à la main) ; sinon simple option */
   firm?: boolean;
@@ -112,6 +112,8 @@ interface AvailabilityExtras {
   projectDepots?: Map<string, string | undefined>;
   mainDepot?: string;
   units?: SerialUnit[];
+  /** le propriétaire utilise son matériel : indisponible pour mes projets */
+  ownerBlocks?: OwnerBlock[];
 }
 
 /** Stock réel : pour le matériel suivi par n° de série = unités en service. */
@@ -240,6 +242,9 @@ export function buildReservations(lines: EquipmentLine[], subs: Subproject[], eq
       if (l.equipmentId) out.push({ equipmentId: l.equipmentId, qty: -l.qty, start: sr.start, end: sr.end, lineId: sr.id, subprojectId: sr.subprojectId || '', projectId: sr.projectId, source: 'souslocation', depotId: depotOf(sr.projectId) });
     }
   }
+  for (const b of extras.ownerBlocks || []) {
+    for (const l of b.lines) if (l.qty > 0) out.push({ equipmentId: l.equipmentId, qty: l.qty, start: b.start, end: b.end, lineId: b.id, subprojectId: '', projectId: '', source: 'proprietaire', firm: true });
+  }
   // transfert : sort du dépôt d'origine et entre dans le dépôt de destination sur la période (ou pour toujours)
   for (const t of extras.transfers || []) {
     if (t.status === 'annule') continue;
@@ -344,7 +349,8 @@ export function findConflicts(res: Reservation[], equipment: Equipment[]): Confl
     seen.add(key);
     const eq = eqMap.get(r.equipmentId);
     if (!eq) continue;
-    const depot = eq._stock ? r.depotId : undefined;
+    // dépôts v2 : disponibilité globale, tous dépôts confondus (le lieu sert seulement à savoir où aller chercher)
+    const depot = undefined;
     const end = r.end === FOREVER ? r.start : r.end;
     const peak = peakReserved(res, eq.id, r.start, end, undefined, depot);
     const have = stockIn(eq, depot);

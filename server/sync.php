@@ -26,7 +26,7 @@ function out(int $status, array $data): void { fe_json($status, $data); }
 const TABLES = ['contacts', 'categories', 'equipment', 'projects', 'subprojects', 'lines', 'people', 'crew', 'vehicles',
     'vehicleAssignments', 'docs', 'settings', 'units', 'repairs', 'inspections', 'subrentals', 'costs', 'unavailability',
     'files', 'transfers', 'appointments', 'checklists', 'crewRequests', 'users',
-    'notifications', 'mails', 'purchaseOrders', 'tasks', 'plans'];
+    'notifications', 'mails', 'purchaseOrders', 'tasks', 'plans', 'ownerBlocks'];
 
 function ws_of($v): string {
     $w = fe_ws($v);

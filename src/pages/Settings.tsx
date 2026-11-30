@@ -123,9 +123,9 @@ export default function SettingsPage() {
 
         <h2 style={{ marginTop: 20 }}>Dépôts</h2>
         <p className="muted" style={{ marginTop: 0 }}>
-          L'adresse du dépôt sert à calculer la distance jusqu'au lieu de chaque projet (et donc le transport).
-          Avec plusieurs dépôts, le stock se répartit par dépôt, chaque projet part d'un dépôt
-          et tu peux transférer du matériel de l'un à l'autre. Le premier est le dépôt principal.
+          Les lieux où est rangé le matériel. Le premier est ton dépôt principal (chez toi) : son adresse sert au calcul des distances.
+          La disponibilité compte tous les dépôts ensemble ; le dépôt sert à savoir où aller chercher chaque article
+          (la liste de sortie prend d'abord ce qui est au dépôt principal, puis dans les autres dépôts, dans cet ordre).
         </p>
         {/* le dépôt principal est toujours affiché : son adresse sert au calcul des distances */}
         {(s.depots?.length ? s.depots : [{ id: 'main', name: 'Dépôt principal', letter: s.codeLetter || 'F', street: s.company.street, postalCode: s.company.postalCode, city: s.company.city, country: s.company.country }]).map((dp, i, all) => {
@@ -162,6 +162,23 @@ export default function SettingsPage() {
             <input value={s.codeLetter ?? 'F'} maxLength={3} onChange={(e) => setS({ ...s, codeLetter: cleanLetter(e.target.value) || undefined })} style={{ width: 70 }} aria-label="Lettre du dépôt" />
           </label>
         )}
+
+        <h2 style={{ marginTop: 20 }}>Propriétaires du matériel</h2>
+        <p className="muted" style={{ marginTop: 0 }}>
+          Le matériel que tu gères mais qui n'est pas à toi. Sur la fiche d'un article, indique combien sont à chaque propriétaire (ou, pour le matériel suivi par n° de série, le propriétaire de chaque unité).
+          Ton matériel est toujours pris en premier ; celui d'un propriétaire est exclu de la valeur de ton parc, et il peut bloquer ses dates (Matériel › Propriétaires).
+        </p>
+        {(s.owners || []).map((o, i, all) => (
+          <div key={o.id} className="toolbar" style={{ marginBottom: 6 }}>
+            <input value={o.name} onChange={(e) => setS({ ...s, owners: all.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)) })} aria-label={`Nom du propriétaire ${i + 1}`} style={{ maxWidth: 280 }} />
+            <button type="button" className="ghost" title="Supprimer" aria-label={`Supprimer le propriétaire ${o.name}`}
+              onClick={() => confirm(`Retirer « ${o.name} » des propriétaires ? Son matériel sera compté comme le tien.`) && setS({ ...s, owners: all.filter((_, j) => j !== i) })}><Icon name="x" /></button>
+          </div>
+        ))}
+        <button type="button" className="secondary small" onClick={() => {
+          const name = prompt('Nom du propriétaire (personne ou société) :')?.trim();
+          if (name) setS({ ...s, owners: [...(s.owners || []), { id: uid(), name }] });
+        }}>+ Propriétaire</button>
 
         <h2 style={{ marginTop: 20 }}>Codes du matériel</h2>
         <CodesPanel letterOf={(id) => depotLetter(s, id)} />

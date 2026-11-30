@@ -17,6 +17,7 @@ import { CategoryOptions } from '../components/CategoryOptions';
 import { categoryLabel, inCategory } from '../categories';
 import { findShelf, floorName, placeRank, placeText, shelfRoute, sortPlans } from '../plans';
 import { ArticlePlace } from '../components/ArticlePlace';
+import { ownedQty, stockLots } from '../lots';
 
 /*
  * Inventaire — repris de l'Inventaire FABRI.live (sitefab/inventaire), désormais natif :
@@ -258,7 +259,8 @@ export default function Inventory() {
     if (groups[groups.length - 1]?.name !== n) groups.push({ name: n, list: [] });
     groups[groups.length - 1].list.push(e);
   }
-  const value = items.reduce((a, e) => a + (e.replacementValue || 0) * e.quantity, 0);
+  // valeur de MON parc : le matériel des propriétaires n'est pas compté
+  const value = items.reduce((a, e) => a + (e.replacementValue || 0) * (av.owners.length ? ownedQty(stockLots(e, av.units, av.depots)) : e.quantity), 0);
   const pct = scope.length ? Math.round((counted.length / scope.length) * 100) : 0;
   const openItem = open ? byId.get(open.id) : undefined;
 
@@ -274,7 +276,7 @@ export default function Inventory() {
       </PageHead>
       <div className="stats inv-stats">
         <div className="stat"><b>{items.reduce((a, e) => a + e.quantity, 0)}</b><span>pièces au parc</span></div>
-        <div className="stat"><b>{money(value)}</b><span>valeur de remplacement</span></div>
+        <div className="stat"><b>{money(value)}</b><span>valeur de remplacement{av.owners.length ? ' (mon matériel)' : ''}</span></div>
       </div>
       {done && <div className="flash ok">{done}</div>}
 

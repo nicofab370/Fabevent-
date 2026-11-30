@@ -52,6 +52,7 @@ import TasksPage from './pages/TasksPage';
 import EmailsPage from './pages/EmailsPage';
 import PurchaseOrders from './pages/PurchaseOrders';
 import Plans from './pages/Plans';
+import Owners from './pages/Owners';
 
 type NavItem = [string, string, IconName];
 /** menu : entrées isolées ou sous-menus repliables [titre, icône, entrées] */
@@ -66,9 +67,9 @@ const NAV: (NavItem | [string, IconName, NavItem[]])[] = [
     ['/materiel', 'Matériel', 'box'],
     ['/entrepot', 'Entrepôt', 'scan'],
     ['/plans', 'Plans des dépôts', 'grid'],
+    ['/proprietaires', 'Propriétaires', 'users'],
     ['/penuries', 'Pénuries', 'warning'],
     ['/souslocations', 'Sous-locations', 'swap'],
-    ['/transferts', 'Transferts', 'transfer'],
     ['/maintenance', 'Maintenance', 'wrench'],
   ]],
   ['Équipe', 'user', [
@@ -247,6 +248,7 @@ export default function App() {
           <Route path="/rapports" element={<Reports />} />
           <Route path="/entrepot" element={<Warehouse />} />
           <Route path="/plans" element={<Plans />} />
+          <Route path="/proprietaires" element={<Owners />} />
           <Route path="/entrepot/:id" element={<ProjectChecklist />} />
           <Route path="/checklists" element={<FreeChecklists />} />
           <Route path="/checklists/:id" element={<FreeChecklistPage />} />

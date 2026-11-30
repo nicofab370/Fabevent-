@@ -39,8 +39,9 @@ export function useProjectData(id: string) {
       appointments.filter((a) => a.projectId === id).reduce((a, x) => a + (x.cost || 0), 0))
     : null;
   const depotId = project ? av.projectDepots.get(project.id) : undefined;
-  /** dépôt du projet pour les disponibilités (undefined si un seul dépôt) */
-  const depot = av.depots.length > 1 ? depotId : undefined;
+  /** dépôts v2 : disponibilités globales, tous dépôts confondus (le dépôt du projet ne limite plus rien) */
+  const depot = undefined as string | undefined;
+  void depotId;
   return {
     settings, av, project, client, depot, subs, crew, projectCrew, people, unav, vehicles, vas, projectVas, docs, costs, contacts,
     eqMap, lines, conflicts, subrentals, finance,

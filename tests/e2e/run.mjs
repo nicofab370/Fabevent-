@@ -155,19 +155,21 @@ await step('Démo : chargement et tableau de bord', async () => {
   expect(stats.includes('documents du personnel à renouveler'), 'alerte document du personnel attendue');
 });
 
-await step('Dépôts : transfert proposé depuis Namur pour le festival', async () => {
+await step('Dépôts v2 : disponibilité tous dépôts confondus, propriétaire et ses dates, où aller chercher', async () => {
+  // plus de transfert proposé : la disponibilité compte Liège et Namur ensemble
   await openProject('Festival des Lumières');
-  const before = await page.locator('.alert:not(.venue-alert)').innerText();
-  const m = before.match(/X12 \(−(\d+)\)/);
-  expect(m, 'manque d’enceintes X12 attendu');
   await tab('Sous-locations & commandes');
-  await page.locator('table.list tr', { hasText: 'Grande scène' }).locator('button:has-text("Transférer depuis Dépôt Namur")').click();
-  await page.waitForSelector('.modal');
-  await page.click('.modal button[type=submit]');
-  await page.waitForTimeout(400);
-  await openProject('Festival des Lumières');
-  const after = (await page.locator('.alert:not(.venue-alert)').innerText()).match(/X12 \(−(\d+)\)/);
-  expect(after && Number(after[1]) < Number(m[1]), `le manque doit diminuer (${m[1]} → ${after?.[1]})`);
+  expect(await page.locator('button:has-text("Transférer depuis")').count() === 0, 'plus de bouton de transfert entre dépôts');
+  // fiche d'un article dont une partie est à un propriétaire
+  await go('materiel');
+  await page.locator('table.list tr.click', { hasText: 'Projecteur PAR LED' }).first().click();
+  await page.waitForTimeout(500);
+  const info = await page.locator('main .info', { hasText: 'Où et à qui' }).innerText();
+  expect(/Dépôt Namur.*6 à Paul Lambert/.test(info), `répartition par lieu et propriétaire (${info})`);
+  // page des propriétaires : son matériel et ses dates bloquées
+  await go('proprietaires');
+  const page1 = await page.locator('main').innerText();
+  expect(page1.includes('Matériel de Paul Lambert') && page1.includes('Son festival'), 'matériel et dates du propriétaire');
 });
 
 await step('Sous-location : confirmée, elle comble le manque', async () => {

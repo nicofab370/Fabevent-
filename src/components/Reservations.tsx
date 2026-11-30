@@ -95,7 +95,7 @@ export function UsageBreakdown({ eq, uses, stock, here, avail, hereLabel = 'cett
   );
 }
 
-const SOURCE: Record<Reservation['source'], string> = { projet: '', reparation: 'En réparation', souslocation: 'Sous-location', transfert: 'Transfert', kit: 'Monté dans un kit fixe' };
+const SOURCE: Record<Reservation['source'], string> = { projet: '', reparation: 'En réparation', souslocation: 'Sous-location', transfert: 'Regroupé / déplacé', kit: 'Monté dans un kit fixe', proprietaire: 'Utilisé par le propriétaire' };
 
 /** liste des autres utilisations, avec un lien vers chaque projet */
 function OtherUsesList({ uses, kit }: { uses: OtherUse[]; kit?: boolean }) {

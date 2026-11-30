@@ -1,6 +1,6 @@
 import Dexie, { type Table } from 'dexie';
 import type {
-  CrewRequest, FreeTask, MailLog, Notification, PurchaseOrder, StoragePlan,
+  CrewRequest, FreeTask, MailLog, Notification, PurchaseOrder, StoragePlan, OwnerBlock,
   Appointment, Category, FreeChecklist, Contact, CrewAssignment, Doc, DocStyle, Transfer, Equipment, EquipmentLine, Inspection, LogEntry, Person, Project, ProjectCost, ProjectFile, Repair,
   SerialUnit, Settings, Subproject, Subrental, Unavailability, User, Vehicle, VehicleAssignment,
 } from './types';
@@ -100,6 +100,7 @@ class FabDB extends Dexie {
   purchaseOrders!: Table<PurchaseOrder, string>;
   tasks!: Table<FreeTask, string>;
   plans!: Table<StoragePlan, string>;
+  ownerBlocks!: Table<OwnerBlock, string>;
 
   constructor(name: string) {
     super(name);
@@ -156,6 +157,9 @@ class FabDB extends Dexie {
     this.version(12).stores({
       plans: 'id, depotId',
     });
+    this.version(13).stores({
+      ownerBlocks: 'id, ownerId, start',
+    });
     // interlocuteurs identifiés (services du client) : on numérote les fiches existantes
     this.version(7).stores({}).upgrade(async (tx) => {
       await tx.table('contacts').toCollection().modify((c: Contact) => {
@@ -170,7 +174,7 @@ export const db = new FabDB('fabevent_' + currentWorkspace());
 export const TABLES = [
   'contacts', 'categories', 'equipment', 'projects', 'subprojects', 'lines', 'people', 'crew', 'vehicles',
   'vehicleAssignments', 'docs', 'settings', 'units', 'repairs', 'inspections', 'subrentals', 'costs', 'unavailability', 'files', 'log', 'transfers', 'appointments', 'checklists', 'crewRequests', 'users',
-  'notifications', 'mails', 'purchaseOrders', 'tasks', 'plans',
+  'notifications', 'mails', 'purchaseOrders', 'tasks', 'plans', 'ownerBlocks',
 ] as const;
 
 /** Identifiant du dépôt principal (ou 'main' s'il n'y a pas de dépôts déclarés). */

@@ -4,7 +4,7 @@ import { cleanLetter, newArticleCode, suggestCategoryLetter } from '../codegen';
 import { useNavigate } from 'react-router-dom';
 import { Empty, Field, Modal, NumInput, PageHead, useSettings } from '../components/ui';
 import { db } from '../db';
-import type { Category, Equipment, SerialUnit } from '../types';
+import type { Category, Equipment, EquipmentOwner, SerialUnit, StockLot } from '../types';
 import { useAvailability } from '../data';
 import { resizeImage } from '../image';
 import { CsvButton, CustomFieldsEditor, exportCsv, TagInput, Tags } from '../components/extra';
@@ -22,6 +22,7 @@ import { canEditEquipment, canEditPrices } from '../roles';
 import { hashParam, useFilter } from '../filterMemory';
 import { unitsFromBulk } from '../serialize';
 import { PlaceChooser } from '../components/ArticlePlace';
+import { fromLots, lotsOf } from '../lots';
 
 type Draft = Omit<Equipment, 'id' | 'createdAt' | 'updatedAt'> & Partial<Equipment>;
 const blank = (): Draft => ({ name: '', quantity: 1, dailyPrice: 0, isKit: false, kitItems: [] });
@@ -39,6 +40,7 @@ export function EquipmentForm({ initial, onDone, onPrint }: { initial?: Draft; o
   const cats = useLiveQuery(() => db.categories.orderBy('name').toArray(), []) || [];
   const settings = useSettings();
   const depots = settings.depots || [];
+  const owners = settings.owners || [];
   /** article en vrac (ou nouveau) qu'on passe au suivi par numéro de série */
   const bulkToSerial = !!e.trackSerials && !initial?.trackSerials && !(e.isKit && e.kitType !== 'fixe') && !e.accessoryOnly;
   // code automatique F-S-0010 tant qu'il n'a pas été saisi à la main (jamais changé pour un article existant)
@@ -140,27 +142,8 @@ export function EquipmentForm({ initial, onDone, onPrint }: { initial?: Draft; o
       </Field>
       {e.isKit && e.kitType !== 'fixe' ? <Field label="Quantité en stock"><span className="muted">kit virtuel : selon les quantités de ses composants</span></Field> : e.accessoryOnly ? <Field label="Quantité en stock"><span className="muted">pas de stock : l'élément suit l'article dont il est l'accessoire</span></Field> : e.trackSerials && !bulkToSerial
         ? <Field label="Quantité en stock"><span className="muted">= nombre d'unités en service (gérées sur la fiche article)</span></Field>
-        : depots.length > 1 ? (
-          <div className="field full">
-            <span>{e.isKit ? 'Caisses montées par dépôt' : 'Stock par dépôt'} (total : {e.quantity})</span>
-            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-              {depots.map((dp, i) => {
-                const others = depots.slice(1).reduce((a, x) => a + (e.stock?.[x.id] || 0), 0);
-                const val = i === 0 ? Math.max(0, e.quantity - others) : e.stock?.[dp.id] || 0;
-                return (
-                  <label key={dp.id} className="check-row">{dp.name}
-                    <NumInput className="w-qty" step="1" min={0} value={val} onChange={(n) => {
-                      if (i === 0) set('quantity', n + others);
-                      else {
-                        const stock = { ...(e.stock || {}), [dp.id]: n };
-                        setE({ ...e, stock, quantity: Math.max(0, e.quantity - others) + depots.slice(1).reduce((a, x) => a + (stock[x.id] || 0), 0) });
-                      }
-                    }} />
-                  </label>
-                );
-              })}
-            </div>
-          </div>
+        : depots.length > 1 || owners.length ? (
+          <LotsEditor e={e} depots={depots} owners={owners} kit={!!e.isKit} onChange={(x) => setE({ ...e, ...x })} />
         )
         : <Field label={e.isKit ? 'Caisses montées (stock du kit fixe)' : 'Quantité en stock'}><NumInput value={e.quantity} onChange={(n) => set('quantity', n)} step="1" min={0} aria-label="Quantité en stock" /></Field>}
       {lockPrices
@@ -840,6 +823,36 @@ function EquipmentLookup({ e, all, onFill }: { e: Draft; all: Equipment[]; onFil
       </div>
       {msg && <p className="avail ok" style={{ margin: '4px 0 0' }}>{msg}</p>}
       {web && <SpecSearchModal e={e} onClose={() => setWeb(false)} onApply={(v, filled) => { setWeb(false); onFill(v); setMsg(filled.length ? `Rempli depuis internet : ${filled.join(', ')}. À vérifier.` : ''); }} />}
+    </div>
+  );
+}
+
+
+/**
+ * Stock d'un article en vrac, en lots : combien, où (dépôt) et à qui (moi ou un propriétaire).
+ * La quantité totale et le stock par dépôt en découlent.
+ */
+function LotsEditor({ e, depots, owners, kit, onChange }: { e: Draft; depots: { id: string; name: string }[]; owners: EquipmentOwner[]; kit: boolean; onChange: (x: { lots?: StockLot[]; stock?: Record<string, number>; quantity: number }) => void }) {
+  const list = depots.length ? depots : [{ id: 'main', name: 'Dépôt' }];
+  const [rows, setRows] = useState<StockLot[]>(() => { const l = lotsOf(e, list); return l.length ? l : [{ depotId: list[0].id, qty: 0 }]; });
+  const push = (next: StockLot[]) => { setRows(next); onChange(fromLots(next.filter((l) => l.qty > 0), list)); };
+  const upd = (i: number, p: Partial<StockLot>) => push(rows.map((l, j) => (j === i ? { ...l, ...p } : l)));
+  return (
+    <div className="field full">
+      <span>{kit ? 'Caisses montées' : 'Stock'} : où et à qui (total : {rows.reduce((a, l) => a + (l.qty || 0), 0)})</span>
+      <div className="lots-edit">
+        {rows.map((l, i) => (
+          <div key={i} className="lot-row">
+            <NumInput className="w-qty" step="1" min={0} value={l.qty} onChange={(n) => upd(i, { qty: Math.max(0, Math.round(n || 0)) })} aria-label={`Quantité du lot ${i + 1}`} />
+            {list.length > 1 && <select value={l.depotId} onChange={(x) => upd(i, { depotId: x.target.value })} aria-label={`Lieu du lot ${i + 1}`}>{list.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select>}
+            {owners.length > 0 && <select value={l.ownerId || ''} onChange={(x) => upd(i, { ownerId: x.target.value || undefined })} aria-label={`Propriétaire du lot ${i + 1}`}>
+              <option value="">à moi</option>{owners.map((o) => <option key={o.id} value={o.id}>à {o.name}</option>)}
+            </select>}
+            {rows.length > 1 && <button type="button" className="ghost small" aria-label={`Retirer le lot ${i + 1}`} onClick={() => push(rows.filter((_, j) => j !== i))}><Icon name="x" /></button>}
+          </div>
+        ))}
+        <button type="button" className="secondary small" onClick={() => setRows([...rows, { depotId: list[list.length > 1 ? 1 : 0].id, qty: 0 }])}><Icon name="plus" />Lot (autre lieu ou propriétaire)</button>
+      </div>
     </div>
   );
 }

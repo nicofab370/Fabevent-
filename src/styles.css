@@ -1154,3 +1154,9 @@ label.file-btn { display: inline-flex; align-items: center; gap: 6px; cursor: po
 .floor-tabs { flex-wrap: wrap; }
 .floor-tabs button { display: inline-flex; align-items: center; gap: 6px; }
 .floor-tabs .nav-badge { background: #f59e0b; color: #111; border-radius: 99px; font-size: 11px; font-weight: 700; padding: 2px 6px; line-height: 1; }
+/* stock en lots (où + à qui) dans le formulaire d'un article */
+.lots-edit { display: grid; gap: 6px; }
+.lot-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.lot-row select { width: auto; min-width: 0; max-width: 100%; flex: 0 1 auto; }
+.lots-edit > button { justify-self: start; }
+.cl-where { color: var(--accent); }

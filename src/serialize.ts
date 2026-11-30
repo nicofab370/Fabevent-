@@ -1,7 +1,8 @@
 import { nextUnitCode } from './codegen';
+import { lotsOf } from './lots';
 import type { Equipment, SerialUnit } from './types';
 
-type NewUnit = Pick<SerialUnit, 'equipmentId' | 'number' | 'serial' | 'barcode' | 'status' | 'depotId'>;
+type NewUnit = Pick<SerialUnit, 'equipmentId' | 'number' | 'serial' | 'barcode' | 'status' | 'depotId' | 'ownerId'>;
 
 /**
  * Article en vrac passé « suivi par numéro de série » : une unité par pièce du stock en vrac,
@@ -10,21 +11,21 @@ type NewUnit = Pick<SerialUnit, 'equipmentId' | 'number' | 'serial' | 'barcode' 
  * provisoire (à remplacer par le vrai numéro sur la fiche de l'unité).
  */
 export function unitsFromBulk(
-  e: Pick<Equipment, 'id' | 'code' | 'quantity' | 'stock'>,
+  e: Pick<Equipment, 'id' | 'code' | 'quantity' | 'stock' | 'lots'>,
   existing: Pick<SerialUnit, 'number' | 'barcode' | 'serial' | 'status'>[],
   depots: { id: string }[],
 ): NewUnit[] {
   const inService = existing.filter((u) => u.status === 'ok').length;
   const missing = Math.max(0, Math.round(e.quantity || 0) - inService);
   if (!missing) return [];
-  const per = depots.slice(1).map((d) => ({ id: d.id, n: Math.max(0, Math.round(e.stock?.[d.id] || 0)) }));
-  const first = depots[0] ? [{ id: depots[0].id, n: Math.max(0, Math.round(e.quantity || 0) - per.reduce((a, x) => a + x.n, 0)) }] : [];
-  const slots = [...first, ...per].flatMap((d) => Array.from({ length: d.n }, () => d.id));
+  // une place par pièce : dépôt et propriétaire de son lot
+  const slots = lotsOf(e, depots.length ? depots : [{ id: 'main' }]).flatMap((l) => Array.from({ length: l.qty }, () => l));
   const made: NewUnit[] = [];
   let num = existing.reduce((m, u) => Math.max(m, u.number || 0), 0);
   for (let i = 0; i < missing; i++) {
     const code = nextUnitCode(e, [...existing, ...made]);
-    made.push({ equipmentId: e.id, number: ++num, serial: code, barcode: code, status: 'ok', depotId: slots[inService + i] || depots[0]?.id });
+    const slot = slots[inService + i];
+    made.push({ equipmentId: e.id, number: ++num, serial: code, barcode: code, status: 'ok', depotId: slot?.depotId === 'main' ? depots[0]?.id : slot?.depotId || depots[0]?.id, ownerId: slot?.ownerId });
   }
   return made;
 }

@@ -1,6 +1,19 @@
 export type ID = string;
 
 /** place d'un article sur le plan d'un dépôt */
+/** une partie du stock d'un article en vrac : quantité, lieu (dépôt), propriétaire (absent = moi) */
+export interface StockLot { depotId: ID; ownerId?: ID; qty: number }
+/** propriétaire de matériel que je gère sans qu'il soit à moi */
+export interface EquipmentOwner { id: ID; name: string; contactId?: ID }
+/** le propriétaire utilise son matériel : indisponible pour mes projets pendant ces dates */
+export interface OwnerBlock extends Base {
+  ownerId: ID;
+  start: string;
+  end: string;
+  note?: string;
+  lines: { equipmentId: ID; qty: number }[];
+}
+
 export interface ShelfPlace { planId: ID; shelfId: ID; level?: number; col?: number }
 /** étagère (ou rack, palette, zone au sol) dessinée sur le plan du dépôt, vue de dessus ; positions en cm */
 export interface Shelf {
@@ -277,6 +290,11 @@ export interface Equipment extends Base {
   summary?: string;
   /** quantités dans les dépôts secondaires (matériel en vrac) ; le dépôt principal a le reste */
   stock?: Record<ID, number>;
+  /**
+   * matériel en vrac : qui possède quoi, où (« 8 chez moi à moi, 6 au dépôt B au propriétaire ») ;
+   * la quantité et le stock par dépôt en découlent ; absent = tout est à moi
+   */
+  lots?: StockLot[];
   /** calculé, jamais enregistré : quantité par dépôt */
   _stock?: Record<ID, number>;
   /** articles de remplacement proposés en cas de manque */
@@ -816,6 +834,8 @@ export interface SerialUnit extends Base {
   /** codes en plus (n° gravé, ancienne étiquette…) */
   extraCodes?: string[];
   depotId?: ID;
+  /** propriétaire de l'unité (absent = moi) */
+  ownerId?: ID;
   lastInspection?: string;
   notes?: string;
 }
@@ -1276,6 +1296,8 @@ export interface Settings {
   /** catalogue des fonctions : tarif facturé au client, quel que soit le prestataire */
   crewFunctions?: CrewFunction[];
   depots?: Depot[];
+  /** propriétaires du matériel que je gère sans qu'il soit à moi */
+  owners?: EquipmentOwner[];
   customFields?: CustomField[];
   /** nouveaux postes en planification finale par défaut */
   crewFinalByDefault?: boolean;

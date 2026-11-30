@@ -41,6 +41,7 @@ export async function seedDemo() {
 
 const DEPOT_LIEGE = 'depot-liege';
 const DEPOT_NAMUR = 'depot-namur';
+const OWNER_PAUL = 'owner-paul';
 
 async function seedAll() {
   await db.transaction('rw', TABLES.map((n) => db.table(n)), async () => {
@@ -81,6 +82,8 @@ async function seedAll() {
       { id: DEPOT_LIEGE, letter: 'F', name: 'Dépôt Liège', street: 'Rue de l\'Exemple 12', postalCode: '4000', city: 'Liège', country: 'BE' },
       { id: DEPOT_NAMUR, letter: 'N', name: 'Dépôt Namur', street: 'Rue du Dépôt 5', postalCode: '5000', city: 'Namur', country: 'BE' },
     ],
+    // matériel géré au dépôt de Namur mais qui appartient à quelqu'un d'autre
+    owners: [{ id: OWNER_PAUL, name: 'Paul Lambert (démo)' }],
     footer: 'Données fictives — base de démonstration FabEvent.',
   });
 
@@ -191,6 +194,10 @@ async function seedAll() {
   for (const [key, n] of [['par', 8], ['x12', 2], ['tv', 2], ['pc16', 10], ['truss', 4], ['sm58', 4]] as [string, number][]) {
     await db.equipment.update(eq[key], { stock: { [DEPOT_NAMUR]: n } });
   }
+  // à Namur, une partie du matériel est à Paul : 6 des 8 PAR et les 2 écrans TV ; ses dates bloquées le mois prochain
+  await db.equipment.update(eq.par, { lots: [{ depotId: DEPOT_NAMUR, qty: 2 }, { depotId: DEPOT_NAMUR, ownerId: OWNER_PAUL, qty: 6 }] });
+  await db.equipment.update(eq.tv, { lots: [{ depotId: DEPOT_NAMUR, ownerId: OWNER_PAUL, qty: 2 }] });
+  await db.ownerBlocks.put({ ...base(), ownerId: OWNER_PAUL, start: at(30), end: at(33), note: 'Son festival (démo)', lines: [{ equipmentId: eq.par, qty: 6 }] });
 
   // Unités pour le matériel suivi par numéro de série
   const serials: [string, number, string][] = [['ampli', 3, 'LA4X'], ['cl5', 1, 'CL5'], ['qu16', 2, 'QU16'], ['hf', 6, 'ULXD'], ['lyre', 8, 'LW600'], ['spot', 4, 'ESP'], ['grandma', 1, 'MA3'], ['vp', 2, 'VP10K']];
