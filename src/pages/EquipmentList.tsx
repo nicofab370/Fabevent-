@@ -4,7 +4,7 @@ import { cleanLetter, newArticleCode, suggestCategoryLetter } from '../codegen';
 import { useNavigate } from 'react-router-dom';
 import { Empty, Field, Modal, NumInput, PageHead, useSettings } from '../components/ui';
 import { db } from '../db';
-import type { Category, Equipment } from '../types';
+import type { Category, Equipment, SerialUnit } from '../types';
 import { useAvailability } from '../data';
 import { resizeImage } from '../image';
 import { CsvButton, CustomFieldsEditor, exportCsv, TagInput, Tags } from '../components/extra';
@@ -20,6 +20,7 @@ import { useUser } from '../auth';
 import { dimsLabel, fillFromSimilar, searchSpecs, similarEquipment, specChoices, specImageUrl, specQuery, specSearchUrl, volumeL, type SpecChoice, type SpecField, type SpecHit } from '../lookup';
 import { canEditEquipment, canEditPrices } from '../roles';
 import { hashParam, useFilter } from '../filterMemory';
+import { unitsFromBulk } from '../serialize';
 
 type Draft = Omit<Equipment, 'id' | 'createdAt' | 'updatedAt'> & Partial<Equipment>;
 const blank = (): Draft => ({ name: '', quantity: 1, dailyPrice: 0, isKit: false, kitItems: [] });
@@ -36,6 +37,8 @@ export function EquipmentForm({ initial, onDone, onPrint }: { initial?: Draft; o
   const cats = useLiveQuery(() => db.categories.orderBy('name').toArray(), []) || [];
   const settings = useSettings();
   const depots = settings.depots || [];
+  /** article en vrac (ou nouveau) qu'on passe au suivi par numéro de série */
+  const bulkToSerial = !!e.trackSerials && !initial?.trackSerials && !(e.isKit && e.kitType !== 'fixe') && !e.accessoryOnly;
   // code automatique F-S-0010 tant qu'il n'a pas été saisi à la main (jamais changé pour un article existant)
   const [codeAuto, setCodeAuto] = useState(!initial?.code);
   // désignation composée (marque modèle (description)) tant qu'elle n'a pas été écrite à la main
@@ -60,6 +63,8 @@ export function EquipmentForm({ initial, onDone, onPrint }: { initial?: Draft; o
     const contents = (e.contents || []).filter((c) => c.name.trim()).map((c) => ({ name: c.name.trim(), qty: c.qty || 1 }));
     const extraCodes = Array.from(new Set((e.extraCodes || []).map((x) => x.trim()).filter(Boolean)));
     const rec = await save(db.equipment, { ...e, categoryId, code, contents: contents.length ? contents : undefined, extraCodes: extraCodes.length ? extraCodes : undefined } as Equipment);
+    // vrac → numéro de série : le stock en vrac devient autant d'unités sérialisées
+    if (bulkToSerial) for (const u of unitsFromBulk(rec, await db.units.where({ equipmentId: rec.id }).toArray(), depots)) await save(db.units, u as SerialUnit);
     onDone();
     if (print) onPrint?.(rec.id);
   };
@@ -126,11 +131,12 @@ export function EquipmentForm({ initial, onDone, onPrint }: { initial?: Draft; o
       </Field>
       <Field label=" ">
         <label className="check-row"><input type="checkbox" checked={!!e.trackSerials} onChange={(x) => set('trackSerials', x.target.checked)} /> Suivi par numéro de série</label>
+        {bulkToSerial && e.quantity > 0 && <div className="muted" style={{ fontSize: 12 }}>À l'enregistrement, les {e.quantity} pièce(s) en stock deviennent {e.quantity} unité(s) numérotée(s) ({(e.code || 'code')}-01…), à compléter avec leur vrai n° de série sur la fiche.</div>}
       </Field>
       <Field label=" ">
         <label className="check-row" title="Chargeur, dock, housse… : seulement comme accessoire d'autres articles"><input type="checkbox" checked={!!e.accessoryOnly} onChange={(x) => set('accessoryOnly', x.target.checked || undefined)} /> Élément hors inventaire (accessoire seulement)</label>
       </Field>
-      {e.isKit && e.kitType !== 'fixe' ? <Field label="Quantité en stock"><span className="muted">kit virtuel : selon les quantités de ses composants</span></Field> : e.accessoryOnly ? <Field label="Quantité en stock"><span className="muted">pas de stock : l'élément suit l'article dont il est l'accessoire</span></Field> : e.trackSerials
+      {e.isKit && e.kitType !== 'fixe' ? <Field label="Quantité en stock"><span className="muted">kit virtuel : selon les quantités de ses composants</span></Field> : e.accessoryOnly ? <Field label="Quantité en stock"><span className="muted">pas de stock : l'élément suit l'article dont il est l'accessoire</span></Field> : e.trackSerials && !bulkToSerial
         ? <Field label="Quantité en stock"><span className="muted">= nombre d'unités en service (gérées sur la fiche article)</span></Field>
         : depots.length > 1 ? (
           <div className="field full">
