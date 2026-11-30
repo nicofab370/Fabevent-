@@ -1720,6 +1720,24 @@ await step('Inventaire : compté en plusieurs endroits (dépôt + camion), corri
   expect((await badge('Pied de micro perche')).startsWith('4'), 'total corrigé à 4');
 });
 
+await step('Inventaire : après avoir validé une quantité, on reste à la même position dans la liste', async () => {
+  await go('inventaire');
+  await page.waitForTimeout(600);
+  await page.evaluate(() => scrollTo(0, 250));
+  const row = page.locator('.inv-row', { hasText: 'Pied de micro perche' }).first();
+  await row.scrollIntoViewIfNeeded();
+  await page.waitForTimeout(400);
+  const y0 = await page.evaluate(() => scrollY);
+  await row.click();
+  const m = page.locator('.modal');
+  if (await m.locator('button:text-is("Corriger le total")').count()) await m.locator('button:text-is("Corriger le total")').click();
+  await m.locator('input[aria-label="Quantité comptée"]').fill('7');
+  await m.locator('button:text-is("Enregistrer")').click();
+  await page.waitForTimeout(400);
+  expect((await badge('Pied de micro perche')).startsWith('7'), 'quantité enregistrée');
+  expect(Math.abs((await page.evaluate(() => scrollY)) - y0) < 40, `même position après validation (${y0})`);
+});
+
 await step('Inventaire : kit compté kit par kit (contenu coché, kit complet tout seul)', async () => {
   await page.locator('.inv-seg, .seg').first().locator('button:text-is("Tout")').click();
   await page.locator('.inv-row.st-kit', { hasText: 'Pack ambiance 8 PAR LED' }).click();
@@ -3768,7 +3786,22 @@ await step('Facture : service et contact de facturation du client, RPM de la soc
   expect(!(await page.locator('.doc').innerText()).includes('Anne Collin'), 'le devis reste adressé à l’interlocuteur du projet');
 });
 
-await step('Retour : on revient à l\'endroit où l\'on était (document → projet, fiche → liste)', async () => {
+await step('Retour : on revient à l\'endroit où l\'on était (menu, document → projet, fiche → liste)', async () => {
+  // en passant par le menu (clic, pas retour navigateur) : on revient aussi à la même position
+  await go('materiel');
+  const q0 = page.locator('main .toolbar input').first();
+  if (await q0.count()) { await q0.fill(''); await page.waitForTimeout(250); }
+  await page.waitForSelector('main table.list tbody tr', { timeout: 20000 });
+  await page.evaluate(() => scrollTo(0, document.body.scrollHeight));
+  await page.waitForTimeout(400);
+  const yList = await page.evaluate(() => scrollY);
+  expect(yList > 100, `liste assez longue pour tester la position (${yList})`);
+  await page.locator('main table.list tbody tr').last().click({ force: true });
+  await page.waitForFunction(() => /#\/materiel\/[^/]+/.test(location.hash), { timeout: 10000 });
+  await page.waitForTimeout(500);
+  await page.click('.sidebar nav a[href="#/materiel"]');
+  await page.waitForTimeout(900);
+  expect(Math.abs((await page.evaluate(() => scrollY)) - yList) < 40, `retour par le menu à la même position (${yList})`);
   await openProject('Gala de fin d');
   await tab('Finances & documents');
   const row = page.locator('table.list tr.click', { hasText: /F-\d{4}/ }).first();
