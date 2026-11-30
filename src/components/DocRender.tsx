@@ -213,7 +213,8 @@ export function buildDocHtml(doc: Doc, opts: { mark?: boolean } = {}): string {
 type Line = Doc['snapshot']['subprojects'][number]['equipment'][number];
 /**
  * Matériel d'un sous-projet regroupé : chaque article suivi de son contenu de kit, les articles rangés
- * par catégorie (ordre de l'arbre des catégories) ou par groupe du projet (ordre de première apparition) ;
+ * par groupe de la page Équipement du projet (ordre des groupes du projet, « sans groupe » à la fin ; par défaut)
+ * ou par catégorie du catalogue (ordre de l'arbre des catégories) ;
  * chaque ligne reçoit le titre à afficher quand on change de catégorie / groupe.
  */
 export function arrangeLines(lines: Line[], mode: 'categorie' | 'groupe' | 'aucun'): { l: Line; head?: string }[] {
@@ -225,13 +226,13 @@ export function arrangeLines(lines: Line[], mode: 'categorie' | 'groupe' | 'aucu
   const key = (u: Line[]) => (m === 'categorie' ? u[0].category || '' : u[0].group || '');
   const first = new Map<string, number>();
   units.forEach((u, i) => { if (!first.has(key(u))) first.set(key(u), i); });
-  const rank = (u: Line[]) => (m === 'categorie' ? (u[0].category ? u[0].catSort ?? 9e5 : 1e6) : first.get(key(u))!);
+  const rank = (u: Line[]) => (m === 'categorie' ? (u[0].category ? u[0].catSort ?? 9e5 : 1e6) : (u[0].groupSort ?? (key(u) ? 5e5 + first.get(key(u))! : 1e6)));
   const sorted = units.map((u, i) => ({ u, i })).sort((a, b) => rank(a.u) - rank(b.u) || key(a.u).localeCompare(key(b.u), 'fr') || a.i - b.i);
   const out: { l: Line; head?: string }[] = [];
   let prev: string | undefined;
   for (const { u } of sorted) {
     const k = key(u);
-    u.forEach((l, j) => out.push({ l, head: j === 0 && k !== prev ? (k || (m === 'categorie' ? 'Autres' : undefined)) : undefined }));
+    u.forEach((l, j) => out.push({ l, head: j === 0 && k !== prev ? k || 'Autres' : undefined }));
     prev = k;
   }
   // un seul titre « Autres » sans autre catégorie : inutile
@@ -291,7 +292,7 @@ function Rooms({ doc, st }: { doc: Doc; st: DocStyle }) {
                     </tr>
                   </thead>
                   <tbody>
-                    {arrangeLines(lines, st.groupBy || 'categorie').map(({ l, head }, j) => (<Fragment key={j}>
+                    {arrangeLines(lines, st.groupBy || 'groupe').map(({ l, head }, j) => (<Fragment key={j}>
                       {st.showGroups && head && (
                         <tr className="grp"><td colSpan={(isPacking ? 4 : 2) + (showPrices ? priceCols : 0)}>{head}</td></tr>
                       )}
