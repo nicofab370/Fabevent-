@@ -1,9 +1,9 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
-import { useLocation, useNavigationType } from 'react-router-dom';
+import { useLocation } from 'react-router-dom';
 
 /**
  * Retour à l'endroit où l'on était : la position de défilement de chaque page (chemin + onglet)
- * est retenue ; en revenant en arrière (bouton du navigateur, « ← Projet » d'un document…),
+ * est retenue ; quand on revient sur une page (entrée du menu, bouton du navigateur, « ← Projet »…),
  * la page redescend à cette position dès que son contenu, chargé depuis la base, est assez long.
  */
 const KEY = 'fab.scroll';
@@ -14,7 +14,6 @@ const here = () => window.location.hash.replace(/^#/, '') || '/';
 
 export function useScrollMemory() {
   const loc = useLocation();
-  const navType = useNavigationType();
   /** pendant une restauration, on n'enregistre pas les positions intermédiaires */
   const restoring = useRef(false);
 
@@ -33,9 +32,8 @@ export function useScrollMemory() {
 
   useLayoutEffect(() => {
     const path = loc.pathname + loc.search;
-    const wanted = navType === 'POP' || (loc.state as { restore?: boolean } | null)?.restore;
     const target = mem[path] || 0;
-    if (!wanted || target <= 0) return;
+    if (target <= 0) return;
     restoring.current = true;
     let stop = false;
     const cancel = () => { stop = true; };

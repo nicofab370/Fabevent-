@@ -203,7 +203,7 @@ export default function Inventory() {
       // une seule unité → comptée d'office ; plusieurs → choix manuel de l'unité vue
       const units = av.units.filter((u) => u.equipmentId === e.id && u.status !== 'perdu');
       if (units.length === 1) return await scan(units[0].barcode || units[0].serial);
-      if (units.length > 1) { setPickUnit({ eq: e, units }); ref.current?.focus(); return false; }
+      if (units.length > 1) { setPickUnit({ eq: e, units }); ref.current?.focus({ preventScroll: true }); return false; }
       say({ ok: false, msg: `${e.name} : aucune unité sérialisée déclarée (fiche article → « + Unité »).`, actions: [{ label: 'Ouvrir', run: () => setOpen({ id: e.id }) }] });
       return false;
     }
@@ -227,7 +227,7 @@ export default function Inventory() {
     const n = (ses.counted[e.id] || 0) + 1;
     addCount(e.id, 1);
     say({ ok: true, msg: `${e.name} : ${n} compté(s) (attendu : ${expected(e)})`, actions: [{ label: 'Taper la quantité', run: () => setOpen({ id: e.id }) }] });
-    ref.current?.focus();
+    ref.current?.focus({ preventScroll: true });
     return true;
   };
 
@@ -273,7 +273,7 @@ export default function Inventory() {
         <div className="toolbar">
           <input ref={ref} className="scan-input" autoFocus placeholder={infoMode ? 'Infos : scanne un code pour tout voir (rien n\'est compté)…' : 'Scanner une étiquette (article, unité ou kit) ou saisir un code…'} value={code}
             onChange={(e) => setCode(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && scan(code)} enterKeyHint="search" style={{ maxWidth: 'none', flex: 1 }} />
-          <button className={infoMode ? '' : 'secondary'} onClick={() => { setInfoMode(!infoMode); ref.current?.focus(); }} title="Scanner un code pour voir toutes ses infos, sans rien compter" aria-pressed={infoMode}><Icon name="info" />Infos</button>
+          <button className={infoMode ? '' : 'secondary'} onClick={() => { setInfoMode(!infoMode); ref.current?.focus({ preventScroll: true }); }} title="Scanner un code pour voir toutes ses infos, sans rien compter" aria-pressed={infoMode}><Icon name="info" />Infos</button>
           <button className="secondary" onClick={() => setCamera(!camera)}>{camera ? 'Fermer la caméra' : <><Icon name="camera" />Caméra</>}</button>
         </div>
         <label className="check-row"><input type="checkbox" checked={ui.burst} onChange={(e) => setUiP({ burst: e.target.checked })} />
@@ -291,7 +291,7 @@ export default function Inventory() {
                 </button>
               ))}
             </div>
-            <div className="toolbar"><button type="button" className="secondary" onClick={() => { setPickUnit(null); ref.current?.focus(); }}>Annuler</button></div>
+            <div className="toolbar"><button type="button" className="secondary" onClick={() => { setPickUnit(null); ref.current?.focus({ preventScroll: true }); }}>Annuler</button></div>
           </div>
         )}
         {flash && !pickUnit && <div className={'flash ' + (flash.ok ? 'ok' : 'ko')}>{flash.msg}{flash.actions?.map((a) => <button key={a.label} className="small" style={{ marginLeft: 10 }} onClick={a.run}>{a.label}</button>)}</div>}
@@ -353,7 +353,7 @@ export default function Inventory() {
       </div>
 
       {openItem && !isVirtualKit(openItem) && !openItem.trackSerials && (
-        <CountModal e={openItem} exp={expected(openItem)} parts={partsOf(ses, openItem.id)} onClose={() => { setOpen(null); ref.current?.focus(); }}
+        <CountModal e={openItem} exp={expected(openItem)} parts={partsOf(ses, openItem.id)} onClose={() => { setOpen(null); ref.current?.focus({ preventScroll: true }); }}
           onSave={(n, parts) => setTotal(openItem.id, n, parts)} onClear={() => setTotal(openItem.id, undefined)}
           onPrint={() => { setOpen(null); setPrintFor({ id: openItem.id }); }} onInfo={() => setSheet(openItem.id)}
           onAddStock={() => { setOpen(null); setAddStock(openItem.id); }} />
@@ -362,12 +362,12 @@ export default function Inventory() {
         <UnitsModal e={openItem} here={unitsHere(openItem.id)} bringHere={bringHere} all={av.units.filter((u) => u.equipmentId === openItem.id)} found={found} flash={open?.unit}
           equipment={av.equipment} units={av.units} onToggle={(id) => (found.has(id) ? unmarkUnits([id]) : markUnits([id]))}
           onMark={markUnits} onReset={() => unmarkUnits(av.units.filter((u) => u.equipmentId === openItem.id).map((u) => u.id))}
-          onClose={() => { setOpen(null); ref.current?.focus(); }} onInfo={() => setSheet(openItem.id)}
+          onClose={() => { setOpen(null); ref.current?.focus({ preventScroll: true }); }} onInfo={() => setSheet(openItem.id)}
           onPrint={(unitIds) => { setOpen(null); setPrintFor({ id: openItem.id, unitIds }); }} />
       )}
       {openItem && isVirtualKit(openItem) && (
         <KitModal kit={openItem} byId={byId} units={av.units} here={unitsHere} found={found} bringHere={bringHere} done={ses.kitsDone?.[openItem.id] || 0} canUndo={ses.kits[ses.kits.length - 1]?.kitId === openItem.id}
-          onCommit={(qtys, units) => commitKit(openItem.id, qtys, units)} onUndo={undoKit} onClose={() => { setOpen(null); ref.current?.focus(); }}
+          onCommit={(qtys, units) => commitKit(openItem.id, qtys, units)} onUndo={undoKit} onClose={() => { setOpen(null); ref.current?.focus({ preventScroll: true }); }}
           onPrint={() => { setOpen(null); setPrintFor({ id: openItem.id }); }} />
       )}
       {sending && (
@@ -386,7 +386,7 @@ export default function Inventory() {
             }
           }} />
       )}
-      {sheet && <ItemSheet id={sheet} onClose={() => { setSheet(null); ref.current?.focus(); }} />}
+      {sheet && <ItemSheet id={sheet} onClose={() => { setSheet(null); ref.current?.focus({ preventScroll: true }); }} />}
       {printFor && <PrintLabelModal equipmentId={printFor.id} unitIds={printFor.unitIds} onClose={() => setPrintFor(null)} />}
       {addStock && <AddStockModal id={addStock} onClose={(added) => { const e = byId.get(addStock); setAddStock(null); if (added && e) setFlash({ ok: true, msg: `${e.name} : +${added} au stock` }); }} />}
       {creating && <NewItemModal items={items} onClose={() => setCreating(false)}
