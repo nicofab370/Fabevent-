@@ -4,7 +4,25 @@ export type ID = string;
 /** une partie du stock d'un article en vrac : quantité, lieu (dépôt), propriétaire (absent = moi) */
 export interface StockLot { depotId: ID; ownerId?: ID; qty: number }
 /** propriétaire de matériel que je gère sans qu'il soit à moi */
-export interface EquipmentOwner { id: ID; name: string; contactId?: ID }
+export interface EquipmentOwner {
+  id: ID;
+  name: string;
+  contactId?: ID;
+  /** lien privé du propriétaire (public.php?o=…) : il voit son matériel et mes réservations, et bloque ses dates */
+  token?: string;
+}
+/**
+ * Fiche publiée pour le lien du propriétaire (rien d'autre n'est lisible par le lien) :
+ * son matériel et les périodes où mes projets l'utilisent, sans noms de clients ni de projets
+ */
+export interface OwnerPortal extends Base {
+  ownerId: ID;
+  token: string;
+  ownerName: string;
+  company: string;
+  gear: { id: ID; name: string; qty: number }[];
+  busy: { equipmentId: ID; start: string; end: string; qty: number }[];
+}
 /** le propriétaire utilise son matériel : indisponible pour mes projets pendant ces dates */
 export interface OwnerBlock extends Base {
   ownerId: ID;
@@ -12,6 +30,8 @@ export interface OwnerBlock extends Base {
   end: string;
   note?: string;
   lines: { equipmentId: ID; qty: number }[];
+  /** bloqué par le propriétaire lui-même, depuis son lien */
+  by?: 'proprietaire';
 }
 
 export interface ShelfPlace { planId: ID; shelfId: ID; level?: number; col?: number }
@@ -1171,12 +1191,12 @@ export interface Payment { id: ID; date: string; amount: number; method?: string
 
 /** Notification (cloche) : événement à voir, envoyé aussi par email si demandé. */
 export type NotifKind = 'devis_expire' | 'facture_echue' | 'devis_signe' | 'devis_refuse' | 'devis_remarque' | 'devis_vu' | 'statut' | 'note'
-  | 'stock_critique' | 'contrat_fin' | 'document_expire' | 'tache' | 'bon_commande';
+  | 'stock_critique' | 'contrat_fin' | 'document_expire' | 'tache' | 'bon_commande' | 'proprietaire';
 export const NOTIF_LABELS: Record<NotifKind, string> = {
   devis_expire: 'Devis expiré', facture_echue: 'Facture échue', devis_signe: 'Devis accepté en ligne', devis_refuse: 'Devis refusé en ligne',
   devis_remarque: 'Demande de modification d\'un devis', devis_vu: 'Devis consulté', statut: 'Statut modifié', note: 'Nouvelle note',
   stock_critique: 'Stock critique', contrat_fin: 'Contrat qui se termine', document_expire: 'Document du personnel expiré', tache: 'Tâche en retard',
-  bon_commande: 'Bon de commande à approuver',
+  bon_commande: 'Bon de commande à approuver', proprietaire: 'Un propriétaire bloque son matériel',
 };
 export interface Notification extends Base {
   kind: NotifKind;

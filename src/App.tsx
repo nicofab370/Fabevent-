@@ -154,9 +154,13 @@ export default function App() {
   useEffect(() => {
     if (locked) return;
     const run = () => { void checkNotifications().catch(() => undefined); };
+    // liens des propriétaires : fiche publiée à jour, blocages faits depuis leur lien notifiés (toutes les 10 minutes)
+    const portals = () => { void import('./ownerPortal').then((m) => m.publishOwnerPortals()).catch(() => undefined); };
+    const p0 = setTimeout(portals, 5000);
+    const pt = setInterval(portals, 600_000);
     const t0 = setTimeout(run, 3000);
     const t = setInterval(run, 3600_000);
-    return () => { clearTimeout(t0); clearInterval(t); };
+    return () => { clearTimeout(t0); clearInterval(t); clearTimeout(p0); clearInterval(pt); };
   }, [locked]);
   useEffect(() => {
     const on = () => setOnline(true), off = () => setOnline(false);

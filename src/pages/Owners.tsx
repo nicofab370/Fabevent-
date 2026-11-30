@@ -2,9 +2,11 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAvailability } from '../data';
-import { db } from '../db';
+import { db, getSettings } from '../db';
 import { ownedQty, stockLots, lotsText } from '../lots';
-import type { Equipment, OwnerBlock } from '../types';
+import type { Equipment, EquipmentOwner, OwnerBlock } from '../types';
+import { newToken, serverScript } from '../mailer';
+import { publishOwnerPortals } from '../ownerPortal';
 import { fmtRange, lineDays, lineTotal, money, save, toLocalInput } from '../utils';
 import { Empty, Field, Modal, PageHead, useSettings } from '../components/ui';
 import { Icon } from '../components/Icon';
@@ -79,6 +81,7 @@ export default function Owners() {
           {owners.map((o) => <button key={o.id} type="button" aria-pressed={o.id === owner.id} onClick={() => setSel(o.id)}>{o.name}</button>)}
         </div>
       )}
+      <OwnerLink owner={owner} owners={owners} />
       <div className="grid">
         <div className="card">
           <h2>Matériel de {owner.name}</h2>
@@ -101,7 +104,7 @@ export default function Owners() {
               <thead><tr><th>Quand</th><th>Matériel</th><th /></tr></thead>
               <tbody>{blocks.map((b) => (
                 <tr key={b.id}>
-                  <td>{fmtRange(b.start, b.end)}{b.note && <div className="muted">{b.note}</div>}</td>
+                  <td>{fmtRange(b.start, b.end)}{b.by === 'proprietaire' && <span className="badge" style={{ marginLeft: 6 }}>par lui, depuis son lien</span>}{b.note && <div className="muted">{b.note}</div>}</td>
                   <td>{b.lines.map((l) => `${l.qty} ${av.equipment.find((e) => e.id === l.equipmentId)?.name || '?'}`).join(', ')}</td>
                   <td style={{ whiteSpace: 'nowrap' }}>
                     <button className="secondary small" onClick={() => setBlocking(b)}><Icon name="edit" />Modifier</button>{' '}
@@ -172,5 +175,40 @@ function BlockModal({ block, gear, ownerName, onClose }: { block: Partial<OwnerB
       {b.start && b.end && b.start >= b.end && <p className="danger-txt">La fin doit être après le début.</p>}
       <p className="muted">Pendant ces dates, ce matériel n'est pas disponible pour tes projets. Ton propre matériel n'est jamais bloqué ici.</p>
     </Modal>
+  );
+}
+
+/** lien privé du propriétaire : il voit son matériel et mes réservations dessus, et bloque ses dates */
+function OwnerLink({ owner, owners }: { owner: EquipmentOwner; owners: EquipmentOwner[] }) {
+  const base = serverScript('public.php');
+  const company = useSettings().company?.name;
+  const [copied, setCopied] = useState(false);
+  const link = owner.token && base ? `${base}?o=${owner.token}` : '';
+  const setToken = async (token?: string) => {
+    const cur = await getSettings();
+    await db.settings.put({ ...cur, owners: (cur.owners || owners).map((o) => (o.id === owner.id ? { ...o, token } : o)) });
+    await publishOwnerPortals();
+  };
+  return (
+    <div className="card">
+      <h2 style={{ marginTop: 0 }}>Lien de {owner.name}</h2>
+      {!base ? <p className="muted" style={{ margin: 0 }}>Le lien passe par ton serveur FabEvent : connecte FabEvent à ton serveur (Paramètres › Synchronisation) pour pouvoir le créer.</p>
+        : !link ? (
+          <>
+            <p className="muted" style={{ marginTop: 0 }}>Avec ce lien, {owner.name} voit son matériel et les dates où tes projets l'utilisent (sans noms de clients ni de projets), et bloque lui-même les dates où il s'en sert. Il ne voit et ne bloque que son matériel.</p>
+            <button onClick={() => setToken(newToken(24))}><Icon name="send" />Créer son lien</button>
+          </>
+        ) : (
+          <>
+            <div className="toolbar" style={{ marginBottom: 6 }}>
+              <input readOnly value={link} aria-label={`Lien de ${owner.name}`} onFocus={(e) => e.target.select()} style={{ flex: '1 1 320px' }} />
+              <button className="secondary" onClick={async () => { try { await navigator.clipboard.writeText(link); setCopied(true); setTimeout(() => setCopied(false), 2000); } catch { /* copie impossible : le champ reste sélectionnable */ } }}><Icon name="copy" />{copied ? 'Copié' : 'Copier'}</button>
+              <a className="btn secondary" href={`mailto:?subject=${encodeURIComponent('Ton matériel géré par ' + (company || 'nous'))}&body=${encodeURIComponent(`Bonjour ${owner.name.split(' ')[0]},\n\nVoici ton lien pour voir ton matériel, les dates où je l'utilise, et bloquer les dates où tu t'en sers :\n${link}\n\nÀ bientôt`)}`}><Icon name="mail" />Envoyer par mail</a>
+              <button className="danger" onClick={() => confirm(`Couper le lien de ${owner.name} ? Il ne fonctionnera plus (tu pourras en créer un nouveau).`) && setToken(undefined)}>Couper le lien</button>
+            </div>
+            <p className="muted" style={{ margin: 0 }}>La page de son lien est mise à jour toutes les 10 minutes. Ses blocages arrivent ici et dans les notifications.</p>
+          </>
+        )}
+    </div>
   );
 }
