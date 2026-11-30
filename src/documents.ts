@@ -98,6 +98,7 @@ async function buildSnapshot(projectId: string, type: DocType, only?: { include?
     .filter((sp) => sp.status !== 'annule' && (!only?.include || only.include.includes(sp.id)) && !only?.exclude?.includes(sp.id))
     .map((sp) => {
       const groupName = new Map((sp.groups || []).map((g) => [g.id, g.name]));
+      const groupRank = new Map((sp.groups || []).map((g, i) => [g.id, i]));
       const eq = lines
         .filter((l) => l.subprojectId === sp.id && (isQuote || isPacking || !l.optional))
         .sort((a, b) => a.order - b.order)
@@ -122,6 +123,7 @@ async function buildSnapshot(projectId: string, type: DocType, only?: { include?
             optId: l.id,
             kid: !!(l.parentLineId && kitLineIds.has(l.parentLineId)),
             group: (l.groupId && groupName.get(l.groupId)) || l.group,
+            groupSort: l.groupId ? groupRank.get(l.groupId) : undefined,
             category: (e?.categoryId && categoryLabel(allCats, e.categoryId)) || undefined,
             catSort: e?.categoryId ? catRank.get(e.categoryId) : undefined,
             optional: !!l.optional,

@@ -915,6 +915,8 @@ export interface SnapshotLine {
   /** catégorie de l'article (« Son › Micro ») et son rang dans l'arbre des catégories (tri du document) */
   category?: string;
   catSort?: number;
+  /** rang du groupe dans la page Équipement du sous-projet (ordre des groupes du projet) */
+  groupSort?: number;
   optional?: boolean;
   /** groupe d'options repris du devis */
   optionGroup?: string;

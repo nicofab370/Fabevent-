@@ -234,9 +234,9 @@ function DocTemplates() {
             <label key={k} className="check-row"><input type="checkbox" checked={!!style[k]} onChange={(e) => setStyle({ [k]: e.target.checked } as Partial<DocStyle>)} /> {label}</label>
           ))}
           <label className="check-row">Matériel de chaque sous-projet regroupé
-            <select value={style.groupBy || 'categorie'} onChange={(e) => setStyle({ groupBy: e.target.value as DocStyle['groupBy'] })} aria-label="Regroupement du matériel" style={{ width: 'auto' }}>
-              <option value="categorie">par catégorie</option>
-              <option value="groupe">par groupe du projet (Son, Lumière…)</option>
+            <select value={style.groupBy || 'groupe'} onChange={(e) => setStyle({ groupBy: e.target.value as DocStyle['groupBy'] })} aria-label="Regroupement du matériel" style={{ width: 'auto' }}>
+              <option value="groupe">par catégorie de la page Équipement du projet</option>
+              <option value="categorie">par catégorie du catalogue</option>
               <option value="aucun">dans l'ordre du projet</option>
             </select>
           </label>
