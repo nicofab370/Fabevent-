@@ -5,19 +5,18 @@ import { useEffect, useState, type Dispatch, type SetStateAction } from 'react';
  * menu, onglet), les filtres choisis (recherche, catégorie, statut, dépôt…) sont toujours là.
  */
 const KEY = 'fab.filters';
-let mem: Record<string, unknown> = {};
-try { mem = JSON.parse(sessionStorage.getItem(KEY) || '{}'); } catch { /* sans stockage */ }
-let t: number | undefined;
-const persist = () => { window.clearTimeout(t); t = window.setTimeout(() => { try { sessionStorage.setItem(KEY, JSON.stringify(mem)); } catch { /* sans stockage */ } }, 200); };
+const read = (): Record<string, unknown> => { try { return JSON.parse(sessionStorage.getItem(KEY) || '{}'); } catch { return {}; } };
+const write = (key: string, v: unknown) => { try { sessionStorage.setItem(KEY, JSON.stringify({ ...read(), [key]: v })); } catch { /* sans stockage */ } };
 
 /** comme useState, mais la valeur est retenue sous `key` (ex. « materiel.cat ») ; `override` (ex. ?q= de l'adresse) l'emporte */
 export function useFilter<T>(key: string, initial: T | (() => T), override?: T | null): [T, Dispatch<SetStateAction<T>>] {
   const [v, setV] = useState<T>(() => {
     if (override !== undefined && override !== null && override !== '') return override;
+    const mem = read();
     if (key in mem) return mem[key] as T;
     return typeof initial === 'function' ? (initial as () => T)() : initial;
   });
-  useEffect(() => { mem[key] = v; persist(); }, [key, v]);
+  useEffect(() => { write(key, v); }, [key, v]);
   return [v, setV];
 }
 

@@ -128,7 +128,8 @@ function onClick(e: MouseEvent) {
 /** Survol : curseur et info-bulle sur les titres triables. */
 function onOver(e: MouseEvent) {
   const th = (e.target as HTMLElement | null)?.closest?.('th') as HTMLTableCellElement | null;
-  if (!th || th.dataset.sortable) return;
+  // seulement les listes de l'application (un document affiché reste tel qu'il a été rendu)
+  if (!th || th.dataset.sortable || !th.closest('table.list') || th.closest('.doc')) return;
   if (sortable(th)) { th.dataset.sortable = '1'; if (!th.title) th.title = 'Trier : A → Z, puis Z → A · clic droit : choisir les colonnes'; }
   else th.dataset.sortable = '0';
 }
