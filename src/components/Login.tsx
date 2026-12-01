@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { createUser, hasUsers, sessionUserId, setSession, verifyUser } from '../auth';
 import { db } from '../db';
-import { clearLoginRequest, serverLogin, serverRecover, serverResume, serverOn, serverSetup, serverStatus, type AuthError, type ServerStatus } from '../serverAuth';
+import { baseDeletedOnServer, clearLoginRequest, goToAccountBase, knownAccount, serverLogin, serverRecover, serverResume, serverOn, serverSetup, serverStatus, type AuthError, type ServerStatus } from '../serverAuth';
+import { AccountHome } from './AccountHome';
 import { Field } from './ui';
 import { oauthAvailable, oauthLogin, OAUTH_PROVIDERS } from '../oauth';
 import { verifyTotp } from '../totp';
@@ -39,10 +40,19 @@ export function Login() {
   const [fMsg, setFMsg] = useState('');
   const [fErr, setFErr] = useState('');
   const [fBusy, setFBusy] = useState(false);
+  /** compte connecté au serveur, sans aucune base attribuée : accueil simple */
+  const [noBase, setNoBase] = useState(false);
 
   useEffect(() => {
     // déjà connecté au serveur dans ce navigateur (ex. base ouverte depuis le sélecteur) : on entre directement
-    if (serverOn()) serverStatus().then(async (s) => { const u = await serverResume(s).catch(() => null); if (u?.active) open(u); else setSrv(s); });
+    if (serverOn()) serverStatus().then(async (s) => {
+      if (s?.deleted) { await baseDeletedOnServer(); return; }
+      const u = await serverResume(s).catch(() => null);
+      if (u?.active) return open(u);
+      // compte déjà connecté, mais pas dans cette base : une de ses bases, ou l'accueil s'il n'en a aucune
+      if (s?.account) { if (!goToAccountBase()) setNoBase(true); return; }
+      setSrv(s);
+    });
     // reconnexion : l'email du compte ouvert sur cet appareil est déjà rempli
     const id = sessionUserId();
     if (id) db.users.get(id).then((u) => { if (u) setEmail((e) => e || u.email); });
@@ -54,6 +64,8 @@ export function Login() {
   const reachable = !!srv;
 
   const open = (u: User) => { setSession(u.id); clearLoginRequest(); location.reload(); };
+  /** connecté au compte : la base ouverte s'il y a un compte, sinon une de ses bases, sinon l'accueil */
+  const enter = (u: User | null) => { if (u) return open(u); clearLoginRequest(); if (!goToAccountBase()) setNoBase(true); };
 
   /** Demande un lien de réinitialisation par email (serveur public.php à côté de sync.php). */
   const requestReset = async () => {
@@ -86,7 +98,7 @@ export function Login() {
     setFBusy(true);
     try {
       await serverRecover(fEmail, rCode, rPass);
-      try { open(await serverLogin(fEmail, rPass)); }
+      try { enter(await serverLogin(fEmail, rPass)); }
       catch (e2) {
         if ((e2 as AuthError).kind === 'mfa') { setForgot(false); setEmail(fEmail); setPass(rPass); setMfa({ server: true, email: fEmail, pass: rPass }); setCode(''); }
         else setFMsg('Mot de passe changé : connecte-toi avec lui.');
@@ -122,7 +134,7 @@ export function Login() {
           if (needCode && !setupCode.trim()) return setErr('Indique le code d’installation (voir ci-dessous).');
           return await loginLocal(true);
         }
-        try { open(await serverLogin(email, pass)); }
+        try { enter(await serverLogin(email, pass)); }
         catch (e2) {
           const k = (e2 as AuthError).kind;
           if (k === 'mfa') { setMfa({ server: true, email, pass }); setCode(''); }
@@ -146,7 +158,7 @@ export function Login() {
     setErr('');
     setBusy(true);
     try {
-      if (mfa.server) open(await serverLogin(mfa.email, mfa.pass, code));
+      if (mfa.server) enter(await serverLogin(mfa.email, mfa.pass, code));
       else if (mfa.local?.totpSecret && await verifyTotp(mfa.local.totpSecret, code)) await finishLocal(mfa.local, !!mfa.setup);
       else setErr('Code incorrect : vérifie l’heure de ton téléphone.');
     } catch (e2) { setErr((e2 as Error).message); } finally { setBusy(false); }
@@ -161,6 +173,8 @@ export function Login() {
       else open(u);
     } catch (e2) { setErr((e2 as Error).message); setBusy(false); }
   };
+
+  if (noBase) return <AccountHome account={knownAccount()} />;
 
   return (
     <div className="login-bg">

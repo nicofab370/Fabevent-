@@ -1160,3 +1160,8 @@ label.file-btn { display: inline-flex; align-items: center; gap: 6px; cursor: po
 .lot-row select { width: auto; min-width: 0; max-width: 100%; flex: 0 1 auto; }
 .lots-edit > button { justify-self: start; }
 .cl-where { color: var(--accent); }
+/* administration des bases du serveur */
+.sa-list { display: grid; gap: 12px; }
+.sa-base { border: 1px solid var(--border); border-radius: 10px; padding: 10px; }
+.sa-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
+.account-home .login-card { width: 100%; }

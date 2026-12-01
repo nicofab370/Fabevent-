@@ -97,6 +97,11 @@ function fe_db(): PDO {
     $db->exec('CREATE TABLE IF NOT EXISTS counters (space TEXT NOT NULL, k TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY(space, k))');
     $db->exec('CREATE TABLE IF NOT EXISTS sessions (h TEXT PRIMARY KEY, ws TEXT NOT NULL, uid TEXT NOT NULL, pv TEXT NOT NULL, exp INTEGER NOT NULL)');
     $db->exec('CREATE TABLE IF NOT EXISTS login_fails (ip TEXT NOT NULL, t INTEGER NOT NULL)');
+    // comptes v2 : un compte (email + mot de passe) par personne, valable pour toutes ses bases ;
+    // les bases d'un compte = les bases où son email est un utilisateur actif (table « users » de chaque base)
+    $db->exec('CREATE TABLE IF NOT EXISTS accounts (email TEXT PRIMARY KEY, name TEXT, salt TEXT, pass TEXT, totp TEXT, totp_on INTEGER NOT NULL DEFAULT 0, created TEXT NOT NULL)');
+    $db->exec('CREATE TABLE IF NOT EXISTS bases (ws TEXT PRIMARY KEY, name TEXT, created TEXT NOT NULL, by TEXT)');
+    $db->exec('CREATE TABLE IF NOT EXISTS deleted_bases (ws TEXT PRIMARY KEY, at TEXT NOT NULL, by TEXT)');
     @chmod($file, 0600);
     return $db;
 }
@@ -264,6 +269,13 @@ function fe_has_data(): bool {
 function fe_set_password(string $email, string $pass): int {
     $email = strtolower(trim($email));
     if ($email === '') return 0;
+    // compte global (créé s'il n'existe pas encore : invitation)
+    // pas de compte créé pour un email qui n'est utilisateur d'aucune base
+    if (!fe_account($email) && !fe_memberships($email)) return 0;
+    $salt = bin2hex(random_bytes(16));
+    $nm = (string)(fe_account($email)['name'] ?? '');
+    if ($nm === '') foreach (fe_accounts($email) as [, $m]) if (!empty($m['name'])) { $nm = (string)$m['name']; break; }
+    fe_account_save($email, ['salt' => $salt, 'pass' => hash('sha256', $salt . ':' . $pass), 'name' => $nm]);
     $db = fe_db();
     $q = $db->prepare("SELECT space, id, data FROM changes WHERE tbl = 'users' AND data LIKE ?");
     $q->execute(['%' . $email . '%']); // filtre large ; l'email exact est vérifié ci-dessous
@@ -272,8 +284,9 @@ function fe_set_password(string $email, string $pass): int {
     foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $r) {
         $u = json_decode((string)$r['data'], true);
         if (!is_array($u) || strtolower((string)($u['email'] ?? '')) !== $email || empty($u['active'])) continue;
-        $u['salt'] = bin2hex(random_bytes(16));
-        $u['passHash'] = hash('sha256', $u['salt'] . ':' . $pass);
+        // même sel et même empreinte que le compte : l'appareil qui renvoie sa fiche ne change rien au compte
+        $u['salt'] = $salt;
+        $u['passHash'] = hash('sha256', $salt . ':' . $pass);
         $t = microtime(true);
         $u['updatedAt'] = gmdate('Y-m-d\TH:i:s', (int)$t) . sprintf('.%03dZ', (int)(($t - floor($t)) * 1000));
         $put->execute([$r['space'], 'users', $r['id'], json_encode($u, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), $u['updatedAt'], 'mot-de-passe']);
@@ -298,13 +311,135 @@ function fe_accounts(string $email): array {
     return $out;
 }
 
-/** Nom affiché d'une base : le nom de sa société (Paramètres → Ma société), sinon son identifiant. */
+/** Nom affiché d'une base : le nom de sa société (Paramètres → Ma société), sinon le nom donné à sa création, sinon son identifiant. */
 function fe_base_name(string $ws): string {
     $q = fe_db()->prepare("SELECT data FROM changes WHERE space = ? AND tbl = 'settings' AND id = 'main'");
     $q->execute([fe_key($ws)]);
     $s = json_decode((string)($q->fetchColumn() ?: ''), true);
     $n = trim((string)($s['company']['name'] ?? ''));
-    return $n !== '' ? $n : $ws;
+    if ($n !== '' && $n !== 'FabEvent') return $n;
+    $q = fe_db()->prepare('SELECT name FROM bases WHERE ws = ?');
+    $q->execute([$ws]);
+    $b = trim((string)($q->fetchColumn() ?: ''));
+    return $b !== '' ? $b : ($n !== '' ? $n : $ws);
+}
+
+/* ================= comptes v2 : comptes séparés des bases ================= */
+
+/** Base supprimée du serveur (ses appareils effacent leur copie). */
+function fe_base_deleted(string $ws): bool {
+    $q = fe_db()->prepare('SELECT 1 FROM deleted_bases WHERE ws = ?');
+    $q->execute([$ws]);
+    return (bool)$q->fetchColumn();
+}
+function fe_account(string $email): ?array {
+    $q = fe_db()->prepare('SELECT * FROM accounts WHERE email = ?');
+    $q->execute([strtolower(trim($email))]);
+    $a = $q->fetch(PDO::FETCH_ASSOC);
+    return $a ?: null;
+}
+function fe_account_save(string $email, array $f): void {
+    $email = strtolower(trim($email));
+    $cur = fe_account($email) ?: ['email' => $email, 'name' => '', 'salt' => '', 'pass' => '', 'totp' => null, 'totp_on' => 0, 'created' => gmdate('c')];
+    $a = array_merge($cur, array_intersect_key($f, array_flip(['name', 'salt', 'pass', 'totp', 'totp_on'])));
+    fe_db()->prepare('INSERT OR REPLACE INTO accounts (email, name, salt, pass, totp, totp_on, created) VALUES (?, ?, ?, ?, ?, ?, ?)')
+        ->execute([$email, (string)$a['name'], (string)$a['salt'], (string)$a['pass'], $a['totp'] ?: null, (int)$a['totp_on'], (string)$a['created']]);
+}
+/** Les bases de cet email (utilisateur actif), sans les bases supprimées : [[ws, utilisateur], …]. */
+function fe_memberships(string $email): array {
+    return array_values(array_filter(fe_accounts($email), fn($x) => !fe_base_deleted($x[0])));
+}
+/**
+ * Vérifie email + mot de passe. Le compte global est la référence ; un ancien compte (mot de passe
+ * enregistré dans une base) devient compte global à sa première connexion.
+ */
+function fe_check_login(string $email, string $pass): ?array {
+    $email = strtolower(trim($email));
+    if ($email === '' || $pass === '') return null;
+    $a = fe_account($email);
+    if ($a && (string)$a['pass'] !== '') return hash_equals((string)$a['pass'], hash('sha256', (string)$a['salt'] . ':' . $pass)) ? $a : null;
+    // reprise d'un ancien compte : le mot de passe doit être celui de TOUTES ses fiches qui en ont un
+    // (une fiche créée ailleurs avec ton email et un autre mot de passe ne permet pas de prendre ton compte)
+    $withPass = array_values(array_filter(fe_memberships($email), fn($x) => !empty($x[1]['passHash'])));
+    if (!$withPass) return null;
+    $totp = '';
+    foreach ($withPass as [, $u]) {
+        if (!hash_equals((string)$u['passHash'], hash('sha256', (string)($u['salt'] ?? '') . ':' . $pass))) return null;
+        if (!$totp && !empty($u['totpOn']) && !empty($u['totpSecret'])) $totp = (string)$u['totpSecret'];
+    }
+    $u = $withPass[0][1];
+    fe_account_save($email, ['name' => (string)($u['name'] ?? ''), 'salt' => (string)$u['salt'], 'pass' => (string)$u['passHash'], 'totp' => $totp ?: null, 'totp_on' => $totp ? 1 : 0]);
+    return fe_account($email);
+}
+/** Code MFA du compte (réglé par la personne elle-même ; jamais imposé depuis la base d'un autre). */
+function fe_account_totp(array $a): ?string {
+    return !empty($a['totp_on']) && !empty($a['totp']) ? (string)$a['totp'] : null;
+}
+
+/** Session du compte (cookie « feacct », indépendant des bases). */
+function fe_open_account(array $a): void {
+    $tok = bin2hex(random_bytes(32));
+    $exp = time() + FE_SESSION_DAYS * 86400;
+    fe_db()->prepare('INSERT INTO sessions (h, ws, uid, pv, exp) VALUES (?, ?, ?, ?, ?)')->execute([hash('sha256', $tok), '*', (string)$a['email'], substr((string)$a['pass'], 0, 16), $exp]);
+    setcookie('feacct', $tok, ['expires' => $exp, 'path' => fe_cookie_path(), 'secure' => fe_https(), 'httponly' => true, 'samesite' => 'Lax']);
+    $_COOKIE['feacct'] = $tok;
+}
+function fe_account_session(): ?array {
+    $tok = (string)($_COOKIE['feacct'] ?? '');
+    if (!preg_match('/^[a-f0-9]{64}$/', $tok)) return null;
+    $q = fe_db()->prepare("SELECT * FROM sessions WHERE h = ? AND ws = '*'");
+    $q->execute([hash('sha256', $tok)]);
+    $s = $q->fetch(PDO::FETCH_ASSOC);
+    if (!$s || (int)$s['exp'] < time()) return null;
+    $a = fe_account((string)$s['uid']);
+    if (!$a || substr((string)$a['pass'], 0, 16) !== (string)$s['pv']) return null;
+    return $a;
+}
+function fe_close_account(): void {
+    $tok = (string)($_COOKIE['feacct'] ?? '');
+    if ($tok !== '') fe_db()->prepare('DELETE FROM sessions WHERE h = ?')->execute([hash('sha256', $tok)]);
+    setcookie('feacct', '', ['expires' => time() - 3600, 'path' => fe_cookie_path(), 'secure' => fe_https(), 'httponly' => true, 'samesite' => 'Lax']);
+}
+/**
+ * Bases du compte, une session ouverte pour chacune (une base ajoutée à ce compte apparaît d'elle-même) :
+ * [{ws, name, role, userId, email}]
+ */
+function fe_account_bases(array $a): array {
+    $out = [];
+    foreach (fe_memberships((string)$a['email']) as [$ws, $u]) {
+        $cur = fe_session($ws);
+        if (!$cur || (string)$cur['id'] !== (string)$u['id']) fe_open_session($ws, $u);
+        $out[] = ['ws' => $ws, 'name' => fe_base_name($ws), 'role' => (string)($u['role'] ?? ''), 'userId' => (string)$u['id'], 'email' => (string)($u['email'] ?? '')];
+    }
+    usort($out, fn($x, $y) => strcmp($x['name'], $y['name']));
+    return $out;
+}
+/**
+ * Administrateur du serveur : crée les bases et les attribue. Emails de 'super_admins' (fabevent-config.php),
+ * sinon les administrateurs de la base « principal ».
+ */
+function fe_super_admin(?array $a): bool {
+    if (!$a) return false;
+    $email = strtolower((string)$a['email']);
+    $list = array_map(fn($x) => strtolower(trim((string)$x)), (array)(fe_config()['super_admins'] ?? []));
+    if ($list) return in_array($email, $list, true);
+    foreach (fe_memberships($email) as [$ws, $u]) if ($ws === 'principal' && ($u['role'] ?? '') === 'admin') return true;
+    return false;
+}
+/** Toutes les bases du serveur (non supprimées) : ws => true */
+function fe_all_bases(): array {
+    $out = [];
+    foreach (fe_db()->query("SELECT DISTINCT space FROM changes WHERE space LIKE '" . FE_SPACE . "/%'")->fetchAll(PDO::FETCH_COLUMN) as $sp) $out[substr((string)$sp, strlen(FE_SPACE) + 1)] = true;
+    foreach (fe_db()->query('SELECT ws FROM bases')->fetchAll(PDO::FETCH_COLUMN) as $ws) $out[(string)$ws] = true;
+    foreach (array_keys($out) as $ws) if (fe_base_deleted((string)$ws) || !fe_ws($ws)) unset($out[$ws]);
+    ksort($out);
+    return $out;
+}
+/** Utilisateurs (adhésions) d'une base, actifs ou non. */
+function fe_put_user(string $ws, array $u, string $who): void {
+    $u['updatedAt'] = gmdate('Y-m-d\TH:i:s') . sprintf('.%03dZ', (int)(fmod(microtime(true), 1) * 1000));
+    fe_db()->prepare('INSERT OR REPLACE INTO changes (space, tbl, id, data, u, who) VALUES (?, ?, ?, ?, ?, ?)')
+        ->execute([fe_key($ws), 'users', (string)$u['id'], json_encode($u, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), $u['updatedAt'], $who]);
 }
 
 /** Bases ouvertes dans ce navigateur (une session par base) : pour passer de l'une à l'autre. */

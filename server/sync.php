@@ -43,6 +43,8 @@ try {
 // la base demandée (paramètre ws, ou dans le corps JSON) : il faut une session FabEvent sur CETTE base
 $rawBody = ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' ? (string)file_get_contents('php://input') : '';
 $wsReq = $_GET['ws'] ?? ((json_decode($rawBody, true) ?: [])['ws'] ?? '');
+// base supprimée du serveur : l'appareil efface sa copie (rien n'est renvoyé au serveur)
+if (fe_base_deleted(ws_of($wsReq))) out(410, ['error' => 'deleted']);
 $U = fe_require(ws_of($wsReq));
 $space = FE_SPACE;
 
@@ -65,7 +67,7 @@ if ($action === 'push' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $changes = is_array($b['changes'] ?? null) ? array_slice($b['changes'], 0, 500) : [];
     $get = $db->prepare('SELECT u FROM changes WHERE space = ? AND tbl = ? AND id = ?');
     $put = $db->prepare('INSERT OR REPLACE INTO changes (space, tbl, id, data, u, who) VALUES (?, ?, ?, ?, ?, ?)');
-    $applied = 0; $skipped = 0;
+    $applied = 0; $skipped = 0; $own = null;
     $db->exec('BEGIN IMMEDIATE');
     try {
         foreach ($changes as $c) {
@@ -78,8 +80,18 @@ if ($action === 'push' && $_SERVER['REQUEST_METHOD'] === 'POST') {
             $data = array_key_exists('d', $c) && $c['d'] !== null ? json_encode($c['d'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) : null;
             $put->execute([$key, $t, $id, $data, $u, (string)($U['email'] ?? '')]);
             $applied++;
+            // comptes v2 : TON compte (ta propre fiche) — mot de passe ou MFA changés dans l'application → compte global.
+            // La fiche de quelqu'un d'autre ne touche jamais à son compte (un administrateur de base ne prend pas un compte).
+            if ($t === 'users' && $id === (string)$U['id'] && is_array($c['d'] ?? null)) $own = $c['d'];
         }
         $db->exec('COMMIT');
+        if (!empty($own) && strtolower((string)($own['email'] ?? '')) === strtolower((string)($U['email'] ?? ''))) {
+            $f = [];
+            if (!empty($own['passHash']) && !empty($own['salt']) && (string)$own['passHash'] !== (string)(fe_account((string)$own['email'])['pass'] ?? '')) { $f['salt'] = (string)$own['salt']; $f['pass'] = (string)$own['passHash']; }
+            $f['totp'] = !empty($own['totpOn']) && !empty($own['totpSecret']) ? (string)$own['totpSecret'] : null;
+            $f['totp_on'] = $f['totp'] ? 1 : 0;
+            fe_account_save((string)$own['email'], $f);
+        }
     } catch (Throwable $e) {
         $db->exec('ROLLBACK');
         out(500, ['error' => 'write']);

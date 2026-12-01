@@ -21,6 +21,8 @@ import type { User } from '../types';
 import { download, uid, money } from '../utils';
 import { importRentman, mergeRentmanFiles, readRentmanFile, RENTMAN_LABELS, type ImportResult, type RentmanFile } from '../rentmanImport';
 import { Icon } from '../components/Icon';
+import { deleteBaseOnServer, inviteUser, knownAccount, knownBases, openBase, refreshAccount, serverOn } from '../serverAuth';
+import { ServerAdmin } from '../components/ServerAdmin';
 
 export default function SettingsPage() {
   const current = useSettings();
@@ -349,7 +351,7 @@ export default function SettingsPage() {
         </div>
       </div>
 
-      <div className="card">
+      {serverOn() ? <ServerBasesCard /> : <div className="card">
         <h2>Bases de données</h2>
         <p className="muted">Une base séparée par activité, par collègue ou par société. Base active : <strong>{currentWorkspace()}</strong>{wsMeta(currentWorkspace()).society && <> — <span className="avail ok">société isolée (aucun lien avec les autres bases)</span></>}</p>
         <ul className="ws-list">
@@ -379,7 +381,7 @@ export default function SettingsPage() {
           <button className="secondary" disabled={!newWs.trim()} onClick={() => switchWorkspace(newWs.trim().toLowerCase().replace(/[^a-z0-9-]+/g, '-'))}>Créer et ouvrir</button>
           <button className="secondary" onClick={() => { setSocName(''); setSocUrl(''); setSocOpen(true); }}>Nouvelle base pour une autre société…</button>
         </div>
-      </div>
+      </div>}
       {socOpen && (
         <Modal title="Nouvelle base pour une autre société" onClose={() => setSocOpen(false)}>
           <p className="muted">
@@ -436,9 +438,17 @@ function UsersCard() {
     e.preventDefault();
     setMsg('');
     try {
-      await createUser(name, email, pass, role, role === 'subcontractor' ? personId || undefined : undefined);
+      // avec le serveur : l'utilisateur est ajouté par son email ; il reçoit une invitation (son mot de passe est celui de son compte)
+      const srv = serverOn();
+      await createUser(name, email, srv ? '' : pass, role, role === 'subcontractor' ? personId || undefined : undefined);
       setName(''); setEmail(''); setPass(''); setPersonId('');
-      setMsg('Compte créé.');
+      if (srv) {
+        const { schedule } = await import('../sync');
+        schedule(0);
+        // l'invitation part quand l'utilisateur est arrivé sur le serveur (synchronisation)
+        setTimeout(() => { void inviteUser(email.trim().toLowerCase()).then(() => setMsg(`Ajouté : une invitation a été envoyée à ${email.trim()}.`)).catch((e3) => setMsg(`Ajouté. Invitation non envoyée (${(e3 as Error).message}) : utilise « Inviter » plus tard.`)); }, 4000);
+        setMsg('Ajouté : envoi de l\'invitation…');
+      } else setMsg('Compte créé.');
     } catch (e2) { setMsg((e2 as Error).message); }
   };
   return (
@@ -464,11 +474,13 @@ function UsersCard() {
                   </select></div>
                 )}</td>
               <td style={{ whiteSpace: 'nowrap' }}>
-                <button className="secondary small" onClick={() => setMfa({ user: u, secret: u.totpSecret || '', code: '', err: '' })} title="Double authentification (TOTP)">{u.totpOn ? 'MFA…' : 'Activer MFA'}</button>{' '}
+                {/* avec le serveur, le MFA appartient au compte : chacun le règle pour lui-même */}
+                {(!serverOn() || u.id === me?.id) && <><button className="secondary small" onClick={() => setMfa({ user: u, secret: u.totpSecret || '', code: '', err: '' })} title="Double authentification (TOTP)">{u.totpOn ? 'MFA…' : 'Activer MFA'}</button>{' '}</>}
                 {u.id !== me?.id && (
                   <>
                     <button className="secondary small" onClick={() => db.users.update(u.id, { active: !u.active, updatedAt: new Date().toISOString() })}>{u.active ? 'Désactiver' : 'Réactiver'}</button>{' '}
-                    <button className="secondary small" onClick={async () => { const p = prompt(`Nouveau mot de passe pour ${u.name} (min. 6 caractères) :`); if (p && p.length >= 6) { const salt = (await import('../auth')).newSalt(); await db.users.update(u.id, { salt, passHash: await (await import('../auth')).hashPass(p, salt), updatedAt: new Date().toISOString() }); setMsg('Mot de passe changé.'); } }}>Mot de passe…</button>{' '}
+                    {serverOn() && <button className="secondary small" title="Renvoie l'invitation (lien pour créer son mot de passe s'il n'a pas encore de compte)" onClick={() => inviteUser(u.email).then(() => setMsg(`Invitation envoyée à ${u.email}.`)).catch((e3) => setMsg((e3 as Error).message))}>Inviter</button>}{' '}
+                    {!serverOn() && <button className="secondary small" onClick={async () => { const p = prompt(`Nouveau mot de passe pour ${u.name} (min. 6 caractères) :`); if (p && p.length >= 6) { const salt = (await import('../auth')).newSalt(); await db.users.update(u.id, { salt, passHash: await (await import('../auth')).hashPass(p, salt), updatedAt: new Date().toISOString() }); setMsg('Mot de passe changé.'); } }}>Mot de passe…</button>}{' '}
                     <button className="ghost small" onClick={() => confirm(`Supprimer le compte de ${u.name} ?`) && db.users.delete(u.id)}>Supprimer</button>
                   </>
                 )}
@@ -482,7 +494,7 @@ function UsersCard() {
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             <input placeholder="Nom" value={name} onChange={(e) => setName(e.target.value)} aria-label="Nom du nouvel utilisateur" />
             <input placeholder="Email" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} aria-label="Email du nouvel utilisateur" />
-            <input placeholder="Mot de passe (min. 6)" type="password" required minLength={6} value={pass} onChange={(e) => setPass(e.target.value)} aria-label="Mot de passe du nouvel utilisateur" />
+            {!serverOn() && <input placeholder="Mot de passe (min. 6)" type="password" required minLength={6} value={pass} onChange={(e) => setPass(e.target.value)} aria-label="Mot de passe du nouvel utilisateur" />}
             <select value={role} onChange={(e) => setRole(e.target.value as Role)} aria-label="Rôle du nouvel utilisateur">
               {(Object.keys(ROLE_LABELS) as Role[]).map((r) => <option key={r} value={r}>{ROLE_LABELS[r]}</option>)}
             </select>
@@ -629,6 +641,52 @@ function RentmanImportCard() {
           <strong>Import terminé.</strong>
           <ul style={{ margin: '4px 0 0' }}>{done.map((r) => <li key={r.table}>{RENTMAN_LABELS[r.table]} : {r.added} ajouté(s){r.updated ? `, ${r.updated} mis à jour` : ''}{r.kept ? `, ${r.kept} déjà là (gardé(s)${r.filled ? `, dont ${r.filled} complété(s) là où c'était vide` : ''})` : ''}</li>)}</ul>
         </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Comptes v2 (serveur FabEvent) : les bases ne sont plus créées sur l'appareil mais attribuées à des comptes.
+ * Tes bases (celles de ton email) ; l'administrateur du serveur crée les bases et les attribue ;
+ * l'administrateur d'une base peut la supprimer du serveur.
+ */
+function ServerBasesCard() {
+  const me = useUser();
+  const [acc, setAcc] = useState(() => ({ account: knownAccount(), bases: knownBases() }));
+  const [err, setErr] = useState('');
+  useEffect(() => { void refreshAccount().then(setAcc); }, []);
+  const ws = currentWorkspace();
+  return (
+    <div className="card">
+      <h2>Bases de ton compte</h2>
+      <p className="muted" style={{ marginTop: 0 }}>
+        Ton compte ({acc.account?.email || me?.email}) donne accès à toutes les bases où ton email a été ajouté : elles apparaissent d'elles-mêmes, sans se reconnecter.
+        Chaque base a ses propres utilisateurs (Paramètres › Utilisateurs de cette base, par email).
+      </p>
+      <ul className="ws-list">
+        {acc.bases.map((b) => (
+          <li key={b.ws}>
+            <button className={b.ws === ws ? '' : 'secondary'} disabled={b.ws === ws} onClick={() => openBase(b)}>{b.name}</button>
+            <span className="muted">{ROLE_LABELS[b.role]?.split(' (')[0]}{b.ws === ws ? ' · ouverte' : ''}</span>
+          </li>
+        ))}
+      </ul>
+      {me?.role === 'admin' && ws !== 'principal' && !acc.account?.superAdmin && (
+        <button className="danger small" onClick={async () => {
+          const typed = prompt(`Supprimer DÉFINITIVEMENT la base « ${ws} » du serveur, avec toutes ses données et ses utilisateurs ?\nFais d'abord une sauvegarde. Tape l'identifiant de la base (${ws}) pour confirmer :`);
+          if (typed === null) return;
+          if (typed.trim() !== ws) { setErr('Identifiant incorrect : rien n\'a été supprimé.'); return; }
+          try { await deleteBaseOnServer(ws, typed.trim()); } catch (e) { setErr((e as Error).message); }
+        }}><Icon name="trash" />Supprimer cette base du serveur</button>
+      )}
+      {err && <p className="avail ko">{err}</p>}
+      {acc.account?.superAdmin && (
+        <>
+          <h3 style={{ marginTop: 16 }}>Administration du serveur : toutes les bases</h3>
+          <p className="muted" style={{ marginTop: 0 }}>Crée une base et attribue-la à un email (son administrateur), ajoute ou retire des utilisateurs, ou supprime une base du serveur (définitif).</p>
+          <ServerAdmin me={acc.account.email} />
+        </>
       )}
     </div>
   );

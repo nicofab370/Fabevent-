@@ -193,6 +193,15 @@ if (($_GET['action'] ?? '') === 'reset_request' && $post) {
     $raw = (string)file_get_contents('php://input');
     $b = json_decode($raw, true);
     $email = strtolower(trim((string)(is_array($b) ? ($b['email'] ?? '') : ($_POST['email'] ?? ''))));
+    // invitation (nouvel utilisateur d'une base, demandée par un administrateur connecté) : texte d'accueil, lien valable 7 jours
+    $inviteWs = is_array($b) ? fe_ws((string)($b['invite'] ?? '')) : null;
+    $inviter = null;
+    if ($inviteWs) {
+        $acct = fe_account_session();
+        $s0 = fe_session($inviteWs);
+        if (($s0 && ($s0['role'] ?? '') === 'admin') || fe_super_admin($acct)) $inviter = $s0['name'] ?? ($acct['name'] ?? '');
+        else $inviteWs = null;
+    }
     $out = ['ok' => true];
     if ($email !== '' && filter_var($email, FILTER_VALIDATE_EMAIL)) {
         $q = $db->prepare("SELECT space, id, data FROM changes WHERE tbl = 'users' AND data LIKE ? ORDER BY seq DESC LIMIT 20");
@@ -200,10 +209,11 @@ if (($_GET['action'] ?? '') === 'reset_request' && $post) {
         $found = null;
         foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $r) {
             $d = json_decode((string)$r['data'], true);
-            if (is_array($d) && strtolower((string)($d['email'] ?? '')) === $email && !empty($d['active']) && !empty($d['passHash'])) { $found = ['space' => $r['space'], 'id' => $r['id'], 'data' => $d]; break; }
+            // comptes v2 : un utilisateur ajouté par email n'a pas encore de mot de passe (il le crée avec ce lien)
+            if (is_array($d) && strtolower((string)($d['email'] ?? '')) === $email && !empty($d['active']) && !fe_base_deleted(substr((string)$r['space'], strlen(FE_SPACE) + 1))) { $found = ['space' => $r['space'], 'id' => $r['id'], 'data' => $d]; break; }
         }
         if ($found) {
-            $db->exec("DELETE FROM reset_tokens WHERE used = 1 OR created < '" . gmdate('Y-m-d\TH:i:s', time() - 7200) . "'");
+            $db->exec("DELETE FROM reset_tokens WHERE used = 1 OR created < '" . gmdate('Y-m-d\TH:i:s', time() - 7 * 86400) . "'");
             $tok = bin2hex(random_bytes(24));
             $db->prepare('INSERT INTO reset_tokens (token, space, user_id, email, created, used) VALUES (?, ?, ?, ?, ?, 0)')
                 ->execute([$tok, $found['space'], $found['id'], $email, now_u()]);
@@ -212,8 +222,17 @@ if (($_GET['action'] ?? '') === 'reset_request' && $post) {
             $base = $scheme . '://' . $host . strtok((string)($_SERVER['REQUEST_URI'] ?? ''), '?');
             $link = $base . '?pw=' . $tok;
             $name = trim((string)($found['data']['name'] ?? ''));
+            if ($name === $email) $name = '';
             $text = "Bonjour" . ($name !== '' ? " $name" : '') . ",\n\nTu as demandé à réinitialiser le mot de passe de ton compte FabEvent ($email).\nOuvre ce lien dans les 2 heures (il ne sert qu'une seule fois) :\n$link\n\nSi tu n'es pas à l'origine de cette demande, ignore ce message : ton mot de passe ne change pas.\n\nFabEvent";
-            $r = send_mail_simple($email, 'FabEvent — réinitialisation de ton mot de passe', $text);
+            if ($inviteWs) {
+                $baseName = fe_base_name($inviteWs);
+                $app = $scheme . '://' . $host . preg_replace('#/api/[^/]*$#', '/', strtok((string)($_SERVER['REQUEST_URI'] ?? ''), '?'));
+                $text = "Bonjour" . ($name !== '' ? " $name" : '') . ",\n\n" . ($inviter ? "$inviter t'a" : "Tu as été") . " ajouté(e) à la base « $baseName » sur FabEvent ($email).\n"
+                    . (fe_account($email) && (string)fe_account($email)['pass'] !== '' ? "Connecte-toi avec ton compte habituel : la base apparaît d'elle-même.\n$app\n" : "Crée ton mot de passe avec ce lien (valable 7 jours, une seule fois) :\n$link\n\nEnsuite, connecte-toi sur $app\n")
+                    . "\nFabEvent";
+                $db->prepare('UPDATE reset_tokens SET created = ? WHERE token = ?')->execute([gmdate('Y-m-d\TH:i:s', time() + 7 * 86400 - 7200) . '.000Z', $tok]);
+            }
+            $r = send_mail_simple($email, $inviteWs ? 'FabEvent — invitation à la base « ' . fe_base_name($inviteWs) . ' »' : 'FabEvent — réinitialisation de ton mot de passe', $text);
             if (!$r['ok']) $out = ['ok' => false, 'error' => 'mail_failed', 'detail' => (string)($r['error'] ?? '')];
         }
     }
