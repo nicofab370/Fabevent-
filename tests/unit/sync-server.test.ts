@@ -216,15 +216,28 @@ describe.skipIf(!hasPhp)('serveur FabEvent autonome (auth.php + sync.php)', () =
     expect(acc.json.account.superAdmin).toBe(true);
     expect((await boss.auth('admin_create', { ws: 'paul', name: 'Paul SPRL', email: 'paul@exemple.org', userName: 'Paul' })).status).toBe(200);
     expect((await boss.auth('admin_create', { ws: 'paul', name: 'Doublon', email: 'x@exemple.org' })).status).toBe(409);
-    // l'administrateur du serveur ne voit que le nom des bases, et n'entre pas dans celle d'une autre société
+    // super admin : les bases et leurs comptes (email, rôle), jamais leur contenu
     const list = (await boss.auth('admin_bases')).json.bases as Record<string, unknown>[];
-    expect(Object.keys(list.find((b) => b.ws === 'paul')!).sort()).toEqual(['created', 'mine', 'name', 'ws']);
-    expect((await boss.auth('admin_member', { ws: 'paul', email: 'nico@exemple.org', name: 'Moi', role: 'admin' })).status).toBe(403);
+    const pb = list.find((b) => b.ws === 'paul') as { members: { email: string; role: string }[] };
+    expect(Object.keys(pb).sort()).toEqual(['created', 'members', 'mine', 'name', 'ws']);
+    expect(pb.members.map((m) => [m.email, m.role])).toEqual([['paul@exemple.org', 'admin']]);
     expect((await boss.sync('pull', undefined, '&ws=paul&since=0')).status).toBe(401);
-    // pas administrateur du serveur : refusé
+    // il attribue la base à un compte, change ses pouvoirs, le retire ; le dernier administrateur d'une base reste
+    expect((await boss.auth('admin_member', { ws: 'paul', email: 'lea3@exemple.org', name: 'Léa', role: 'warehouse' })).status).toBe(200);
+    expect((await boss.auth('admin_member', { ws: 'paul', email: 'paul@exemple.org', name: 'Paul', role: 'warehouse' })).json.error).toBe('last_admin');
+    expect((await boss.auth('admin_member', { ws: 'paul', email: 'lea3@exemple.org', name: 'Léa', role: 'admin' })).status).toBe(200);
+    const accts = (await boss.auth('admin_accounts')).json.accounts as { email: string; superAdmin: boolean; bases: { ws: string; role: string; userId: string }[] }[];
+    const lea = accts.find((a) => a.email === 'lea3@exemple.org')!;
+    expect(lea.bases.map((b) => [b.ws, b.role])).toEqual([['paul', 'admin']]);
+    expect(accts.find((a) => a.email === 'nico@exemple.org')!.superAdmin).toBe(true);
+    expect((await boss.auth('admin_member', { ws: 'paul', userId: lea.bases[0].userId, remove: true })).status).toBe(200);
+    // pas super admin : refusé — même un administrateur ajouté plus tard à la base principale
     const autre = new Agent();
     await autre.auth('login', { email: 'autre@exemple.org', password: 'motdepasse' });
+    expect((await boss.auth('admin_member', { ws: 'principal', email: 'autre@exemple.org', name: 'Autre', role: 'admin' })).status).toBe(200);
+    expect((await autre.auth('account')).json.account.superAdmin).toBe(false);
     expect((await autre.auth('admin_bases')).status).toBe(403);
+    expect((await autre.auth('admin_accounts')).status).toBe(403);
     expect((await autre.auth('delete_base', { ws: 'paul', confirm: 'paul' })).status).toBe(403);
     // Paul crée son mot de passe (comme avec le lien d'invitation) puis se connecte : sa base s'ouvre
     // (les essais ratés des tests précédents atteignent la limite par adresse : remise à zéro)

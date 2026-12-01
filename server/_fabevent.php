@@ -415,16 +415,31 @@ function fe_account_bases(array $a): array {
     return $out;
 }
 /**
- * Administrateur du serveur : crée les bases et les attribue. Emails de 'super_admins' (fabevent-config.php),
- * sinon les administrateurs de la base « principal ».
+ * Super admin (administrateur du serveur) : UNE personne. Emails de 'super_admins' (fabevent-config.php) si la liste existe ;
+ * sinon le premier administrateur de la base « principal », retenu une fois pour toutes (un administrateur ajouté plus tard
+ * à « principal » ne devient pas super admin).
  */
 function fe_super_admin(?array $a): bool {
     if (!$a) return false;
     $email = strtolower((string)$a['email']);
     $list = array_map(fn($x) => strtolower(trim((string)$x)), (array)(fe_config()['super_admins'] ?? []));
     if ($list) return in_array($email, $list, true);
-    foreach (fe_memberships($email) as [$ws, $u]) if ($ws === 'principal' && ($u['role'] ?? '') === 'admin') return true;
-    return false;
+    $owner = fe_server_owner();
+    return $owner !== '' && $owner === $email;
+}
+/** email du super admin retenu sur ce serveur ('' tant que « principal » n'a pas d'administrateur) */
+function fe_server_owner(): string {
+    $db = fe_db();
+    $db->exec('CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL)');
+    $q = $db->query("SELECT v FROM meta WHERE k = 'owner'");
+    $v = (string)($q->fetchColumn() ?: '');
+    if ($v !== '') return $v;
+    $admins = array_values(array_filter(fe_users('principal'), fn($u) => !empty($u['active']) && ($u['role'] ?? '') === 'admin' && !empty($u['email'])));
+    if (!$admins) return '';
+    usort($admins, fn($x, $y) => strcmp((string)($x['createdAt'] ?? ''), (string)($y['createdAt'] ?? '')));
+    $v = strtolower((string)$admins[0]['email']);
+    $db->prepare("INSERT OR IGNORE INTO meta (k, v) VALUES ('owner', ?)")->execute([$v]);
+    return $v;
 }
 /** Toutes les bases du serveur (non supprimées) : ws => true */
 function fe_all_bases(): array {

@@ -16,9 +16,9 @@
  *   GET  ?action=account                          → {account?, bases, superAdmin}
  *   GET  ?action=admin_bases                      → nom et identifiant de chaque base (administrateur du serveur : rien de leur contenu)
  *   POST ?action=admin_create {ws, name, email, userName}   → nouvelle base, attribuée à cet email (administrateur de la base)
- *   POST ?action=admin_member {ws, email, name, role} | {ws, userId, remove:true}   → ajouter / retirer un utilisateur
- *                                                    (administrateurs de CETTE base seulement : l'administrateur du serveur n'entre pas
- *                                                    dans la base d'une autre société, ni ne voit ses utilisateurs)
+ *   POST ?action=admin_member {ws, email, name, role} | {ws, userId, remove:true}   → ajouter / retirer un utilisateur, changer son rôle
+ *                                                    (administrateurs de cette base, ou le super admin)
+ *   GET  ?action=admin_accounts                   → super admin : tous les comptes et leurs bases (rôle dans chacune)
  *   POST ?action=delete_base {ws, confirm}        → supprime la base du serveur (définitif ; ses appareils effacent leur copie)
  *
  * Aucune dépendance aux pages internes du site : voir _fabevent.php.
@@ -53,16 +53,49 @@ function is_base_admin(?array $acct, string $ws): bool {
     foreach (fe_memberships((string)$acct['email']) as [$w, $u]) if ($w === $ws && ($u['role'] ?? '') === 'admin') return true;
     return false;
 }
-// administrateur du serveur : la liste des bases (nom, identifiant, date de création), rien de ce qui s'y passe
+/** utilisateurs d'une base tels que le super admin les gère (jamais le contenu de la base) */
+function base_members(string $w): array {
+    $out = [];
+    foreach (fe_users($w) as $u) {
+        if (empty($u['email'])) continue;
+        $out[] = ['userId' => (string)$u['id'], 'email' => strtolower((string)$u['email']), 'name' => (string)($u['name'] ?? ''), 'role' => (string)($u['role'] ?? ''), 'active' => !empty($u['active']), 'hasAccount' => (bool)fe_account((string)$u['email'])];
+    }
+    usort($out, fn($x, $y) => strcmp($x['email'], $y['email']));
+    return $out;
+}
+// super admin : les bases du serveur et leurs utilisateurs (email, nom, rôle) ; rien de leur contenu (projets, clients…)
 if ($action === 'admin_bases') {
     if (!fe_super_admin($acct)) fe_json(403, ['error' => 'role']);
     $out = [];
     $q = fe_db()->prepare('SELECT created FROM bases WHERE ws = ?');
     foreach (array_keys(fe_all_bases()) as $w) {
         $q->execute([(string)$w]);
-        $out[] = ['ws' => (string)$w, 'name' => fe_base_name((string)$w), 'created' => (string)($q->fetchColumn() ?: ''), 'mine' => is_base_admin($acct, (string)$w) || in_array((string)$w, array_map(fn($x) => $x[0], fe_memberships((string)$acct['email'])), true)];
+        $m = base_members((string)$w);
+        $out[] = ['ws' => (string)$w, 'name' => fe_base_name((string)$w), 'created' => (string)($q->fetchColumn() ?: ''),
+            'mine' => in_array(strtolower((string)$acct['email']), array_map(fn($x) => $x['active'] ? $x['email'] : '', $m), true), 'members' => $m];
     }
     fe_json(200, ['ok' => true, 'bases' => $out]);
+}
+// super admin : tous les comptes (une personne = un email), leurs bases et leur rôle dans chacune
+if ($action === 'admin_accounts') {
+    if (!fe_super_admin($acct)) fe_json(403, ['error' => 'role']);
+    $people = [];
+    foreach (array_keys(fe_all_bases()) as $w) foreach (base_members((string)$w) as $m) {
+        $e = $m['email'];
+        $people[$e] ??= ['email' => $e, 'name' => $m['name'], 'hasAccount' => $m['hasAccount'], 'mfa' => false, 'created' => '', 'bases' => []];
+        if ($people[$e]['name'] === '') $people[$e]['name'] = $m['name'];
+        $people[$e]['bases'][] = ['ws' => (string)$w, 'name' => fe_base_name((string)$w), 'role' => $m['role'], 'active' => $m['active'], 'userId' => $m['userId']];
+    }
+    foreach (fe_db()->query('SELECT email, name, totp_on, created FROM accounts')->fetchAll(PDO::FETCH_ASSOC) as $a) {
+        $e = strtolower((string)$a['email']);
+        $people[$e] ??= ['email' => $e, 'name' => (string)$a['name'], 'bases' => []];
+        $people[$e]['hasAccount'] = true; $people[$e]['mfa'] = (bool)$a['totp_on']; $people[$e]['created'] = (string)$a['created'];
+        if (($people[$e]['name'] ?? '') === '') $people[$e]['name'] = (string)$a['name'];
+    }
+    foreach ($people as &$p) $p['superAdmin'] = fe_super_admin(['email' => $p['email']]);
+    unset($p);
+    ksort($people);
+    fe_json(200, ['ok' => true, 'accounts' => array_values($people)]);
 }
 if ($action === 'admin_create' && $post) {
     if (!fe_super_admin($acct)) fe_json(403, ['error' => 'role']);
@@ -81,11 +114,18 @@ if ($action === 'admin_create' && $post) {
 if ($action === 'admin_member' && $post) {
     $w = fe_ws((string)($b['ws'] ?? ''));
     if (!$w || fe_base_deleted($w)) fe_json(400, ['error' => 'bad_ws']);
-    if (!is_base_admin($acct, $w)) fe_json(403, ['error' => 'role']);
+    $super = fe_super_admin($acct);
+    if (!$super && !is_base_admin($acct, $w)) fe_json(403, ['error' => 'role']);
     $users = fe_users($w);
+    /** il reste au moins un administrateur actif dans la base, en dehors de cet utilisateur */
+    $otherAdmin = fn(string $exceptId) => (bool)array_filter($users, fn($u) => !empty($u['active']) && ($u['role'] ?? '') === 'admin' && (string)$u['id'] !== $exceptId);
+    $isMe = fn(array $u) => $acct && strtolower((string)($u['email'] ?? '')) === strtolower((string)$acct['email']);
     if (!empty($b['remove'])) {
         $id = (string)($b['userId'] ?? '');
-        if ($acct && in_array($id, array_map(fn($u) => (string)$u['id'], array_filter($users, fn($u) => strtolower((string)($u['email'] ?? '')) === strtolower((string)$acct['email']))), true)) fe_json(400, ['error' => 'self', 'detail' => 'Tu ne peux pas te retirer toi-même.']);
+        $target = null; foreach ($users as $x) if ((string)$x['id'] === $id) $target = $x;
+        if (!$target) fe_json(404, ['error' => 'not_found']);
+        if ($isMe($target) && ($w === 'principal' || !$super)) fe_json(400, ['error' => 'self', 'detail' => 'Tu ne peux pas te retirer toi-même.']);
+        if (($target['role'] ?? '') === 'admin' && !empty($target['active']) && !$otherAdmin($id)) fe_json(400, ['error' => 'last_admin', 'detail' => 'C\'est le dernier administrateur de cette base : nomme d\'abord un autre administrateur.']);
         fe_db()->prepare('INSERT OR REPLACE INTO changes (space, tbl, id, data, u, who) VALUES (?, ?, ?, NULL, ?, ?)')->execute([fe_key($w), 'users', $id, gmdate('Y-m-d\TH:i:s') . '.000Z', (string)$acct['email']]);
         fe_db()->prepare('DELETE FROM sessions WHERE ws = ? AND uid = ?')->execute([$w, $id]);
         fe_json(200, ['ok' => true]);
@@ -96,6 +136,10 @@ if ($action === 'admin_member' && $post) {
     if (!in_array($role, ['admin', 'warehouse', 'subcontractor'], true)) fe_json(400, ['error' => 'bad_role']);
     $u = null;
     foreach ($users as $x) if (strtolower((string)($x['email'] ?? '')) === $email) $u = $x;
+    if ($u && ($u['role'] ?? '') === 'admin' && $role !== 'admin' && !empty($u['active'])) {
+        if ($isMe($u) && $w === 'principal') fe_json(400, ['error' => 'self', 'detail' => 'Tu restes administrateur de la base principale.']);
+        if (!$otherAdmin((string)$u['id'])) fe_json(400, ['error' => 'last_admin', 'detail' => 'C\'est le dernier administrateur de cette base : nomme d\'abord un autre administrateur.']);
+    }
     $t = gmdate('Y-m-d\TH:i:s') . '.000Z';
     $u = array_merge($u ?: ['id' => bin2hex(random_bytes(10)), 'createdAt' => $t, 'salt' => '', 'passHash' => ''], ['name' => trim((string)($b['name'] ?? '')) ?: ($u['name'] ?? $email), 'email' => $email, 'role' => $role, 'active' => true]);
     fe_put_user($w, $u, (string)$acct['email']);
