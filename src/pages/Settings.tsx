@@ -88,6 +88,7 @@ export default function SettingsPage() {
   return (
     <>
       <PageHead title="Paramètres" />
+      {serverOn() && <SuperAdminCard />}
       <form className="card" onSubmit={saveAll}>
         <h2>Ma société (en-tête des documents)</h2>
         <div className="form">
@@ -651,6 +652,19 @@ function RentmanImportCard() {
  * Tes bases (celles de ton email) ; l'administrateur du serveur crée les bases et les attribue ;
  * l'administrateur d'une base peut la supprimer du serveur.
  */
+/** Super admin : visible seulement pour l'administrateur du serveur (une seule personne) */
+function SuperAdminCard() {
+  const [acc, setAcc] = useState(() => knownAccount());
+  useEffect(() => { void refreshAccount().then((r) => setAcc(r.account)); }, []);
+  if (!acc?.superAdmin) return null;
+  return (
+    <div className="card super-admin" id="super-admin">
+      <h2><Icon name="users" />Super admin</h2>
+      <ServerAdmin me={acc.email} />
+    </div>
+  );
+}
+
 function ServerBasesCard() {
   const me = useUser();
   const [acc, setAcc] = useState(() => ({ account: knownAccount(), bases: knownBases() }));
@@ -681,13 +695,6 @@ function ServerBasesCard() {
         }}><Icon name="trash" />Supprimer cette base du serveur</button>
       )}
       {err && <p className="avail ko">{err}</p>}
-      {acc.account?.superAdmin && (
-        <>
-          <h3 style={{ marginTop: 16 }}>Administration du serveur : toutes les bases</h3>
-          <p className="muted" style={{ marginTop: 0 }}>Crée une base et attribue-la à un email (son administrateur), ou supprime une base du serveur (définitif). Tu ne vois rien de ce qui se passe dans les bases des autres sociétés.</p>
-          <ServerAdmin me={acc.account.email} />
-        </>
-      )}
     </div>
   );
 }

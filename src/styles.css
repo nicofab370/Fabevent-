@@ -1165,3 +1165,8 @@ label.file-btn { display: inline-flex; align-items: center; gap: 6px; cursor: po
 .sa-base { border: 1px solid var(--border); border-radius: 10px; padding: 10px; }
 .sa-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
 .account-home .login-card { width: 100%; }
+/* super admin : lignes compactes (rôle à côté du nom) */
+.server-admin select, .server-admin form input { width: auto; max-width: 100%; }
+.server-admin .toolbar input { flex: 1; min-width: 180px; }
+.server-admin .sa-member { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 4px 0; }
+.server-admin .sa-member > span:first-child { min-width: 240px; flex: 1; }

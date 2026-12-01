@@ -153,7 +153,9 @@ export const clearLoginRequest = () => { try { sessionStorage.removeItem(FLAG); 
 /* ---------- administration des bases (comptes v2) ---------- */
 
 /** une base vue par l'administrateur du serveur : son nom, rien de son contenu ni de ses utilisateurs */
-export interface AdminBase { ws: string; name: string; created: string; mine: boolean }
+export interface AdminMember { userId: string; email: string; name: string; role: Role; active: boolean; hasAccount: boolean }
+export interface AdminBase { ws: string; name: string; created: string; mine: boolean; members?: AdminMember[] }
+export interface AdminAccount { email: string; name: string; hasAccount: boolean; mfa: boolean; created: string; superAdmin: boolean; bases: { ws: string; name: string; role: Role; active: boolean; userId: string }[] }
 async function admin(action: string, body?: Record<string, unknown>): Promise<Record<string, unknown>> {
   const url = authUrl();
   if (!url) throw fail('offline', 'Pas de serveur FabEvent configuré.');
@@ -179,6 +181,10 @@ export async function adminAddMember(ws: string, email: string, name: string, ro
   await admin('admin_member', { ws, email, name, role });
   await inviteUser(email, ws).catch(() => undefined);
 }
+/** super admin : tous les comptes, leurs bases et leur rôle dans chacune */
+export const adminAccounts = async () => ((await admin('admin_accounts')).accounts || []) as AdminAccount[];
+/** change le rôle (pouvoirs) d'un compte dans une base, sans renvoyer d'invitation */
+export const adminSetRole = (ws: string, email: string, name: string, role: Role) => admin('admin_member', { ws, email, name, role });
 export const adminRemoveMember = (ws: string, userId: string) => admin('admin_member', { ws, userId, remove: true });
 /** supprime définitivement la base du serveur (et de cet appareil si elle y est) */
 export async function deleteBaseOnServer(ws: string, confirm: string) {
