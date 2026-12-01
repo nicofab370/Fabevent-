@@ -1170,3 +1170,7 @@ label.file-btn { display: inline-flex; align-items: center; gap: 6px; cursor: po
 .server-admin .toolbar input { flex: 1; min-width: 180px; }
 .server-admin .sa-member { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 4px 0; }
 .server-admin .sa-member > span:first-child { min-width: 240px; flex: 1; }
+/* import Rentman : listes de choix compactes */
+.rentman-preview .toolbar select, .rentman-preview .toolbar input[type=date] { width: auto; }
+.rentman-preview .rm-assigned { font-size: 12px; color: var(--accent); }
+.owner-batch select { width: auto; }

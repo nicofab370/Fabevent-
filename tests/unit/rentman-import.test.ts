@@ -96,6 +96,7 @@ describe('import Rentman → FabEvent', () => {
   });
   it('rapport : comptes, rien d’inventé', () => {
     expect(report.counts).toMatchObject({ projects: 1, subprojects: 2, lines: 4, crew: 2, costs: 1, docs: 2, files: 2, photos: 1 });
-    expect(report.warnings).toEqual(['1 article(s) : stock calculé à partir des mouvements de stock', '1 article(s) sans aucune quantité dans Rentman (stock à 0)']);
+    expect(report.warnings).toEqual(['1 article(s) : stock calculé à partir des mouvements de stock', '1 article(s) sans aucune quantité dans Rentman (stock à 0)',
+      "2 poste(s) d'équipe sans coût dans Rentman : le coût du technicien (sa fiche) est utilisé"]);
   });
 });

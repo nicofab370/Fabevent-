@@ -1,6 +1,6 @@
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { createHash, createHmac } from 'node:crypto';
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -13,6 +13,19 @@ const hasPhp = spawnSync('php', ['-v']).status === 0;
 const port = 5600 + Math.floor(Math.random() * 300);
 const root = `http://127.0.0.1:${port}`;
 let php: ChildProcess;
+let fakeRentman: ChildProcess;
+/** faux Rentman (API v3) pour api/rentman.php : jeton « bon-jeton » */
+const rmPort = port + 400;
+const FAKE_RENTMAN = `<?php
+$p = parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH);
+if ($p === '/files/1.pdf') { header('Content-Type: application/pdf'); echo '%PDF-test'; exit; }
+header('Content-Type: application/json');
+if (($_SERVER['HTTP_AUTHORIZATION'] ?? '') !== 'Bearer bon-jeton') { http_response_code(401); echo '{}'; exit; }
+$off = (int)($_GET['offset'] ?? 0);
+if ($p === '/contacts') echo json_encode(['data' => $off ? [] : [['id' => 1, 'displayname' => 'Client A', 'limit' => (int)$_GET['limit']]]]);
+elseif ($p === '/crew') { http_response_code(403); echo '{}'; }
+else echo json_encode(['data' => []]);
+`;
 let data = '';
 
 /** Petit navigateur : garde les cookies reçus (session FabEvent). */
@@ -56,10 +69,13 @@ describe.skipIf(!hasPhp)('serveur FabEvent autonome (auth.php + sync.php)', () =
 
   beforeAll(async () => {
     data = mkdtempSync(join(tmpdir(), 'fabsync-'));
-    php = spawn('php', ['-S', `127.0.0.1:${port}`, '-t', resolve('server')], { env: { ...process.env, FABEVENT_DATA: data }, stdio: 'ignore' });
+    const fake = join(data, 'faux-rentman.php');
+    writeFileSync(fake, FAKE_RENTMAN);
+    fakeRentman = spawn('php', ['-S', `127.0.0.1:${rmPort}`, fake], { stdio: 'ignore' });
+    php = spawn('php', ['-S', `127.0.0.1:${port}`, '-t', resolve('server')], { env: { ...process.env, FABEVENT_DATA: data, FABEVENT_RENTMAN_API: `http://127.0.0.1:${rmPort}` }, stdio: 'ignore' });
     for (let i = 0; i < 50; i++) { try { await fetch(`${root}/diag.php`); break; } catch { await new Promise((r) => setTimeout(r, 100)); } }
   });
-  afterAll(() => { php?.kill(); });
+  afterAll(() => { php?.kill(); fakeRentman?.kill(); });
 
   it('refuse sans connexion', async () => {
     expect((await new Agent().sync('ping', undefined, '&ws=principal')).status).toBe(401);
@@ -260,6 +276,27 @@ describe.skipIf(!hasPhp)('serveur FabEvent autonome (auth.php + sync.php)', () =
     const after = await paul.auth('account');
     expect(after.json.bases).toEqual([]);
     expect((await boss.auth('admin_bases')).json.bases.some((b: { ws: string }) => b.ws === 'paul')).toBe(false);
+  });
+  it('import Rentman (rentman.php) : clé vérifiée puis gardée sur le serveur, jamais renvoyée ; lecture page par page', async () => {
+    const boss = await nico2();
+    const rm = (action: string, body?: unknown, params = '') => boss.req('rentman.php', action, body, '&ws=principal' + params);
+    expect((await new Agent().req('rentman.php', 'status', undefined, '&ws=principal')).status).toBe(401);
+    expect((await rm('status')).json).toMatchObject({ ok: true, configured: false });
+    expect((await rm('get', undefined, '&path=contacts')).json.error).toBe('no_key');
+    expect((await rm('key', { ws: 'principal', key: 'mauvais' })).json.error).toBe('refused');
+    expect((await rm('key', { ws: 'principal', key: 'bon-jeton' })).status).toBe(200);
+    const st = await rm('status');
+    expect(st.json.configured).toBe(true);
+    expect(JSON.stringify(st.json)).not.toContain('bon-jeton');
+    const page = await rm('get', undefined, '&path=contacts&offset=0');
+    expect(page.json).toMatchObject({ status: 200, data: [{ id: 1, displayname: 'Client A', limit: 300 }] });
+    expect((await rm('get', undefined, '&path=crew')).json.status).toBe(403); // droits de la clé : collection ignorée
+    expect((await rm('get', undefined, '&path=../users')).status).toBe(400); // seulement les collections Rentman connues
+    const f = await fetch(`${root}/rentman.php?action=file&ws=principal&url=${encodeURIComponent(`http://127.0.0.1:${rmPort}/files/1.pdf`)}`, { headers: { Cookie: [...boss.jar].map(([k, v]) => `${k}=${v}`).join('; ') } });
+    expect(await f.text()).toBe('%PDF-test');
+    expect((await rm('file', undefined, '&url=' + encodeURIComponent('https://exemple.org/x'))).status).toBe(400); // pas un autre site
+    expect((await rm('forget', { ws: 'principal' })).status).toBe(200);
+    expect((await rm('status')).json.configured).toBe(false);
   });
   it('recherche par n° de TVA (lookup.php) : réservée aux comptes connectés, n° vérifié', async () => {
     expect((await new Agent().req('lookup.php', 'x', undefined, '&vat=BE0417497106')).status).toBe(401);

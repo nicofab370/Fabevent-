@@ -8,6 +8,7 @@ import type { Category, Equipment, EquipmentOwner, SerialUnit, StockLot } from '
 import { useAvailability } from '../data';
 import { resizeImage } from '../image';
 import { CsvButton, CustomFieldsEditor, exportCsv, TagInput, Tags } from '../components/extra';
+import { reassignOwner } from '../ownerAssign';
 import { availableQty, inDepot, isFixedKit, isVirtualKit, kitBreakdown, money, save, stockAt, toLocalInput } from '../utils';
 import PrintLabelModal from '../components/PrintLabelModal';
 import { Icon } from '../components/Icon';
@@ -540,6 +541,10 @@ function BulkEdit({ ids, onClose }: { ids: string[]; onClose: (done: boolean) =>
   const [addTags, setAddTags] = useState<string[]>([]);
   const [removeTags, setRemoveTags] = useState<string[]>([]);
   const [msg, setMsg] = useState('');
+  // propriétaire : les pièces de « from » passent à « to » (lieu inchangé)
+  const owners = useSettings().owners || [];
+  const [ownFrom, setOwnFrom] = useState('*');
+  const [ownTo, setOwnTo] = useState('');
   const norm = (k: BulkKey, e: Equipment): unknown => {
     const v = (e as unknown as Record<string, unknown>)[k];
     if (k === 'kind') return v || 'location';
@@ -563,7 +568,7 @@ function BulkEdit({ ids, onClose }: { ids: string[]; onClose: (done: boolean) =>
   const str = (k: BulkKey) => { const g = get(k); return g.mixed ? '' : String(g.value ?? ''); };
 
   const rowProps = (k: BulkKey) => ({ changed: on.has(k), mixed: !on.has(k) && common(k).mixed, onToggle: (c: boolean) => (c ? set(k, get(k).mixed ? norm(k, items[0]) : get(k).value) : reset(k)) });
-  const changes = on.size + customOn.size + (pct ? 1 : 0) + addTags.length + removeTags.length;
+  const changes = on.size + customOn.size + (pct ? 1 : 0) + addTags.length + removeTags.length + (ownTo ? 1 : 0);
 
   return (
     <Modal title={`Modifier ${ids.length} article(s)`} onClose={() => onClose(false)} wide>
@@ -591,7 +596,9 @@ function BulkEdit({ ids, onClose }: { ids: string[]; onClose: (done: boolean) =>
           await save(db.equipment, next);
           n++;
         }
-        setMsg(`${n} article(s) mis à jour.`);
+        let moved = 0;
+        if (ownTo) moved = await reassignOwner(ids, ownFrom === '*' ? '*' : ownFrom === 'moi' ? undefined : ownFrom, ownTo === 'moi' ? undefined : ownTo);
+        setMsg(`${n} article(s) mis à jour.${ownTo ? ` ${moved} pièce(s) ont changé de propriétaire.` : ''}`);
         setTimeout(() => onClose(true), 700);
       }}>
         <p className="muted field full" style={{ margin: 0 }}>Les informations identiques pour les {ids.length} articles sont pré-remplies. Seules les informations cochées (modifiées) sont appliquées ; le reste ne change pas.</p>
@@ -633,6 +640,24 @@ function BulkEdit({ ids, onClose }: { ids: string[]; onClose: (done: boolean) =>
             <option value="non">Non (proposé dans les projets)</option><option value="oui">Oui (archivé)</option>
           </select>
         </BulkRow>
+        {owners.length > 0 && (
+          <div className="field full bulk-owner">
+            <span>Propriétaire (le lieu de chaque pièce ne change pas)</span>
+            <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+              <select value={ownFrom} onChange={(e) => setOwnFrom(e.target.value)} aria-label="Pièces de">
+                <option value="*">Tout le stock</option>
+                <option value="moi">Mes pièces</option>
+                {owners.map((o) => <option key={o.id} value={o.id}>Les pièces de {o.name}</option>)}
+              </select>
+              <span>passent à</span>
+              <select value={ownTo} onChange={(e) => setOwnTo(e.target.value)} aria-label="Nouveau propriétaire">
+                <option value="">— inchangé —</option>
+                <option value="moi">Moi</option>
+                {owners.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+              </select>
+            </div>
+          </div>
+        )}
         <Field label="Ajouter des étiquettes"><TagInput value={addTags} onChange={setAddTags} suggestions={tagsInSel} /></Field>
         {tagsInSel.length > 0 && (
           <div className="field">
