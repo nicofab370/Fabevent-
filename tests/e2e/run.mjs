@@ -3745,6 +3745,11 @@ await step('Kit : un élément manquant ne met pas tout le kit en manque (« inc
   await resetDemo();
   await openProject("Salon de l'emploi");
   await tab('Équipement');
+  // dépôts v2 : la dispo compte tous les dépôts (20 pieds) ; on en réserve 19 de plus sur le projet pour créer le manque
+  const qa = page.locator('input[aria-label="Ajouter un article"]').first();
+  await qa.fill('19 pied de micro perche');
+  await qa.press('Enter');
+  await page.waitForTimeout(600);
   const kit = page.locator('table.list tbody tr', { hasText: 'Pack conférence' }).first();
   const cell = await kit.locator('.eq-avail').innerText();
   expect(cell.includes('incomplet') && !cell.includes('manque 1'), 'kit « incomplet », pas « manque » : ' + cell);
@@ -3818,8 +3823,9 @@ await step('Retour : on revient à l\'endroit où l\'on était (menu, document �
   await page.waitForFunction(() => /#\/materiel\/[^/]+/.test(location.hash), { timeout: 10000 });
   await page.waitForTimeout(500);
   await page.click('.sidebar nav a[href="#/materiel"]');
-  await page.waitForTimeout(900);
-  expect(Math.abs((await page.evaluate(() => scrollY)) - yList) < 40, `retour par le menu à la même position (${yList})`);
+  await page.waitForFunction((y) => Math.abs(scrollY - y) < 40, yList, { timeout: 3000 }).catch(() => {});
+  const yBack = await page.evaluate(() => scrollY);
+  expect(Math.abs(yBack - yList) < 40, `retour par le menu à la même position (${yList}, reçu ${yBack})`);
   await openProject('Gala de fin d');
   await tab('Finances & documents');
   const row = page.locator('table.list tr.click', { hasText: /F-\d{4}/ }).first();
