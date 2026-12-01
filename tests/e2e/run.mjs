@@ -3418,11 +3418,12 @@ await step('Bases : créer une base « autre société » isolée (données, com
   await go('projets');
   const nBeta = await page.locator('table.list tbody tr').count();
   expect(nBeta === 0, `base société vide (${nBeta} projet(s) au lieu de ${nA})`);
-  // badge « société isolée » affiché dans les paramètres
+  // avec son propre serveur, la base suit les comptes du serveur : l'encadré « Bases de ton compte » remplace la liste locale
   await go('parametres');
-  expect((await page.locator('.card', { hasText: 'Bases de données' }).innerText()).includes('société isolée'), 'badge société isolée affiché');
+  expect(await page.locator('.card h2:text-is("Bases de ton compte")').count() === 1, 'bases gérées par le compte du serveur');
   // retour à la base de départ : données intactes
-  await page.locator('.ws-list button', { hasText: ws0 }).first().click();
+  await page.evaluate((w) => localStorage.setItem('fabevent.workspace', w), ws0);
+  await page.goto(U); await page.reload();
   await page.waitForSelector('.sidebar nav');
   await go('projets');
   const nBack = await page.locator('table.list tbody tr').count();
