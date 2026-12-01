@@ -2,20 +2,23 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { unitNo } from '../unitNumbers';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { Empty, Field, Modal, PageHead, StatusBadge } from '../components/ui';
+import { Empty, Field, Modal, PageHead, StatusBadge, useSettings } from '../components/ui';
+import { findShelf, floorName, placeRank } from '../plans';
 import { Scanner } from '../components/Scanner';
 import { addExtraCode, contentsText, findByCode, setUnitState, unitState, type CodeHit } from '../codes';
 import { useAvailability } from '../data';
 import { db, nextNumber } from '../db';
 import { importFile, rowsFromText, type ImportedList } from '../importList';
 import type { Equipment, EquipmentLine, FreeChecklist, FreeLine, Project, SerialUnit, Subproject } from '../types';
-import { fmtDate, nowIso, patch, save, uid } from '../utils';
+import { fmtDate, isFixedKit, isVirtualKit, nowIso, patch, save, uid } from '../utils';
 import { RepairModal } from './Maintenance';
 import { ItemSheet, beep } from './Inventory';
 import { addEquipmentToSub } from './project/EquipmentTab';
 import { warehouseStatus } from './project/status';
 import { Icon, type IconName } from '../components/Icon';
 import { categoryLabel } from '../categories';
+import { fetchPlan, stockLots } from '../lots';
+import { RegroupModal } from '../components/RegroupModal';
 
 /*
  * Checklist de sortie et de retour — reprise de la Checklist FABRI.live (sitefab/checklist), désormais native :
@@ -60,6 +63,8 @@ interface ChecklistSource {
   subtitle?: string;
   backTo?: { to: string; label: string };
   projectId?: string;
+  /** fin du sous-projet : le matériel regroupé chez moi repart à sa place à cette date */
+  end?: string;
   /** libellé utilisé dans l'historique des pertes, ex. « Projet P-2026-004 Conférence » */
   label: string;
   phase: Phase;
@@ -123,6 +128,13 @@ function ChecklistView({ src }: { src: ChecklistSource }) {
   const [editing, setEditing] = useState(false);
   const [lineEdit, setLineEdit] = useState<{ line?: CLine; cat?: string; parentKey?: string } | null>(null);
   const [menu, setMenu] = useState(false);
+  const [regroup, setRegroup] = useState(false);
+  /** liste rangée dans l'ordre de passage du dépôt (étagère par étagère) au lieu des catégories */
+  /** ordre de la liste : catégories, lieu (où aller chercher), ou ordre de passage du plan du dépôt */
+  const [order, setOrder] = useState<'cat' | 'lieu' | 'plan'>(() => { try { const v = localStorage.getItem('fab.cl.order') || (localStorage.getItem('fab.cl.byPlace') === '1' ? 'plan' : 'cat'); return v === 'lieu' || v === 'plan' ? v : 'cat'; } catch { return 'cat'; } });
+  const byPlace = order === 'plan';
+  const plans = useLiveQuery(() => db.plans.toArray(), []) || [];
+  const settings = useSettings();
   const [perScan, setPerScan] = useState(() => { try { return localStorage.getItem('fab.cl.perScan') === '1'; } catch { return false; } });
   const inputRef = useRef<HTMLInputElement>(null);
   const askRef = useRef<HTMLInputElement>(null);
@@ -290,8 +302,49 @@ function ChecklistView({ src }: { src: ChecklistSource }) {
   const qn = norm(q);
   const match = (l: CLine) => !qn || norm(`${l.name} ${l.code || ''}`).includes(qn);
   const pass = (l: CLine) => inPhase(l, ph) && (filter === 'all' || (filter === 'todo' ? stateOf(l) !== 'done' : stateOf(l) === 'done'));
-  const tops = src.kitMode ? src.lines.filter((l) => !l.parentKey || !src.lines.some((p) => p.key === l.parentKey)) : src.lines;
-  const cats = Array.from(new Set(tops.map((l) => l.cat)));
+  /*
+   * dépôts v2 : où aller chercher chaque ligne — d'abord au dépôt principal (chez moi), puis dans les autres
+   * dépôts ; mon matériel avant celui des propriétaires ; ce qui est déjà regroupé chez moi pour ce projet compte chez moi
+   */
+  const multiWhere = av.depots.length > 1 || av.owners.length > 0;
+  const depotName = (id: string) => av.depots.find((d) => d.id === id)?.name || 'Dépôt';
+  const regrouped = (eqId: string) => av.transfers.filter((t) => t.status !== 'annule' && !!src.projectId && t.projectId === src.projectId && t.toDepotId === av.mainDepot)
+    .reduce((a, t) => a + t.lines.filter((x) => x.equipmentId === eqId).reduce((b, x) => b + x.qty, 0), 0);
+  const whereOf = (l: CLine) => {
+    const e = l.equipmentId ? eqMap.get(l.equipmentId) : undefined;
+    if (!e || isVirtualKit(e) || e.accessoryOnly) return [];
+    return fetchPlan(stockLots(e, av.units, av.depots), l.qty, av.depots, regrouped(e.id));
+  };
+  const depotRank = (l: CLine) => { const w = whereOf(l); return w.length ? av.depots.findIndex((d) => d.id === w[0].depotId) : 1e6; };
+  const whereText = (l: CLine) => {
+    const w = whereOf(l);
+    if (!w.length || !multiWhere) return '';
+    // tout au dépôt principal, à moi : rien à signaler
+    if (w.every((x) => x.depotId === av.mainDepot && !x.ownerId && !x.regrouped)) return '';
+    const by = new Map<string, { n: number; reg: number; theirs: Map<string, number> }>();
+    for (const x of w) {
+      const g = by.get(x.depotId) || { n: 0, reg: 0, theirs: new Map() };
+      g.n += x.qty; if (x.regrouped) g.reg += x.qty;
+      if (x.ownerId) g.theirs.set(x.ownerId, (g.theirs.get(x.ownerId) || 0) + x.qty);
+      by.set(x.depotId, g);
+    }
+    return [...by.entries()].map(([d, g]) => `${g.n} ${depotName(d)}${g.reg ? ` (dont ${g.reg} regroupé${g.reg > 1 ? 's' : ''})` : ''}${[...g.theirs.entries()].map(([o, n]) => ` · ${n} à ${av.owners.find((x) => x.id === o)?.name || 'un propriétaire'}`).join('')}`).join(' + ');
+  };
+  const placeOf = (l: CLine) => (l.equipmentId ? eqMap.get(l.equipmentId)?.place : undefined);
+  const rankOf = (l: CLine) => placeRank(plans, placeOf(l));
+  /** groupe affiché : catégorie, ou étagère dans l'ordre de passage */
+  const groupOf = (l: CLine) => {
+    if (order === 'lieu') { const w = whereOf(l); return w.length ? depotName(w[0].depotId) : 'Sans stock'; }
+    if (!byPlace) return l.cat;
+    const f = findShelf(plans, placeOf(l));
+    if (!f) return 'Sans place sur le plan';
+    const depot = new Set(plans.map((x) => x.depotId)).size > 1 ? (settings.depots?.find((d) => d.id === f.plan.depotId)?.name || f.plan.name || 'Dépôt') + ' · ' : '';
+    const floor = plans.filter((x) => x.depotId === f.plan.depotId).length > 1 ? floorName(f.plan) + ' · ' : '';
+    return depot + floor + f.shelf.name;
+  };
+  const tops0 = src.kitMode ? src.lines.filter((l) => !l.parentKey || !src.lines.some((p) => p.key === l.parentKey)) : src.lines;
+  const tops = order === 'lieu' ? tops0.map((l, i) => ({ l, i, r: depotRank(l) })).sort((a, b) => a.r - b.r || a.i - b.i).map((x) => x.l) : byPlace ? tops0.map((l, i) => ({ l, i, r: rankOf(l) })).sort((a, b) => a.r - b.r || a.i - b.i).map((x) => x.l) : tops0;
+  const cats = Array.from(new Set(tops.map(groupOf)));
   const allFolded = cats.every((c) => fold[`${src.title}|c|${c}`]);
 
   const lineRow = (l: CLine, kid = false) => {
@@ -305,6 +358,7 @@ function ChecklistView({ src }: { src: ChecklistSource }) {
           <div className="cl-title">{kid && <Icon name="corner" className="muted" />}<span className="cl-q">{kit ? l.qty : t}×</span> <strong>{l.name}</strong>
             {kit && <span className="tag small">KIT · {kidsOf(l).filter(lineDone).length}/{kidsOf(l).length}</span>}
             {l.extra && <span className="tag small">en plus</span>}</div>
+          {ph === 'sortie' && whereText(l) && <div className="cl-meta cl-where"><Icon name="home" />{whereText(l)}</div>}
           {(l.code || l.location || l.remark) && <div className="cl-meta">{l.code}{l.location && <span className="loc"><Icon name="pin" />{l.location}</span>}{l.remark && <span>{(l.code || l.location) ? ' · ' : ''}{l.remark}</span>}</div>}
           {l.contents && <div className="cl-meta cl-contents"><Icon name="corner" />avec : {l.contents}</div>}
           {serial && !kit && (
@@ -337,7 +391,7 @@ function ChecklistView({ src }: { src: ChecklistSource }) {
 
   const body = cats.map((cat) => {
     const rows: ReactNode[] = [];
-    for (const t of tops.filter((l) => l.cat === cat)) {
+    for (const t of tops.filter((l) => groupOf(l) === cat)) {
       if (src.kitMode && isKit(t)) {
         const self = match(t);
         const kv = (kids.get(t.key) || []).filter((x) => pass(x) && (self || match(x)));
@@ -357,7 +411,7 @@ function ChecklistView({ src }: { src: ChecklistSource }) {
       }
     }
     if (!rows.length && !(editing && !qn && filter === 'all')) return null;
-    const lv = leaves.filter((l) => (src.kitMode && l.parentKey ? src.lines.find((p) => p.key === l.parentKey)?.cat : l.cat) === cat);
+    const lv = leaves.filter((l) => { const p = src.kitMode && l.parentKey ? src.lines.find((x) => x.key === l.parentKey) : l; return !!p && groupOf(p) === cat; });
     const dn = lv.filter(lineDone).length, fk = `${src.title}|c|${cat}`, open = !fold[fk] || !!qn;
     return (
       <section key={cat} className="card checklist-cat">
@@ -387,8 +441,13 @@ function ChecklistView({ src }: { src: ChecklistSource }) {
     <>
       <PageHead title={src.title}>
         {src.backTo && <Link to={src.backTo.to}><button className="secondary"><Icon name="arrow-left" />{src.backTo.label}</button></Link>}
+        {src.projectId && src.end && av.depots.length > 1 && <button className="secondary" onClick={() => setRegroup(true)} title="Ramener à l'avance au dépôt principal le matériel rangé ailleurs"><Icon name="home" />Regrouper chez moi</button>}
         <button className="secondary" aria-label="Menu de la checklist" onClick={() => setMenu(true)}><Icon name="more" /></button>
       </PageHead>
+      {regroup && src.projectId && src.end && (
+        <RegroupModal projectId={src.projectId} label={src.label} end={src.end} lines={src.lines.filter((l) => l.equipmentId && !(l.parentKey && (() => { const p = src.lines.find((x) => x.key === l.parentKey); return !!(p?.equipmentId && isFixedKit(eqMap.get(p.equipmentId))); })())).map((l) => ({ equipmentId: l.equipmentId!, qty: l.qty }))}
+          equipment={av.equipment} units={av.units} depots={av.depots} transfers={av.transfers} onClose={() => setRegroup(false)} />
+      )}
       {src.subtitle && <div className="info">{src.subtitle}</div>}
       <div className="card checklist-scan">
         <div className="cl-phrow">
@@ -446,6 +505,14 @@ function ChecklistView({ src }: { src: ChecklistSource }) {
           <div className="seg" role="group" aria-label="Filtre">
             {([['all', 'Toutes'], ['todo', 'Restant'], ['done', 'Fait']] as [Filter, string][]).map(([v, l]) => <button key={v} type="button" aria-pressed={filter === v} onClick={() => setFilter(v)}>{l}</button>)}
           </div>
+          {(plans.length > 0 || av.depots.length > 1) && !editing && (
+            <div className="seg" role="group" aria-label="Ordre de la liste">
+              {([['cat', 'Catégories', ''], ...(av.depots.length > 1 ? [['lieu', 'Par lieu', 'Dépôt par dépôt : où aller chercher chaque article']] : []), ...(plans.length > 0 ? [['plan', 'Ordre de passage', 'Étagère par étagère, dans l\'ordre de passage du plan du dépôt']] : [])] as ['cat' | 'lieu' | 'plan', string, string][]).map(([v, l, t]) => (
+                <button key={v} type="button" aria-pressed={order === v} title={t || undefined}
+                  onClick={() => { setOrder(v); try { localStorage.setItem('fab.cl.order', v); } catch { /* stockage indisponible */ } }}>{l}</button>
+              ))}
+            </div>
+          )}
         </div>
       </div>
 
@@ -746,6 +813,7 @@ export function ProjectChecklist() {
     title: `${project.name} · ${sp.name}`,
     subtitle: `${project.number} · ${fmtDate(sp.prepStart || sp.start)} → ${fmtDate(sp.returnEnd || sp.end)}${project.venue ? ` · ${project.venue}` : ''}`,
     backTo: { to: '/projets/' + project.id, label: 'Projet' },
+    end: sp.returnEnd || sp.end,
     projectId: project.id,
     label: `Projet ${project.number} ${project.name}`,
     phase, setPhase,

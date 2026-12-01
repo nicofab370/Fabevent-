@@ -113,13 +113,6 @@ export default function GeneralTab({ d, goTab }: { d: ProjectData; goTab: (t: st
             </label>
             <Field label="Numéro"><LazyInput value={project.number} onSave={(v) => v.trim() && upd({ number: v.trim() })} /></Field>
             <Field label="Couleur"><input type="color" value={project.color || '#2563eb'} onChange={(e) => upd({ color: e.target.value })} style={{ height: 36, padding: 2 }} /></Field>
-            {depots.length > 1 && (
-              <Field label="Dépôt (emplacement de stock)" full>
-                <select value={project.depotId || depots[0].id} onChange={(e) => upd({ depotId: e.target.value })}>
-                  {depots.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-                </select>
-              </Field>
-            )}
             <Field label="Chargé de projet"><ManagerInput project={project} /></Field>
             <Field label="Référence externe (n° de commande client)" full><LazyInput value={project.externalRef} onSave={(v) => upd({ externalRef: v || undefined })} /></Field>
             <Field label="Langue des documents">
@@ -153,7 +146,7 @@ export default function GeneralTab({ d, goTab }: { d: ProjectData; goTab: (t: st
             )}
           </div>
           {client && (
-            <dl className="kv" style={{ marginTop: 10 }}>
+            <dl className="kv kv-stack" style={{ marginTop: 10 }}>
               {(client.address || client.city) && <><dt>Adresse</dt><dd>{[client.address, client.postalCode, client.city].filter(Boolean).join(', ')}</dd></>}
               {client.email && <><dt>Email</dt><dd><a href={`mailto:${client.email}`}>{client.email}</a></dd></>}
               {client.phone && <><dt>Téléphone</dt><dd><a href={`tel:${client.phone}`}>{client.phone}</a></dd></>}

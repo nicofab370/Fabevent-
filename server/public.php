@@ -8,6 +8,7 @@
  *   ?m=<jeton>   « ma fiche » : un technicien déjà dans ta base met à jour ses coordonnées (modifs « à relire » dans FabEvent)
  *   ?d=<jeton>   devis : le client accepte / refuse en ligne (statut « accepté » = projet confirmé), ou demande une modification ;
  *                chaque ouverture est comptée (vues, historique) ; mot de passe facultatif ; devis « hors ligne » = lien coupé
+ *   ?o=<jeton>   propriétaire de matériel : voit son matériel et quand il est utilisé, bloque ses dates (au plus ce qui est à lui)
  *   ?cal=<jeton> agenda d'un technicien (abonnement iCal : ses postes, « [Option] » tant que non confirmé)
  *   ?agenda=<jeton> page d'abonnement à cet agenda (Google, iPhone/Mac, Outlook)
  *   ?pw=<jeton>  mot de passe oublié : formulaire de nouveau mot de passe (jeton à usage unique, 2 h,
@@ -192,6 +193,19 @@ if (($_GET['action'] ?? '') === 'reset_request' && $post) {
     $raw = (string)file_get_contents('php://input');
     $b = json_decode($raw, true);
     $email = strtolower(trim((string)(is_array($b) ? ($b['email'] ?? '') : ($_POST['email'] ?? ''))));
+    // invitation (nouvel utilisateur d'une base, demandée par un administrateur connecté) : texte d'accueil, lien valable 7 jours
+    $inviteWs = is_array($b) ? fe_ws((string)($b['invite'] ?? '')) : null;
+    $inviter = null;
+    if ($inviteWs) {
+        $acct = fe_account_session();
+        $s0 = fe_session($inviteWs);
+        // invitation : par un administrateur de la base ; l'administrateur du serveur seulement pour la base qu'il vient de créer
+        // (aucun utilisateur ne s'y est encore connecté)
+        $fresh = false;
+        if (!$s0 && fe_super_admin($acct)) { $q0 = $db->prepare("SELECT COUNT(*) FROM changes WHERE space = ? AND tbl <> 'users'"); $q0->execute([fe_key($inviteWs)]); $fresh = !(int)$q0->fetchColumn(); }
+        if (($s0 && ($s0['role'] ?? '') === 'admin') || $fresh) $inviter = $s0['name'] ?? ($acct['name'] ?? '');
+        else $inviteWs = null;
+    }
     $out = ['ok' => true];
     if ($email !== '' && filter_var($email, FILTER_VALIDATE_EMAIL)) {
         $q = $db->prepare("SELECT space, id, data FROM changes WHERE tbl = 'users' AND data LIKE ? ORDER BY seq DESC LIMIT 20");
@@ -199,10 +213,11 @@ if (($_GET['action'] ?? '') === 'reset_request' && $post) {
         $found = null;
         foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $r) {
             $d = json_decode((string)$r['data'], true);
-            if (is_array($d) && strtolower((string)($d['email'] ?? '')) === $email && !empty($d['active']) && !empty($d['passHash'])) { $found = ['space' => $r['space'], 'id' => $r['id'], 'data' => $d]; break; }
+            // comptes v2 : un utilisateur ajouté par email n'a pas encore de mot de passe (il le crée avec ce lien)
+            if (is_array($d) && strtolower((string)($d['email'] ?? '')) === $email && !empty($d['active']) && !fe_base_deleted(substr((string)$r['space'], strlen(FE_SPACE) + 1))) { $found = ['space' => $r['space'], 'id' => $r['id'], 'data' => $d]; break; }
         }
         if ($found) {
-            $db->exec("DELETE FROM reset_tokens WHERE used = 1 OR created < '" . gmdate('Y-m-d\TH:i:s', time() - 7200) . "'");
+            $db->exec("DELETE FROM reset_tokens WHERE used = 1 OR created < '" . gmdate('Y-m-d\TH:i:s', time() - 7 * 86400) . "'");
             $tok = bin2hex(random_bytes(24));
             $db->prepare('INSERT INTO reset_tokens (token, space, user_id, email, created, used) VALUES (?, ?, ?, ?, ?, 0)')
                 ->execute([$tok, $found['space'], $found['id'], $email, now_u()]);
@@ -211,8 +226,17 @@ if (($_GET['action'] ?? '') === 'reset_request' && $post) {
             $base = $scheme . '://' . $host . strtok((string)($_SERVER['REQUEST_URI'] ?? ''), '?');
             $link = $base . '?pw=' . $tok;
             $name = trim((string)($found['data']['name'] ?? ''));
+            if ($name === $email) $name = '';
             $text = "Bonjour" . ($name !== '' ? " $name" : '') . ",\n\nTu as demandé à réinitialiser le mot de passe de ton compte FabEvent ($email).\nOuvre ce lien dans les 2 heures (il ne sert qu'une seule fois) :\n$link\n\nSi tu n'es pas à l'origine de cette demande, ignore ce message : ton mot de passe ne change pas.\n\nFabEvent";
-            $r = send_mail_simple($email, 'FabEvent — réinitialisation de ton mot de passe', $text);
+            if ($inviteWs) {
+                $baseName = fe_base_name($inviteWs);
+                $app = $scheme . '://' . $host . preg_replace('#/api/[^/]*$#', '/', strtok((string)($_SERVER['REQUEST_URI'] ?? ''), '?'));
+                $text = "Bonjour" . ($name !== '' ? " $name" : '') . ",\n\n" . ($inviter ? "$inviter t'a" : "Tu as été") . " ajouté(e) à la base « $baseName » sur FabEvent ($email).\n"
+                    . (fe_account($email) && (string)fe_account($email)['pass'] !== '' ? "Connecte-toi avec ton compte habituel : la base apparaît d'elle-même.\n$app\n" : "Crée ton mot de passe avec ce lien (valable 7 jours, une seule fois) :\n$link\n\nEnsuite, connecte-toi sur $app\n")
+                    . "\nFabEvent";
+                $db->prepare('UPDATE reset_tokens SET created = ? WHERE token = ?')->execute([gmdate('Y-m-d\TH:i:s', time() + 7 * 86400 - 7200) . '.000Z', $tok]);
+            }
+            $r = send_mail_simple($email, $inviteWs ? 'FabEvent — invitation à la base « ' . fe_base_name($inviteWs) . ' »' : 'FabEvent — réinitialisation de ton mot de passe', $text);
             if (!$r['ok']) $out = ['ok' => false, 'error' => 'mail_failed', 'detail' => (string)($r['error'] ?? '')];
         }
     }
@@ -413,6 +437,122 @@ if (isset($_GET['r'])) {
         . (count($posts) > 1 ? '<p class="m" style="margin-top:0">Décoche les postes où tu n\'es pas disponible.</p>' : '') . $list
         . '<label for="note">Un mot (facultatif)</label><textarea id="note" name="note" maxlength="500" placeholder="ex. dispo seulement à partir de 14 h">' . h($r['note'] ?? '') . '</textarea>'
         . '<button class="ok" name="answer" value="oui">' . ICO_CHECK . 'Je suis disponible</button><button class="ko" name="answer" value="non">' . ICO_X . 'Je ne suis pas disponible</button></form>');
+}
+
+/* ================= lien d'un propriétaire de matériel ================= */
+/*
+ * ?o=<jeton> : le propriétaire voit son matériel et les périodes où il est utilisé (fiche publiée par
+ * FabEvent, sans client ni projet), et bloque les dates où il s'en sert. Il ne bloque que son matériel,
+ * au plus ce qui est à lui, et pas sur des dates où il est déjà utilisé.
+ */
+if (isset($_GET['o'])) {
+    $tok = (string)$_GET['o'];
+    if (!preg_match('/^[A-Za-z0-9]{20,64}$/', $tok)) page('Lien invalide', '<h1>Lien invalide</h1><p class="m">Vérifie que le lien est complet.</p>', 404);
+    $row = find_row($db, 'ownerPortals', 'token', $tok);
+    if (!$row) page('Lien expiré', '<h1>Lien introuvable</h1><p class="m">Ce lien a été coupé. Contacte la personne qui gère ton matériel.</p>', 404);
+    $P = $row['data'];
+    $space = $row['space'];
+    $gear = [];
+    foreach ((array)($P['gear'] ?? []) as $g) $gear[(string)$g['id']] = ['name' => (string)$g['name'], 'qty' => (int)$g['qty']];
+    $busy = is_array($P['busy'] ?? null) ? $P['busy'] : [];
+    $company = (string)($P['company'] ?? '');
+    $first = explode(' ', (string)($P['ownerName'] ?? ''))[0];
+    // ses blocages (enregistrés par lui ou pour lui)
+    $loadBlocks = function () use ($db, $space, $P): array {
+        $q = $db->prepare("SELECT id, data FROM changes WHERE space = ? AND tbl = 'ownerBlocks' AND data IS NOT NULL");
+        $q->execute([$space]);
+        $out = [];
+        foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $r) {
+            $d = json_decode((string)$r['data'], true);
+            if (is_array($d) && (string)($d['ownerId'] ?? '') === (string)$P['ownerId']) $out[(string)$r['id']] = $d;
+        }
+        uasort($out, fn($a, $b) => strcmp((string)$a['start'], (string)$b['start']));
+        return $out;
+    };
+    $blocks = $loadBlocks();
+    $over = fn(string $s1, string $e1, string $s2, string $e2): bool => $s1 < $e2 && $s2 < $e1;
+    $msg = '';
+    $form = ['start' => '', 'end' => '', 'note' => '', 'q' => []];
+
+    if ($post) {
+        if (!hash_equals($tok, (string)($_POST['t'] ?? ''))) page('Erreur', '<h1>Erreur</h1>', 400);
+        $action = (string)($_POST['action'] ?? '');
+        if ($action === 'del') {
+            $bid = (string)($_POST['b'] ?? '');
+            if (isset($blocks[$bid]) && ($blocks[$bid]['by'] ?? '') === 'proprietaire') {
+                $db->prepare('INSERT OR REPLACE INTO changes (space, tbl, id, data, u, who) VALUES (?, ?, ?, NULL, ?, ?)')->execute([$space, 'ownerBlocks', $bid, now_u(), 'public']);
+                $msg = '<div class="msg ok">Dates retirées.</div>';
+                $blocks = $loadBlocks();
+            }
+        } elseif ($action === 'block') {
+            $re = '/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/';
+            $start = (string)($_POST['start'] ?? ''); $end = (string)($_POST['end'] ?? '');
+            $note = mb_substr(trim((string)($_POST['note'] ?? '')), 0, 200);
+            $all = !empty($_POST['all']);
+            $lines = [];
+            foreach ($gear as $id => $g) {
+                $n = $all ? $g['qty'] : max(0, (int)($_POST['q'][$id] ?? 0));
+                if ($n > 0) $lines[] = ['equipmentId' => $id, 'qty' => min($n, $g['qty'])];
+            }
+            $form = ['start' => $start, 'end' => $end, 'note' => $note, 'q' => array_column($lines, 'qty', 'equipmentId')];
+            $err = [];
+            if (!preg_match($re, $start) || !preg_match($re, $end) || $start >= $end) $err[] = 'Choisis une date de début et une date de fin (la fin après le début).';
+            if (!$lines) $err[] = 'Indique au moins un article et sa quantité.';
+            if (!$err) {
+                // déjà utilisé sur ces dates (par les projets ou par un autre blocage) : pas plus que ce qui est à lui
+                foreach ($lines as $l) {
+                    $id = $l['equipmentId'];
+                    $used = 0; $when = [];
+                    foreach ($busy as $b) if ((string)$b['equipmentId'] === $id && $over($start, $end, (string)$b['start'], (string)$b['end'])) { $used += (int)$b['qty']; $when[] = fdate((string)$b['start']) . ' → ' . fdate((string)$b['end']); }
+                    foreach ($blocks as $b) foreach ((array)($b['lines'] ?? []) as $x) if ((string)$x['equipmentId'] === $id && $over($start, $end, (string)$b['start'], (string)$b['end'])) $used += (int)$x['qty'];
+                    if ($used + $l['qty'] > $gear[$id]['qty']) {
+                        $free = max(0, $gear[$id]['qty'] - $used);
+                        $err[] = h($gear[$id]['name']) . ' : ' . ($free ? 'seulement ' . $free . ' libre(s)' : 'déjà utilisé(s)') . ' sur ces dates' . ($when ? ' (' . h($company) . ' : ' . implode(', ', array_map('h', $when)) . ')' : '') . '. Contacte ' . h($company) . ' pour en parler.';
+                    }
+                }
+            }
+            if ($err) $msg = '<div class="msg ko">' . implode('<br>', $err) . '</div>';
+            else {
+                $id = rid(); $now = now_u();
+                put_row($db, $space, 'ownerBlocks', $id, ['id' => $id, 'createdAt' => $now, 'ownerId' => (string)$P['ownerId'], 'start' => $start, 'end' => $end, 'note' => $note ?: null, 'lines' => $lines, 'by' => 'proprietaire']);
+                $msg = '<div class="msg ok">C\'est noté : ce matériel est bloqué pour toi du ' . fdate($start) . ' au ' . fdate($end) . '. ' . h($company) . ' est prévenu.</div>';
+                $form = ['start' => '', 'end' => '', 'note' => '', 'q' => []];
+                $blocks = $loadBlocks();
+            }
+        }
+    }
+
+    $today = date('Y-m-d');
+    $gearHtml = '';
+    foreach ($gear as $g) $gearHtml .= '<div class="row"><label><b>' . h($g['name']) . '</b></label><span class="m" style="margin-left:auto">' . $g['qty'] . '</span></div>';
+    $busyHtml = '';
+    foreach ($busy as $b) if (substr((string)$b['end'], 0, 10) >= $today && isset($gear[(string)$b['equipmentId']]))
+        $busyHtml .= '<div class="row"><label>' . fdate((string)$b['start']) . ' → ' . fdate((string)$b['end']) . '<br><span class="m">' . (int)$b['qty'] . ' × ' . h($gear[(string)$b['equipmentId']]['name']) . '</span></label></div>';
+    $blocksHtml = '';
+    foreach ($blocks as $bid => $b) {
+        if (substr((string)$b['end'], 0, 10) < $today) continue;
+        $what = implode(', ', array_map(fn($x) => (int)$x['qty'] . ' × ' . h($gear[(string)$x['equipmentId']]['name'] ?? '?'), (array)($b['lines'] ?? [])));
+        $del = ($b['by'] ?? '') === 'proprietaire'
+            ? '<form method="post" action="' . $self . '" style="margin-left:auto"><input type="hidden" name="t" value="' . h($tok) . '"><input type="hidden" name="action" value="del"><input type="hidden" name="b" value="' . h($bid) . '"><button class="ko" style="width:auto;margin:0;padding:6px 10px">Retirer</button></form>'
+            : '<span class="m" style="margin-left:auto;font-size:13px">noté par ' . h($company) . '</span>';
+        $blocksHtml .= '<div class="row"><label>' . fdate((string)$b['start']) . ' → ' . fdate((string)$b['end']) . '<br><span class="m">' . $what . (!empty($b['note']) ? ' · ' . h($b['note']) : '') . '</span></label>' . $del . '</div>';
+    }
+    $qtyHtml = '';
+    foreach ($gear as $id => $g) $qtyHtml .= '<div class="row"><label for="q' . h($id) . '" style="flex:1">' . h($g['name']) . ' <span class="m">(' . $g['qty'] . ')</span></label>'
+        . '<input id="q' . h($id) . '" name="q[' . h($id) . ']" type="number" min="0" max="' . $g['qty'] . '" step="1" value="' . (int)($form['q'][$id] ?? 0) . '" style="width:80px;height:auto"></div>';
+
+    page('Ton matériel — ' . $company, '<h1>Ton matériel chez ' . h($company) . '</h1><div class="m">Bonjour ' . h($first) . ' : ici, tu vois ton matériel, les dates où ' . h($company) . ' l\'utilise, et tu bloques les dates où tu t\'en sers.</div>'
+        . $msg
+        . '<div class="c"><h2 style="margin:0 0 6px;font-size:17px">Ton matériel</h2>' . ($gearHtml ?: '<p class="m">Aucun article pour l\'instant.</p>') . '</div>'
+        . '<div class="c"><h2 style="margin:0 0 6px;font-size:17px">Quand ' . h($company) . ' l\'utilise</h2>' . ($busyHtml ?: '<p class="m">Rien de prévu pour l\'instant.</p>') . '</div>'
+        . '<div class="c"><h2 style="margin:0 0 6px;font-size:17px">Tes dates</h2>' . ($blocksHtml ?: '<p class="m">Aucune date bloquée.</p>') . '</div>'
+        . ($gear ? '<form method="post" action="' . $self . '" class="c"><h2 style="margin:0 0 6px;font-size:17px">Bloquer mon matériel</h2><input type="hidden" name="t" value="' . h($tok) . '"><input type="hidden" name="action" value="block">'
+            . '<label for="start">Du</label><input id="start" name="start" type="datetime-local" required value="' . h($form['start']) . '">'
+            . '<label for="end">Au</label><input id="end" name="end" type="datetime-local" required value="' . h($form['end']) . '">'
+            . '<label for="note">Pour quoi (facultatif)</label><input id="note" name="note" maxlength="200" value="' . h($form['note']) . '" placeholder="ex. mon festival">'
+            . '<label class="chk"><input type="checkbox" name="all" value="1"> Tout mon matériel</label>'
+            . '<p class="m" style="margin:10px 0 0">Ou choisis les quantités :</p>' . $qtyHtml
+            . '<button class="ok">' . ICO_CHECK . 'Bloquer ces dates</button></form>' : ''));
 }
 
 /* ================= formulaire d'inscription ================= */

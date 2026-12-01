@@ -55,6 +55,7 @@ export const DOC_CSS = `
 .doc.t-sobre .d-card,.doc.t-sobre .subtotal span,.doc.t-sobre .deposit{background:none;border:1px solid #ddd}
 .doc.t-sobre th{background:#f4f4f4;color:#111}.doc.t-sobre tbody tr:nth-child(even) td{background:none}
 .doc.t-sobre tr.grp td{background:#fafafa!important;color:#111}
+.doc tr.cat-total td.n{text-transform:none;letter-spacing:0;font-size:13px}
 .doc.t-sobre .totals{background:none}.doc.t-sobre .totals tr.grand td{background:none!important;color:#111;border-top:2px solid var(--accent)}
 .doc [data-bloc]{border-radius:6px;transition:outline-color .15s}
 .doc.marking [data-bloc]{cursor:pointer;outline:2px solid transparent;outline-offset:4px}
@@ -246,7 +247,9 @@ function Rooms({ doc, st }: { doc: Doc; st: DocStyle }) {
   const showPrices = !s.hidePrices;
   const isPacking = doc.type === 'bon_sortie';
   const isRoadmap = doc.type === 'feuille_route';
-  const summaryOnly = showPrices && st.hideEquipmentDetail;
+  /** devis « prix par catégorie » : articles sans prix, total de chaque catégorie sur sa ligne de titre */
+  const byCat = showPrices && doc.priceMode === 'categories' && !isPacking && !isRoadmap;
+  const summaryOnly = showPrices && st.hideEquipmentDetail && !byCat;
   const priceCols = 1 + (st.showFactor ? 1 : 0) + (st.showDiscount ? 1 : 0) + 1;
   return (
     <>
@@ -275,6 +278,31 @@ function Rooms({ doc, st }: { doc: Doc; st: DocStyle }) {
               const splitOpts = !isPacking && !isRoadmap;
               const mainLines = splitOpts ? eqLines.filter((l) => !l.optional) : eqLines;
               const optLines = splitOpts ? eqLines.filter((l) => l.optional) : [];
+              const catTable = (lines: typeof eqLines) => {
+                const rows = arrangeLines(lines, st.groupBy || 'groupe');
+                if (rows.length && !rows.some((x) => x.head)) rows[0].head = tr(doc, 'equipment');
+                // total de chaque catégorie : ses lignes jusqu'au titre suivant
+                const totals: number[] = [];
+                rows.forEach((x) => { if (x.head || !totals.length) totals.push(0); totals[totals.length - 1] += x.l.kid ? 0 : x.l.total; });
+                let k = -1;
+                return (
+                  <table className="by-cat">
+                    <thead><tr><th className="n">{tr(doc, 'qty')}</th><th>{tr(doc, 'item')}</th><th className="n">{tr(doc, 'totalExcl')}</th></tr></thead>
+                    <tbody>
+                      {rows.map(({ l, head }, j) => { if (head || k < 0) k++; return (<Fragment key={j}>
+                        {head && <tr className="grp cat-total"><td colSpan={2}>{head}</td><td className="n">{money(totals[k])}</td></tr>}
+                        <tr className={l.kid ? 'kid' : undefined}>
+                          <td className="n">{l.qty}</td>
+                          <td className={l.kid ? 'kid' : undefined} style={l.kid ? { paddingLeft: 22 } : undefined}>{l.kid && <span className="muted">⌐ </span>}{l.name}{st.showCode && l.code && <span className="muted"> ({l.code})</span>}
+                            {l.periods && <div className="muted" style={{ fontSize: '0.85em' }}>{l.periods}</div>}
+                            {l.remark && <div className="muted" style={{ fontSize: '0.85em' }}>{l.remark}</div>}</td>
+                          <td />
+                        </tr>
+                      </Fragment>); })}
+                    </tbody>
+                  </table>
+                );
+              };
               const table = (lines: typeof eqLines) => (
                 <table>
                   <thead>
@@ -316,7 +344,7 @@ function Rooms({ doc, st }: { doc: Doc; st: DocStyle }) {
                 </table>
               );
               return <>
-                {!summaryOnly && mainLines.length > 0 && <><h3>{tr(doc, 'equipment')}</h3>{table(mainLines)}</>}
+                {!summaryOnly && mainLines.length > 0 && <><h3>{tr(doc, 'equipment')}</h3>{byCat ? catTable(mainLines) : table(mainLines)}</>}
                 {optLines.length > 0 && (
                   <div className="doc-options">
                     <h3>{tr(doc, 'options')}</h3>

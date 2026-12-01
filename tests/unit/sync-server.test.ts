@@ -51,6 +51,8 @@ function totp(secretB32: string, t = Date.now()) {
 describe.skipIf(!hasPhp)('serveur FabEvent autonome (auth.php + sync.php)', () => {
   const nico = new Agent();
   const collegue = new Agent();
+  /** Nico connecté (mot de passe changé en « nouveau » plus haut) : administrateur de la base principale = du serveur */
+  const nico2 = async () => { const a = new Agent(); await a.auth('login', { email: 'nico@exemple.org', password: 'nouveau' }); return a; };
 
   beforeAll(async () => {
     data = mkdtempSync(join(tmpdir(), 'fabsync-'));
@@ -178,7 +180,7 @@ describe.skipIf(!hasPhp)('serveur FabEvent autonome (auth.php + sync.php)', () =
     expect((await x.auth('login', { ws: 'principal', email: 'double@exemple.org', password: 'ancien' })).status).toBe(401);
     expect((await x.auth('recover', { ws: 'principal', email: 'personne@exemple.org', code, password: 'nouveau1' })).status).toBe(404);
   });
-  it('plusieurs bases avec le même email : même mot de passe = bases ouvertes ensemble ; autre mot de passe = jamais', async () => {
+  it('comptes v2 : un compte par email ; toutes les bases où l’email est utilisateur s’ouvrent à la connexion', async () => {
     // une 3e base, gérée par quelqu'un d'autre, avec le même email mais un autre mot de passe
     const autre = new Agent();
     expect((await autre.auth('login', { ws: 'autrebase', email: 'autre@exemple.org', password: 'motdepasse' })).status).toBe(200);
@@ -187,14 +189,64 @@ describe.skipIf(!hasPhp)('serveur FabEvent autonome (auth.php + sync.php)', () =
     const me = new Agent();
     const r = await me.auth('login', { ws: 'principal', email: 'double@exemple.org', password: 'nouveau1' });
     expect(r.status).toBe(200);
-    expect(r.json.bases.map((b: { ws: string }) => b.ws).sort()).toEqual(['autrebase', 'principal']);
+    // la base où l'email a été ajouté s'ouvre aussi (l'appartenance suffit : c'est le mot de passe du COMPTE qui compte)
+    expect(r.json.bases.map((b: { ws: string }) => b.ws).sort()).toEqual(['autrebase', 'principal', 'troisieme']);
     expect((await me.sync('ping', undefined, '&ws=autrebase')).status).toBe(200); // sans se reconnecter
-    expect((await me.sync('ping', undefined, '&ws=troisieme')).status).toBe(401); // autre mot de passe : fermé
+    expect((await me.sync('ping', undefined, '&ws=troisieme')).status).toBe(200);
+    // le mot de passe de la fiche créée ailleurs ne donne PAS accès au compte
+    expect((await new Agent().auth('login', { email: 'double@exemple.org', password: 'autre-mdp' })).status).toBe(401);
     const list = await me.auth('bases');
     expect(list.json.bases.find((b: { ws: string }) => b.ws === 'autrebase')).toMatchObject({ userId: 'dup-0002', role: 'admin' });
     // se déconnecter ferme toutes les bases
     await me.auth('logout', { ws: 'principal', all: true });
     expect((await me.sync('ping', undefined, '&ws=autrebase')).status).toBe(401);
+  });
+  it('comptes v2 : reprise d’un ancien compte refusée si une autre fiche du même email a un autre mot de passe', async () => {
+    const u = '2030-04-01T10:00:00Z';
+    await nico2().then((n) => n.sync('push', { ws: 'principal', changes: [{ t: 'users', id: 'vieux-1', d: { id: 'vieux-1', name: 'Vieux', email: 'vieux@exemple.org', salt, passHash: hash('vrai'), role: 'warehouse', active: true, updatedAt: u }, u }] }));
+    const autre = new Agent();
+    await autre.auth('login', { email: 'autre@exemple.org', password: 'motdepasse' });
+    await autre.sync('push', { ws: 'autrebase', changes: [{ t: 'users', id: 'vieux-2', d: { id: 'vieux-2', name: 'Faux', email: 'vieux@exemple.org', salt, passHash: hash('pirate'), role: 'admin', active: true, updatedAt: u }, u }] });
+    expect((await new Agent().auth('login', { email: 'vieux@exemple.org', password: 'pirate' })).status).toBe(401);
+    expect((await new Agent().auth('login', { email: 'vieux@exemple.org', password: 'vrai' })).status).toBe(401); // fiches discordantes : réinitialiser le mot de passe
+  });
+  it('comptes v2 : base créée et attribuée par l’administrateur du serveur (qui n’en voit rien), utilisateur ajouté par son administrateur, compte sans base, suppression', async () => {
+    const boss = await nico2();
+    const acc = await boss.auth('account');
+    expect(acc.json.account.superAdmin).toBe(true);
+    expect((await boss.auth('admin_create', { ws: 'paul', name: 'Paul SPRL', email: 'paul@exemple.org', userName: 'Paul' })).status).toBe(200);
+    expect((await boss.auth('admin_create', { ws: 'paul', name: 'Doublon', email: 'x@exemple.org' })).status).toBe(409);
+    // l'administrateur du serveur ne voit que le nom des bases, et n'entre pas dans celle d'une autre société
+    const list = (await boss.auth('admin_bases')).json.bases as Record<string, unknown>[];
+    expect(Object.keys(list.find((b) => b.ws === 'paul')!).sort()).toEqual(['created', 'mine', 'name', 'ws']);
+    expect((await boss.auth('admin_member', { ws: 'paul', email: 'nico@exemple.org', name: 'Moi', role: 'admin' })).status).toBe(403);
+    expect((await boss.sync('pull', undefined, '&ws=paul&since=0')).status).toBe(401);
+    // pas administrateur du serveur : refusé
+    const autre = new Agent();
+    await autre.auth('login', { email: 'autre@exemple.org', password: 'motdepasse' });
+    expect((await autre.auth('admin_bases')).status).toBe(403);
+    expect((await autre.auth('delete_base', { ws: 'paul', confirm: 'paul' })).status).toBe(403);
+    // Paul crée son mot de passe (comme avec le lien d'invitation) puis se connecte : sa base s'ouvre
+    // (les essais ratés des tests précédents atteignent la limite par adresse : remise à zéro)
+    spawnSync('php', ['-r', `require '${resolve('server/_fabevent.php')}'; fe_db()->exec('DELETE FROM login_fails');`], { env: { ...process.env, FABEVENT_DATA: data } });
+    await new Agent().auth('recover', { email: 'paul@exemple.org', code: readFileSync(join(data, 'code-installation.txt'), 'utf8').trim(), password: 'paul123' });
+    const paul = new Agent();
+    const lp = await paul.auth('login', { email: 'paul@exemple.org', password: 'paul123' });
+    expect(lp.json.bases.map((b: { ws: string }) => b.ws)).toEqual(['paul']);
+    expect(lp.json.user).toBeNull(); // aucune base demandée
+    expect((await paul.sync('ping', undefined, '&ws=paul')).status).toBe(200);
+    expect((await paul.sync('ping', undefined, '&ws=principal')).status).toBe(401);
+    // l'administrateur de la base ajoute ses utilisateurs par email
+    expect((await paul.auth('admin_member', { ws: 'paul', email: 'lea2@exemple.org', name: 'Léa', role: 'warehouse' })).status).toBe(200);
+    // la base principale ne se supprime pas ; une base demande sa confirmation
+    expect((await boss.auth('delete_base', { ws: 'principal', confirm: 'principal' })).status).toBe(400);
+    expect((await boss.auth('delete_base', { ws: 'paul', confirm: 'non' })).status).toBe(400);
+    expect((await boss.auth('delete_base', { ws: 'paul', confirm: 'paul' })).status).toBe(200);
+    // supprimée : ses appareils reçoivent 410 (ils effacent leur copie), le compte n'a plus de base
+    expect((await paul.sync('pull', undefined, '&ws=paul&since=0')).status).toBe(410);
+    const after = await paul.auth('account');
+    expect(after.json.bases).toEqual([]);
+    expect((await boss.auth('admin_bases')).json.bases.some((b: { ws: string }) => b.ws === 'paul')).toBe(false);
   });
   it('recherche par n° de TVA (lookup.php) : réservée aux comptes connectés, n° vérifié', async () => {
     expect((await new Agent().req('lookup.php', 'x', undefined, '&vat=BE0417497106')).status).toBe(401);

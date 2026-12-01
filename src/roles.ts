@@ -3,7 +3,7 @@ import type { CustomRole, Permission, Role, User } from './types';
 /** Pages accessibles par rôle (préfixes de routes). */
 const ROLE_PATHS: Record<Role, string[]> = {
   admin: ['/'],
-  warehouse: ['/entrepot', '/checklists', '/inventaire', '/materiel', '/transferts', '/penuries', '/q/'],
+  warehouse: ['/entrepot', '/checklists', '/inventaire', '/materiel', '/plans', '/transferts', '/penuries', '/q/'],
   subcontractor: ['/attribution', '/planning', '/materiel', '/q/'],
 };
 export const ROLE_DEFAULT: Record<Role, string> = { admin: '/', warehouse: '/entrepot', subcontractor: '/attribution' };

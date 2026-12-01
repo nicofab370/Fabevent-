@@ -17,15 +17,16 @@ export const newSalt = () => uid() + uid();
 export async function createUser(name: string, email: string, pass: string, role: Role, personId?: string): Promise<User> {
   const mail = email.trim().toLowerCase();
   if (await db.users.where({ email: mail }).count()) throw new Error('Cette adresse email est déjà utilisée.');
-  const salt = newSalt();
-  const u: User = { id: uid(), createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), name: name.trim(), email: mail, salt, passHash: await hashPass(pass, salt), role, personId: personId || undefined, active: true };
+  // sans mot de passe (comptes v2 : ajouté par email, il se connecte avec le mot de passe de son compte)
+  const salt = pass ? newSalt() : '';
+  const u: User = { id: uid(), createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), name: name.trim(), email: mail, salt, passHash: pass ? await hashPass(pass, salt) : '', role, personId: personId || undefined, active: true };
   await db.users.put(u);
   return u;
 }
 
 export async function verifyUser(email: string, pass: string): Promise<User | null> {
   const u = await db.users.where({ email: email.trim().toLowerCase() }).first();
-  if (!u || !u.active) return null;
+  if (!u || !u.active || !u.passHash || !pass) return null;
   return (await hashPass(pass, u.salt)) === u.passHash ? u : null;
 }
 

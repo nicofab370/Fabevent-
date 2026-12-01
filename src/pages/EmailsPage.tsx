@@ -3,7 +3,6 @@
  * Aussi en section dans les fiches (contact, technicien, projet) via <MailHistory>.
  */
 import { useLiveQuery } from 'dexie-react-hooks';
-import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Empty, PageHead } from '../components/ui';
 import { inPreset, PeriodFilter } from '../components/PeriodFilter';
@@ -11,6 +10,7 @@ import { db } from '../db';
 import { MAIL_KINDS } from '../mailer';
 import type { MailLog } from '../types';
 import { fmtDate } from '../utils';
+import { useFilter } from '../filterMemory';
 
 function Rows({ list, compact }: { list: MailLog[]; compact?: boolean }) {
   return (
@@ -41,9 +41,9 @@ export function MailHistory({ contactId, personId, projectId, email }: { contact
 
 export default function EmailsPage() {
   const all = useLiveQuery(() => db.mails.orderBy('createdAt').reverse().toArray(), []) || [];
-  const [q, setQ] = useState('');
-  const [period, setPeriod] = useState('');
-  const [failed, setFailed] = useState(false);
+  const [q, setQ] = useFilter('emails.q', '');
+  const [period, setPeriod] = useFilter('emails.period', '');
+  const [failed, setFailed] = useFilter('emails.failed', false);
   const list = all.filter((m) => (!failed || !m.ok) && inPreset(period, m.createdAt, m.createdAt) && (!q || [m.subject, ...m.to, ...(m.cc || [])].join(' ').toLowerCase().includes(q.toLowerCase())));
   return (
     <>

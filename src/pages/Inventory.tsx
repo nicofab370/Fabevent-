@@ -15,6 +15,9 @@ import { AssociateModal, stockMove } from './Checklist';
 import { Icon } from '../components/Icon';
 import { CategoryOptions } from '../components/CategoryOptions';
 import { categoryLabel, inCategory } from '../categories';
+import { findShelf, floorName, placeRank, placeText, shelfRoute, sortPlans } from '../plans';
+import { ArticlePlace } from '../components/ArticlePlace';
+import { ownedQty, stockLots } from '../lots';
 
 /*
  * Inventaire — repris de l'Inventaire FABRI.live (sitefab/inventaire), désormais natif :
@@ -44,7 +47,7 @@ const key = (depot: string) => `fab.inv.${currentWorkspace()}.${depot}`;
 const load = (depot: string): Session => { try { return { ...emptySession(), ...JSON.parse(localStorage.getItem(key(depot)) || '{}') }; } catch { return emptySession(); } };
 const UIKEY = 'fab.inv.ui';
 type View = 'all' | 'todo' | 'diff';
-const loadUi = (): { view: View; cat: string; burst: boolean } => { try { return { view: 'all', cat: '', burst: true, ...JSON.parse(localStorage.getItem(UIKEY) || '{}') }; } catch { return { view: 'all', cat: '', burst: true }; } };
+const loadUi = (): { view: View; cat: string; burst: boolean; shelf?: string } => { try { return { view: 'all', cat: '', burst: true, ...JSON.parse(localStorage.getItem(UIKEY) || '{}') }; } catch { return { view: 'all', cat: '', burst: true }; } };
 const signed = (n: number) => (n > 0 ? `+${n}` : n < 0 ? `−${-n}` : '0');
 const norm = (s?: string) => (s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 const partsOf = (s: Session, id: string) => (s.parts?.[id]?.length ? s.parts[id] : s.counted[id] !== undefined ? [s.counted[id]] : []);
@@ -77,6 +80,7 @@ export default function Inventory() {
   useEffect(() => { setSes(load(depot)); }, [depot]);
   useEffect(() => { try { localStorage.setItem(key(depot), JSON.stringify(ses)); } catch { /* sans stockage */ } }, [ses, depot]);
   const [ui, setUi] = useState(loadUi);
+  const plans = useLiveQuery(() => db.plans.toArray(), []) || [];
   const setUiP = (p: Partial<typeof ui>) => setUi((o) => { const n = { ...o, ...p }; try { localStorage.setItem(UIKEY, JSON.stringify(n)); } catch { /* sans stockage */ } return n; });
   const found = new Set(ses.found);
   const [code, setCode] = useState('');
@@ -233,7 +237,10 @@ export default function Inventory() {
 
   /* ---------- liste ---------- */
   const qn = norm(q);
-  const inScope = (e: Equipment) => inCategory(cats, e.categoryId, ui.cat);
+  // étagère choisie (« plan:étagère ») ou « sans place » : inventaire zone par zone
+  const shelfKey = (e: Equipment) => (e.place ? `${e.place.planId}:${e.place.shelfId}` : 'none');
+  const inShelf = (e: Equipment) => !ui.shelf || shelfKey(e) === ui.shelf || (ui.shelf === 'none' && !findShelf(plans, e.place));
+  const inScope = (e: Equipment) => inCategory(cats, e.categoryId, ui.cat) && inShelf(e);
   const scope = items.filter(inScope);
   const counted = scope.filter((e) => countOf(e) !== undefined);
   const diffs = items.filter((e) => stateOf(e) === 'diff');
@@ -241,15 +248,19 @@ export default function Inventory() {
   const match = (e: Equipment) => !qn || norm([e.name, e.code, e.barcode, e.location, ...(e.extraCodes || [])].join(' ')).includes(qn);
   const rows = [...scope.filter((e) => ui.view === 'all' || stateOf(e) === ui.view), ...(ui.view === 'all' ? kits.filter(inScope) : [])].filter(match);
   const catName = (id?: string) => categoryLabel(cats, id) || 'Sans catégorie';
-  rows.sort((a, b) => catName(a.categoryId).localeCompare(catName(b.categoryId), 'fr') || Number(!!a.isKit) - Number(!!b.isKit)
+  // une étagère choisie : rangé case par case (niveau, case) dans l'ordre de passage
+  const byShelf = !!ui.shelf && ui.shelf !== 'none';
+  const groupName = (e: Equipment) => { if (!byShelf) return catName(e.categoryId); const f = findShelf(plans, e.place); return f ? placeText(plans, f.plan, f.shelf, e.place!) : catName(e.categoryId); };
+  rows.sort((a, b) => (byShelf ? placeRank(plans, a.place) - placeRank(plans, b.place) : 0) || catName(a.categoryId).localeCompare(catName(b.categoryId), 'fr') || Number(!!a.isKit) - Number(!!b.isKit)
     || (a.code || '').localeCompare(b.code || '', 'fr', { numeric: true }) || a.name.localeCompare(b.name, 'fr'));
   const groups: { name: string; list: Equipment[] }[] = [];
   for (const e of rows) {
-    const n = catName(e.categoryId);
+    const n = groupName(e);
     if (groups[groups.length - 1]?.name !== n) groups.push({ name: n, list: [] });
     groups[groups.length - 1].list.push(e);
   }
-  const value = items.reduce((a, e) => a + (e.replacementValue || 0) * e.quantity, 0);
+  // valeur de MON parc : le matériel des propriétaires n'est pas compté
+  const value = items.reduce((a, e) => a + (e.replacementValue || 0) * (av.owners.length ? ownedQty(stockLots(e, av.units, av.depots)) : e.quantity), 0);
   const pct = scope.length ? Math.round((counted.length / scope.length) * 100) : 0;
   const openItem = open ? byId.get(open.id) : undefined;
 
@@ -265,7 +276,7 @@ export default function Inventory() {
       </PageHead>
       <div className="stats inv-stats">
         <div className="stat"><b>{items.reduce((a, e) => a + e.quantity, 0)}</b><span>pièces au parc</span></div>
-        <div className="stat"><b>{money(value)}</b><span>valeur de remplacement</span></div>
+        <div className="stat"><b>{money(value)}</b><span>valeur de remplacement{av.owners.length ? ' (mon matériel)' : ''}</span></div>
       </div>
       {done && <div className="flash ok">{done}</div>}
 
@@ -301,6 +312,13 @@ export default function Inventory() {
             <option value="">Toutes les catégories</option>
             <CategoryOptions cats={cats} filter />
           </select>
+          {plans.some((p) => p.shelves.length) && (
+            <select value={ui.shelf || ''} onChange={(e) => setUiP({ shelf: e.target.value || undefined })} aria-label="Étagère">
+              <option value="">Toutes les étagères et zones</option>
+              {sortPlans(plans).flatMap((p) => shelfRoute(p).map((sh) => <option key={p.id + sh.id} value={`${p.id}:${sh.id}`}>{new Set(plans.map((x) => x.depotId)).size > 1 ? `${av.depots.find((d) => d.id === p.depotId)?.name || p.name || 'Dépôt'} · ` : ''}{plans.filter((x) => x.depotId === p.depotId).length > 1 ? `${floorName(p)} · ` : ''}{sh.name}</option>))}
+              <option value="none">Sans place sur le plan</option>
+            </select>
+          )}
           <div className="seg" role="group" aria-label="Vue">
             {([['all', 'Tout'], ['todo', 'À compter'], ['diff', 'Écarts']] as [View, string][]).map(([v, l]) => (
               <button key={v} type="button" aria-pressed={ui.view === v} onClick={() => setUiP({ view: v })}>{l}</button>
@@ -866,6 +884,7 @@ export function ItemSheet({ id, onClose }: { id: string; onClose: () => void }) 
           </form>
         </dd>
       </dl>
+      {e.place && <ArticlePlace e={e} editable={false} />}
 
       {!e.trackSerials && !isVirtualKit(e) && (
         <form className="toolbar" onSubmit={async (ev) => { ev.preventDefault(); if (addQty) { await stockMove(e.id, addQty, `Ajout au stock${addNote ? ` — ${addNote}` : ''}`); setAddQty(0); setAddNote(''); } }}>

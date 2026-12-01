@@ -1,5 +1,68 @@
 export type ID = string;
 
+/** place d'un article sur le plan d'un dépôt */
+/** une partie du stock d'un article en vrac : quantité, lieu (dépôt), propriétaire (absent = moi) */
+export interface StockLot { depotId: ID; ownerId?: ID; qty: number }
+/** propriétaire de matériel que je gère sans qu'il soit à moi */
+export interface EquipmentOwner {
+  id: ID;
+  name: string;
+  contactId?: ID;
+  /** lien privé du propriétaire (public.php?o=…) : il voit son matériel et mes réservations, et bloque ses dates */
+  token?: string;
+}
+/**
+ * Fiche publiée pour le lien du propriétaire (rien d'autre n'est lisible par le lien) :
+ * son matériel et les périodes où mes projets l'utilisent, sans noms de clients ni de projets
+ */
+export interface OwnerPortal extends Base {
+  ownerId: ID;
+  token: string;
+  ownerName: string;
+  company: string;
+  gear: { id: ID; name: string; qty: number }[];
+  busy: { equipmentId: ID; start: string; end: string; qty: number }[];
+}
+/** le propriétaire utilise son matériel : indisponible pour mes projets pendant ces dates */
+export interface OwnerBlock extends Base {
+  ownerId: ID;
+  start: string;
+  end: string;
+  note?: string;
+  lines: { equipmentId: ID; qty: number }[];
+  /** bloqué par le propriétaire lui-même, depuis son lien */
+  by?: 'proprietaire';
+}
+
+export interface ShelfPlace { planId: ID; shelfId: ID; level?: number; col?: number }
+/** étagère (ou rack, palette, zone au sol) dessinée sur le plan du dépôt, vue de dessus ; positions en cm */
+export interface Shelf {
+  id: ID;
+  name: string;
+  x: number; y: number; w: number; h: number;
+  /** rotation en degrés (multiple de 90) */
+  rot?: number;
+  /** niveaux (étages) et cases par niveau, pour la vue de face */
+  levels: number;
+  cols: number;
+  color?: string;
+  /** ordre de passage pour la sortie du matériel (sinon de gauche à droite, de haut en bas) */
+  order?: number;
+}
+/** plan d'un dépôt : dimensions en cm, image de fond (plan scanné, photo), étagères */
+export interface StoragePlan extends Base {
+  depotId: ID;
+  name?: string;
+  /** étage du bâtiment (rez-de-chaussée, mezzanine, 1er étage…) : un plan par étage ; absent = rez-de-chaussée */
+  floor?: string;
+  /** ordre des étages d'un dépôt (0 = le plus bas) */
+  floorOrder?: number;
+  width: number;
+  height: number;
+  background?: string;
+  shelves: Shelf[];
+}
+
 export interface Base {
   id: ID;
   createdAt: string;
@@ -247,6 +310,11 @@ export interface Equipment extends Base {
   summary?: string;
   /** quantités dans les dépôts secondaires (matériel en vrac) ; le dépôt principal a le reste */
   stock?: Record<ID, number>;
+  /**
+   * matériel en vrac : qui possède quoi, où (« 8 chez moi à moi, 6 au dépôt B au propriétaire ») ;
+   * la quantité et le stock par dépôt en découlent ; absent = tout est à moi
+   */
+  lots?: StockLot[];
   /** calculé, jamais enregistré : quantité par dépôt */
   _stock?: Record<ID, number>;
   /** articles de remplacement proposés en cas de manque */
@@ -299,6 +367,8 @@ export interface Equipment extends Base {
   /** mouvements de stock (ajout, inventaire, perte…), le plus récent en dernier */
   stockLog?: { at: string; delta: number; text: string; projectId?: ID }[];
   location?: string;
+  /** place fixe sur le plan du dépôt : étagère, niveau (1 = en bas) et case (1 = à gauche) ; `location` en est le texte */
+  place?: ShelfPlace;
   notes?: string;
   /** seuil de réapprovisionnement (consommables) */
   criticalStock?: number;
@@ -784,6 +854,8 @@ export interface SerialUnit extends Base {
   /** codes en plus (n° gravé, ancienne étiquette…) */
   extraCodes?: string[];
   depotId?: ID;
+  /** propriétaire de l'unité (absent = moi) */
+  ownerId?: ID;
   lastInspection?: string;
   notes?: string;
 }
@@ -1108,6 +1180,8 @@ export interface Doc extends Base {
   payments?: Payment[];
   /** options du document : contenu des kits masqué, nom du fichier, sujet du mail, texte d'introduction propre */
   collapseKits?: boolean;
+  /** devis / facture : « categories » = matériel listé sans prix, seulement le total de chaque catégorie */
+  priceMode?: 'categories';
   fileName?: string;
   mailSubject?: string;
   introText?: string;
@@ -1117,12 +1191,12 @@ export interface Payment { id: ID; date: string; amount: number; method?: string
 
 /** Notification (cloche) : événement à voir, envoyé aussi par email si demandé. */
 export type NotifKind = 'devis_expire' | 'facture_echue' | 'devis_signe' | 'devis_refuse' | 'devis_remarque' | 'devis_vu' | 'statut' | 'note'
-  | 'stock_critique' | 'contrat_fin' | 'document_expire' | 'tache' | 'bon_commande';
+  | 'stock_critique' | 'contrat_fin' | 'document_expire' | 'tache' | 'bon_commande' | 'proprietaire';
 export const NOTIF_LABELS: Record<NotifKind, string> = {
   devis_expire: 'Devis expiré', facture_echue: 'Facture échue', devis_signe: 'Devis accepté en ligne', devis_refuse: 'Devis refusé en ligne',
   devis_remarque: 'Demande de modification d\'un devis', devis_vu: 'Devis consulté', statut: 'Statut modifié', note: 'Nouvelle note',
   stock_critique: 'Stock critique', contrat_fin: 'Contrat qui se termine', document_expire: 'Document du personnel expiré', tache: 'Tâche en retard',
-  bon_commande: 'Bon de commande à approuver',
+  bon_commande: 'Bon de commande à approuver', proprietaire: 'Un propriétaire bloque son matériel',
 };
 export interface Notification extends Base {
   kind: NotifKind;
@@ -1242,6 +1316,8 @@ export interface Settings {
   /** catalogue des fonctions : tarif facturé au client, quel que soit le prestataire */
   crewFunctions?: CrewFunction[];
   depots?: Depot[];
+  /** propriétaires du matériel que je gère sans qu'il soit à moi */
+  owners?: EquipmentOwner[];
   customFields?: CustomField[];
   /** nouveaux postes en planification finale par défaut */
   crewFinalByDefault?: boolean;

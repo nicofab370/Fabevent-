@@ -15,6 +15,7 @@ import { hasPerm } from '../roles';
 import type { PurchaseOrder, PurchaseStatus } from '../types';
 import { PURCHASE_LABELS } from '../types';
 import { download, fmtDate, money, round2, save, uid } from '../utils';
+import { useFilter } from '../filterMemory';
 
 export const poTotal = (po: Pick<PurchaseOrder, 'lines'>) => round2(po.lines.reduce((a, l) => a + l.qty * l.unitPrice, 0));
 
@@ -125,7 +126,7 @@ export default function PurchaseOrders() {
   const list = useLiveQuery(() => db.purchaseOrders.orderBy('number').reverse().toArray(), []) || [];
   const projects = useLiveQuery(() => db.projects.toArray(), []) || [];
   const pMap = new Map(projects.map((p) => [p.id, p]));
-  const [status, setStatus] = useState('');
+  const [status, setStatus] = useFilter('bons.status', '');
   const [open, setOpen] = useState<PurchaseOrder | null>(null);
   const shown = list.filter((p) => !status || p.status === status);
   return (

@@ -1,5 +1,4 @@
 import { useLiveQuery } from 'dexie-react-hooks';
-import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Empty, PageHead, StatusBadge } from '../components/ui';
 import { CsvButton, exportCsv } from '../components/extra';
@@ -11,6 +10,7 @@ import { consumableUses } from '../notify';
 import { projectedStock } from '../stock';
 import type { Subproject } from '../types';
 import { FIRM } from '../types';
+import { useFilter } from '../filterMemory';
 
 const LEVEL_LABELS: Record<Conflict['level'], string> = {
   ferme: 'Manque réel',
@@ -56,7 +56,7 @@ export default function Shortages() {
   const av = useAvailability();
   const projects = useLiveQuery(() => db.projects.toArray(), []) || [];
   const subs = useLiveQuery(() => db.subprojects.toArray(), []) || [];
-  const [level, setLevel] = useState<'' | Conflict['level']>('');
+  const [level, setLevel] = useFilter<'' | Conflict['level']>('penuries.level', '');
   const pMap = new Map(projects.map((p) => [p.id, p]));
   const sMap = new Map(subs.map((s) => [s.id, s]));
   const now = toLocalInput(new Date());

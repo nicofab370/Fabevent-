@@ -59,7 +59,8 @@ async function step(name, fn) {
     await page.screenshot({ path: `tests/e2e/echec-${results.length}.png`, fullPage: true }).catch(() => {});
   }
 }
-const go = async (hash) => { await page.goto(U + '#/' + hash); await page.waitForTimeout(400); };
+/** ouvre une page avec ses filtres par défaut (les filtres retenus d'une étape ne gênent pas la suivante) */
+const go = async (hash) => { await page.evaluate(() => { try { sessionStorage.removeItem('fab.filters'); } catch { /* page vide */ } }).catch(() => {}); await page.goto(U + '#/' + hash); await page.waitForTimeout(400); };
 /** dans la page (pas dans la barre des onglets ouverts) */
 const inPage = (sel) => page.locator('main > :not(.open-tabs)').locator(sel).first();
 const openProject = async (name) => {
@@ -155,22 +156,25 @@ await step('Démo : chargement et tableau de bord', async () => {
   expect(stats.includes('documents du personnel à renouveler'), 'alerte document du personnel attendue');
 });
 
-await step('Dépôts : transfert proposé depuis Namur pour le festival', async () => {
+await step('Dépôts v2 : disponibilité tous dépôts confondus, propriétaire et ses dates, où aller chercher', async () => {
+  // plus de transfert proposé : la disponibilité compte Liège et Namur ensemble
   await openProject('Festival des Lumières');
-  const before = await page.locator('.alert:not(.venue-alert)').innerText();
-  const m = before.match(/X12 \(−(\d+)\)/);
-  expect(m, 'manque d’enceintes X12 attendu');
   await tab('Sous-locations & commandes');
-  await page.locator('table.list tr', { hasText: 'Grande scène' }).locator('button:has-text("Transférer depuis Dépôt Namur")').click();
-  await page.waitForSelector('.modal');
-  await page.click('.modal button[type=submit]');
-  await page.waitForTimeout(400);
-  await openProject('Festival des Lumières');
-  const after = (await page.locator('.alert:not(.venue-alert)').innerText()).match(/X12 \(−(\d+)\)/);
-  expect(after && Number(after[1]) < Number(m[1]), `le manque doit diminuer (${m[1]} → ${after?.[1]})`);
+  expect(await page.locator('button:has-text("Transférer depuis")').count() === 0, 'plus de bouton de transfert entre dépôts');
+  // fiche d'un article dont une partie est à un propriétaire
+  await go('materiel');
+  await page.locator('table.list tr.click', { hasText: 'Projecteur PAR LED' }).first().click();
+  await page.waitForTimeout(500);
+  const info = await page.locator('main .info', { hasText: 'Où et à qui' }).innerText();
+  expect(/Dépôt Namur.*6 à Paul Lambert/.test(info), `répartition par lieu et propriétaire (${info})`);
+  // page des propriétaires : son matériel et ses dates bloquées
+  await go('proprietaires');
+  const page1 = await page.locator('main').innerText();
+  expect(page1.includes('Matériel de Paul Lambert') && page1.includes('Son festival'), 'matériel et dates du propriétaire');
 });
 
 await step('Sous-location : confirmée, elle comble le manque', async () => {
+  await openProject('Festival des Lumières');
   await tab('Sous-locations & commandes');
   await page.locator('button:has-text("Sous-louer le manque")').first().click();
   await page.waitForSelector('text=Bon de commande');
@@ -1039,6 +1043,12 @@ await step('Étiquettes : filtres sur les projets et le matériel', async () => 
   await page.locator('.toolbar select').filter({ hasText: 'Toutes étiquettes' }).selectOption('Line array');
   await page.waitForTimeout(200);
   expect((await page.locator('table.list tbody tr').count()) === 2, 'deux articles Line array');
+  // le filtre est gardé : on ouvre un article puis on revient avec « Retour »
+  await page.locator('table.list tr.click').first().click();
+  await page.waitForTimeout(400);
+  await page.click('button.tb-back');
+  await page.waitForTimeout(400);
+  expect((await page.locator('table.list tbody tr').count()) === 2, 'filtre Line array gardé au retour');
 });
 
 await step('Rendez-vous : affiché au planning et rend le participant indisponible', async () => {
@@ -1078,11 +1088,11 @@ await step('Modification groupée : infos communes pré-remplies, seules les inf
   for (const n of ['Câble XLR 10 m', 'Câble XLR 5 m']) await row(n).locator('input[type=checkbox]').check();
   await page.click('text=Modifier en groupe…');
   const m = page.locator('.modal');
-  await page.waitForFunction(() => document.querySelector('.modal input[aria-label="Emplacement"]')?.value === 'Bac C1', null, { timeout: 4000 });
+  await page.waitForFunction(() => document.querySelector('.modal input[aria-label="Emplacement"]')?.value === 'Bacs câbles · case 1', null, { timeout: 4000 });
   const cat = await m.locator('select[aria-label="Catégorie"] option:checked').innerText();
   expect(/Câblage/.test(cat), `catégorie commune pré-remplie (${cat})`);
   expect(await m.locator('input[aria-label="Modifier : Catégorie"]').isChecked() === false, 'rien de coché au départ');
-  expect(await m.locator('input[aria-label="Emplacement"]').inputValue() === 'Bac C1', 'emplacement commun pré-rempli');
+  expect(await m.locator('input[aria-label="Emplacement"]').inputValue() === 'Bacs câbles · case 1', 'emplacement commun pré-rempli');
   expect(await m.locator('input[aria-label="Poids"]').inputValue() === '' && (await m.locator('.bulk-field', { hasText: 'Poids' }).innerText()).includes('valeurs différentes'), 'poids différents signalés');
   await m.locator('input[aria-label="Emplacement"]').fill('Bac câbles B2');
   await m.locator('input[aria-label="Poids"]').fill('0,6');
@@ -1935,13 +1945,15 @@ await step('Codes : nouvel article F-S-…, unités F-S-…-01, nouveau dépôt 
   expect(code, `code attribué : ${row}`);
   await page.click('table.list strong:text-is("Console Yamaha DM7")');
   await page.waitForTimeout(400);
-  for (let i = 1; i <= 2; i++) {
+  // le stock de départ (1) est déjà une unité -01 : les suivantes continuent
+  expect((await page.locator('body').innerText()).includes(`${code}-01`), 'unité -01 créée avec l\'article');
+  for (let i = 2; i <= 3; i++) {
     await page.click('button:text-is("+ Unité")');
     expect(await page.locator('.modal input[aria-label="Code de l\'unité"]').inputValue() === `${code}-0${i}`, `unité ${i} : ${code}-0${i}`);
     await page.click('.modal button[type=submit]');
     await page.waitForTimeout(300);
   }
-  expect((await page.locator('body').innerText()).includes(`${code}-02`), 'unités codées');
+  expect((await page.locator('body').innerText()).includes(`${code}-03`), 'unités codées');
   // nouvel article dans une nouvelle catégorie : la lettre est proposée
   await go('materiel');
   await page.click('text=+ Nouvel article');
@@ -2022,7 +2034,7 @@ await step('« + Matériel » : filtres, − / +, sélection, « Ajouter et cont
   await page.locator('button:has-text("+ Matériel")').first().click();
   const m = page.locator('.modal');
   // filtre « dépôt » : seulement le matériel présent à Namur (PAR, SM58, truss…), pas les câbles restés à Liège
-  await m.locator('select[aria-label="Filtrer par dépôt"]').selectOption({ label: 'Dépôt Namur (dépôt du projet)' });
+  await m.locator('select[aria-label="Filtrer par dépôt"]').selectOption({ label: 'Dépôt Namur' });
   const atNamur = await m.locator('.pick-row strong').allInnerTexts();
   expect(atNamur.some((n) => /SM58/.test(n)) && !atNamur.some((n) => /Câble XLR/.test(n)), `matériel de Namur (${atNamur.join(', ')})`);
   await m.locator('select[aria-label="Filtrer par dépôt"]').selectOption('');
@@ -2087,7 +2099,7 @@ await step('Élément hors inventaire : créé depuis un article, ajouté avec l
   for (let i = 0; i < 2; i++) { await page.click('.modal button:has-text("+ Nouvel élément (hors inventaire)")'); await page.waitForTimeout(300); }
   page.removeAllListeners('dialog');
   page.on('dialog', (d) => (d.type() === 'prompt' ? d.accept(d.defaultValue()) : d.accept()));
-  await page.locator('.modal label', { hasText: 'Dépôt Liège' }).locator('input').fill('3');
+  await page.locator('.modal input[aria-label="Quantité du lot 1"]').fill('3');
   await page.click('.modal button[type=submit]');
   await page.waitForTimeout(400);
   expect(await page.locator('table.list tr', { hasText: 'Chargeur 65 W' }).count() === 0, 'absent de la liste du matériel');
@@ -2649,22 +2661,27 @@ if (hasPhp) {
     await T.close();
   });
   await step('Plusieurs bases avec le même compte : sélecteur de base, sans se reconnecter', async () => {
-    // une 2e base (autre société) : son premier administrateur = le même email et le même mot de passe
-    await A.p.evaluate(() => { localStorage.setItem('fabevent.workspace', 'societe2'); localStorage.setItem('fabevent.workspaces', JSON.stringify(['societe2'])); });
-    await A.p.goto(SU + '#/'); await A.p.reload(); await A.p.waitForTimeout(2000);
-    await A.p.waitForSelector('.login-card button[type=submit]:not([disabled])');
-    expect((await A.p.locator('.login-card').innerText()).includes('Première utilisation'), 'nouvelle base : création de son administrateur');
-    await A.p.fill('.login-card input[aria-label="Nom"]', 'Nico');
-    await A.p.fill('.login-card input[aria-label="Email"]', 'nico@exemple.org');
-    await A.p.fill('.login-card input[aria-label="Mot de passe"]', 'motdepasse');
-    await A.p.fill('.login-card input[aria-label="Répéter le mot de passe"]', 'motdepasse');
-    await A.p.click('.login-card button[type=submit]');
-    await A.p.waitForSelector('.layout'); await A.p.waitForTimeout(1500);
+    // comptes v2 : l'administrateur du serveur crée une 2e base (autre société) et l'attribue à un email — ici le sien
+    await A.p.goto(SU + '#/parametres'); await A.p.waitForTimeout(1500);
+    await A.p.click('.server-admin button:has-text("Nouvelle base")');
+    await A.p.fill('.modal input[placeholder="ex. Paul Lambert SPRL"]', 'Société 2');
+    await A.p.fill('.modal input[aria-label="Identifiant de la base"]', 'societe2');
+    await A.p.locator('.modal .field', { hasText: 'Email de son administrateur' }).locator('input').fill('nico@exemple.org');
+    await A.p.click('.modal button:has-text("Créer et inviter")');
+    await A.p.waitForSelector('.server-admin .avail.ok');
+    expect((await A.p.locator('.server-admin').innerText()).includes('Société 2'), 'nouvelle base listée');
+    // elle apparaît d'elle-même dans le sélecteur de base (même compte)
+    await A.p.reload(); await A.p.waitForSelector('.layout'); await A.p.waitForTimeout(1500);
     const sel = A.p.locator('select[aria-label="Changer de base"]');
     await sel.waitFor({ timeout: 10000 });
     const opts = await sel.locator('option').evaluateAll((os) => os.map((o) => o.value));
     expect(opts.includes('principal') && opts.includes('societe2'), `les deux bases proposées (${opts})`);
-    await sel.selectOption('principal');
+    await sel.selectOption('societe2');
+    await A.p.waitForSelector('.layout'); await A.p.waitForTimeout(1500);
+    expect(await A.p.locator('.login-card').count() === 0, 'societe2 ouverte sans se reconnecter');
+    await A.p.goto(SU + '#/contacts'); await A.p.waitForTimeout(800);
+    expect(await A.p.locator('table.list tr', { hasText: 'Client synchronisé SA' }).count() === 0, 'rien de la base principale dans societe2');
+    await A.p.locator('select[aria-label="Changer de base"]').selectOption('principal');
     await A.p.waitForSelector('.layout'); await A.p.waitForTimeout(1500);
     expect(await A.p.locator('.login-card').count() === 0, 'principal ouverte sans se reconnecter');
     await A.p.goto(SU + '#/contacts'); await A.p.waitForTimeout(600);
@@ -2761,12 +2778,12 @@ await step('Annuler : un contact supprimé revient (bouton et Ctrl+Z)', async ()
   const rows = page.locator('table.list tbody tr', { has: page.locator('td .badge:not(:text-is("Lieu"))') });
   const name = (await rows.first().locator('strong').innerText()).trim();
   const count = async () => page.locator('table.list tbody tr', { hasText: name }).count();
-  expect(await page.locator('.sidebar .undo-btn').isDisabled() || true, 'bouton présent');
+  expect(await page.locator('.topbar .undo-btn').isDisabled() || true, 'bouton présent');
   await rows.first().click();
   await page.click('.modal button:text-is("Supprimer")'); await page.waitForTimeout(400);
   expect(await count() === 0, 'contact supprimé');
-  expect((await page.locator('.sidebar .undo-btn').getAttribute('title')).includes('Suppression'), 'libellé de l’étape');
-  await page.click('.sidebar .undo-btn'); await page.waitForTimeout(500);
+  expect((await page.locator('.topbar .undo-btn').getAttribute('title')).includes('Suppression'), 'libellé de l’étape');
+  await page.click('.topbar .undo-btn'); await page.waitForTimeout(500);
   expect(await count() === 1, 'contact revenu');
   expect((await page.locator('.undo-toast').innerText()).includes('Annulé'), 'message');
   // Ctrl+Z hors d'un champ
@@ -3187,7 +3204,7 @@ await step('Comptes et rôles : verrouillage, admin, entrepôt (sans les prix), 
   await page.reload();
   await page.waitForSelector('.login-card');
   await loginAs('nico@fab.be', 'secret1');
-  expect((await page.locator('.sidebar nav a').count()) > 15, 'admin : menu complet');
+  expect((await page.locator('.sidebar nav a, .sidebar nav .nav-group-btn').count()) >= 7, 'admin : menu complet (sous-menus)');
   await addUser('Magasin', 'mag@fab.be', 'secret2', 'warehouse');
   await addUser('Sam', 'sam@fab.be', 'secret3', 'subcontractor', 'Sam Moreau (démo)');
   // entrepôt : menu restreint, prix verrouillés
@@ -3401,11 +3418,12 @@ await step('Bases : créer une base « autre société » isolée (données, com
   await go('projets');
   const nBeta = await page.locator('table.list tbody tr').count();
   expect(nBeta === 0, `base société vide (${nBeta} projet(s) au lieu de ${nA})`);
-  // badge « société isolée » affiché dans les paramètres
+  // avec son propre serveur, la base suit les comptes du serveur : l'encadré « Bases de ton compte » remplace la liste locale
   await go('parametres');
-  expect((await page.locator('.card', { hasText: 'Bases de données' }).innerText()).includes('société isolée'), 'badge société isolée affiché');
+  expect(await page.locator('.card h2:text-is("Bases de ton compte")').count() === 1, 'bases gérées par le compte du serveur');
   // retour à la base de départ : données intactes
-  await page.locator('.ws-list button', { hasText: ws0 }).first().click();
+  await page.evaluate((w) => localStorage.setItem('fabevent.workspace', w), ws0);
+  await page.goto(U); await page.reload();
   await page.waitForSelector('.sidebar nav');
   await go('projets');
   const nBack = await page.locator('table.list tbody tr').count();
@@ -3727,6 +3745,11 @@ await step('Kit : un élément manquant ne met pas tout le kit en manque (« inc
   await resetDemo();
   await openProject("Salon de l'emploi");
   await tab('Équipement');
+  // dépôts v2 : la dispo compte tous les dépôts (20 pieds) ; on en réserve 19 de plus sur le projet pour créer le manque
+  const qa = page.locator('input[aria-label="Ajouter un article"]').first();
+  await qa.fill('19 pied de micro perche');
+  await qa.press('Enter');
+  await page.waitForTimeout(600);
   const kit = page.locator('table.list tbody tr', { hasText: 'Pack conférence' }).first();
   const cell = await kit.locator('.eq-avail').innerText();
   expect(cell.includes('incomplet') && !cell.includes('manque 1'), 'kit « incomplet », pas « manque » : ' + cell);
@@ -3800,8 +3823,9 @@ await step('Retour : on revient à l\'endroit où l\'on était (menu, document �
   await page.waitForFunction(() => /#\/materiel\/[^/]+/.test(location.hash), { timeout: 10000 });
   await page.waitForTimeout(500);
   await page.click('.sidebar nav a[href="#/materiel"]');
-  await page.waitForTimeout(900);
-  expect(Math.abs((await page.evaluate(() => scrollY)) - yList) < 40, `retour par le menu à la même position (${yList})`);
+  await page.waitForFunction((y) => Math.abs(scrollY - y) < 40, yList, { timeout: 3000 }).catch(() => {});
+  const yBack = await page.evaluate(() => scrollY);
+  expect(Math.abs(yBack - yList) < 40, `retour par le menu à la même position (${yList}, reçu ${yBack})`);
   await openProject('Gala de fin d');
   await tab('Finances & documents');
   const row = page.locator('table.list tr.click', { hasText: /F-\d{4}/ }).first();
@@ -3882,12 +3906,12 @@ await step('Notifications : facture échue dans la cloche, tout marquer comme lu
   await resetDemo();
   await go('');
   await page.waitForTimeout(4500); // première vérification 3 s après le démarrage
-  await page.locator('.sidebar .bell-btn').click();
+  await page.locator('.topbar .bell-btn').click();
   await page.waitForSelector('.bell-pop');
   expect((await page.locator('.bell-pop').innerText()).includes('Facture échue'), 'facture échue notifiée');
   await page.click('.bell-pop button:has-text("Tout marquer comme lu")');
   await page.waitForTimeout(300);
-  expect(await page.locator('.sidebar .bell-btn .nav-badge').count() === 0, 'plus de non lues');
+  expect(await page.locator('.topbar .bell-btn .nav-badge').count() === 0, 'plus de non lues');
 });
 
 await step('Avertissement sur un contact : affiché dans le projet', async () => {
@@ -3932,7 +3956,7 @@ await step('Bon de commande : créé, approuvé, montant dépassé → nouvelle 
 });
 
 await step('Disponibilité rapide : article et période → quantité libre', async () => {
-  await page.locator('.sidebar button[aria-label="Vérifier la disponibilité d\'un article"]').click();
+  await page.locator('.topbar button[aria-label="Vérifier la disponibilité d\'un article"]').click();
   await page.waitForSelector('.modal');
   await page.locator('.modal input').first().fill('a');
   await page.locator('.modal .pick-list button').first().click();

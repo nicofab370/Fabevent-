@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Navigate, NavLink, Route, Routes, useLocation } from 'react-router-dom';
+import { Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useAlerts } from './alerts';
 import { hasUsers, logout, useUser } from './auth';
@@ -51,35 +51,70 @@ import { QuickAvailability } from './components/QuickAvailability';
 import TasksPage from './pages/TasksPage';
 import EmailsPage from './pages/EmailsPage';
 import PurchaseOrders from './pages/PurchaseOrders';
+import Plans from './pages/Plans';
+import Owners from './pages/Owners';
 
-const NAV: [string, string, IconName][] = [
+type NavItem = [string, string, IconName];
+/** menu : entrées isolées ou sous-menus repliables [titre, icône, entrées] */
+const NAV: (NavItem | [string, IconName, NavItem[]])[] = [
   ['/', 'Tableau de bord', 'grid'],
-  ['/projets', 'Projets', 'folder'],
-  ['/planning', 'Planning', 'calendar'],
-  ['/materiel', 'Matériel', 'box'],
-  ['/entrepot', 'Entrepôt', 'scan'],
-  ['/penuries', 'Pénuries', 'warning'],
-  ['/souslocations', 'Sous-locations', 'swap'],
-  ['/transferts', 'Transferts', 'transfer'],
-  ['/maintenance', 'Maintenance', 'wrench'],
-  ['/contacts', 'Contacts', 'users'],
-  ['/lieux', 'Lieux', 'building'],
-  ['/equipe', 'Équipe', 'user'],
-  ['/attribution', 'Attribution', 'user-check'],
-  ['/vehicules', 'Véhicules', 'truck'],
-  ['/taches', 'Tâches', 'checklist'],
-  ['/comptabilite', 'Export comptable', 'receipt'],
-  ['/bons-de-commande', 'Bons de commande', 'file'],
-  ['/emails', 'Emails envoyés', 'mail'],
-  ['/rapports', 'Rapports', 'chart'],
-  ['/import', 'Import', 'upload'],
-  ['/modeles', 'Modèles de documents', 'file'],
-  ['/parametres', 'Paramètres', 'sliders'],
+  ['Projets', 'folder', [
+    ['/projets', 'Projets', 'folder'],
+    ['/planning', 'Planning', 'calendar'],
+    ['/taches', 'Tâches', 'checklist'],
+  ]],
+  ['Matériel', 'box', [
+    ['/materiel', 'Matériel', 'box'],
+    ['/entrepot', 'Entrepôt', 'scan'],
+    ['/plans', 'Plans des dépôts', 'grid'],
+    ['/proprietaires', 'Propriétaires', 'users'],
+    ['/penuries', 'Pénuries', 'warning'],
+    ['/souslocations', 'Sous-locations', 'swap'],
+    ['/maintenance', 'Maintenance', 'wrench'],
+  ]],
+  ['Équipe', 'user', [
+    ['/equipe', 'Équipe', 'user'],
+    ['/attribution', 'Attribution', 'user-check'],
+    ['/vehicules', 'Véhicules', 'truck'],
+  ]],
+  ['Carnet d\'adresses', 'users', [
+    ['/contacts', 'Contacts', 'users'],
+    ['/lieux', 'Lieux', 'building'],
+  ]],
+  ['Gestion', 'receipt', [
+    ['/comptabilite', 'Export comptable', 'receipt'],
+    ['/bons-de-commande', 'Bons de commande', 'file'],
+    ['/emails', 'Emails envoyés', 'mail'],
+    ['/rapports', 'Rapports', 'chart'],
+  ]],
+  ['Configuration', 'sliders', [
+    ['/import', 'Import', 'upload'],
+    ['/modeles', 'Modèles de documents', 'file'],
+    ['/parametres', 'Paramètres', 'sliders'],
+  ]],
 ];
+const isGroup = (x: NavItem | [string, IconName, NavItem[]]): x is [string, IconName, NavItem[]] => Array.isArray(x[2]);
+const onPath = (path: string, to: string) => (to === '/' ? path === '/' : path === to || path.startsWith(to + '/'));
+const OPEN_KEY = 'fabevent.menuOpen';
+const readOpen = (): string[] => { try { return JSON.parse(localStorage.getItem(OPEN_KEY) || '[]'); } catch { return []; } };
+
+/** Retour à la page précédente (dans FabEvent) */
+function BackButton() {
+  const nav = useNavigate();
+  const loc = useLocation();
+  const canBack = ((window.history.state as { idx?: number } | null)?.idx || 0) > 0;
+  return (
+    <button type="button" className="ghost tb-back" disabled={!canBack} onClick={() => nav(-1)} aria-label="Retour à la page précédente" title="Retour à la page précédente" data-path={loc.pathname}>
+      <Icon name="arrow-left" /><span className="tb-label">Retour</span>
+    </button>
+  );
+}
 
 export default function App() {
   const [online, setOnline] = useState(navigator.onLine);
   const [menu, setMenu] = useState(false);
+  const [openGroups, setOpenGroups] = useState<string[]>(readOpen);
+  const toggleGroup = (g: string) => setOpenGroups((o) => { const n = o.includes(g) ? o.filter((x) => x !== g) : [...o, g]; try { localStorage.setItem(OPEN_KEY, JSON.stringify(n)); } catch { /* stockage indisponible */ } return n; });
   const loc = useLocation();
   useScrollMemory();
   const alerts = useAlerts();
@@ -119,9 +154,13 @@ export default function App() {
   useEffect(() => {
     if (locked) return;
     const run = () => { void checkNotifications().catch(() => undefined); };
+    // liens des propriétaires : fiche publiée à jour, blocages faits depuis leur lien notifiés (toutes les 10 minutes)
+    const portals = () => { void import('./ownerPortal').then((m) => m.publishOwnerPortals()).catch(() => undefined); };
+    const p0 = setTimeout(portals, 5000);
+    const pt = setInterval(portals, 600_000);
     const t0 = setTimeout(run, 3000);
     const t = setInterval(run, 3600_000);
-    return () => { clearTimeout(t0); clearInterval(t); };
+    return () => { clearTimeout(t0); clearInterval(t); clearTimeout(p0); clearInterval(pt); };
   }, [locked]);
   useEffect(() => {
     const on = () => setOnline(true), off = () => setOnline(false);
@@ -140,27 +179,56 @@ export default function App() {
         <div className="brand">Fab<span>Event</span></div>
         <BaseSwitcher />
         {currentWorkspace() === DEMO_WORKSPACE && <NavLink to="/parametres" className="demo-badge">Données fictives de démo</NavLink>}
+        <button type="button" className="ghost side-close" onClick={() => setMenu(false)} aria-label="Fermer le menu"><Icon name="x" /></button>
         <nav>
-          {NAV.filter(([to]) => !role || role === 'admin' || pathAllowed(to, role)).map(([to, label, icon]) => (
-            <NavLink key={to} to={to} end={to === '/'}>
-              <Icon name={icon} />{role === 'subcontractor' && to === '/attribution' ? 'Mon planning' : label}
-              {badge[to]?.[0] > 0 && <span className="nav-badge" title={badge[to][1]}>{badge[to][0]}</span>}
-            </NavLink>
-          ))}
+          {(() => {
+            const allowed = (to: string) => !role || role === 'admin' || pathAllowed(to, role);
+            const link = ([to, label, icon]: NavItem, sub?: boolean) => (
+              <NavLink key={to} to={to} end={to === '/'} className={sub ? 'nav-sub' : undefined}>
+                <Icon name={icon} />{role === 'subcontractor' && to === '/attribution' ? 'Mon planning' : label}
+                {badge[to]?.[0] > 0 && <span className="nav-badge" title={badge[to][1]}>{badge[to][0]}</span>}
+              </NavLink>
+            );
+            const entries = NAV.map((x) => (isGroup(x) ? ([x[0], x[1], x[2].filter(([to]) => allowed(to))] as [string, IconName, NavItem[]]) : x)).filter((x) => (isGroup(x) ? x[2].length > 0 : allowed(x[0])));
+            // menu court (rôle restreint) : liste simple, sans sous-menus
+            const count = entries.reduce((n, x) => n + (isGroup(x) ? x[2].length : 1), 0);
+            if (count <= 6) return entries.flatMap((x) => (isGroup(x) ? x[2] : [x])).map((x) => link(x));
+            return entries.map((x) => {
+              if (!isGroup(x)) return link(x);
+              const [title, icon, items] = x;
+              if (items.length === 1) return link(items[0]);
+              const here = items.some(([to]) => onPath(loc.pathname, to));
+              const open = here || openGroups.includes(title);
+              const alerts = items.reduce((n, [to]) => n + (badge[to]?.[0] || 0), 0);
+              return (
+                <div key={title} className={'nav-group' + (open ? ' open' : '') + (here ? ' here' : '')}>
+                  <button type="button" className="nav-group-btn" aria-expanded={open} onClick={() => toggleGroup(title)} disabled={here} title={here ? undefined : open ? 'Replier' : 'Déplier'}>
+                    <Icon name={icon} />{title}
+                    {!open && alerts > 0 && <span className="nav-badge">{alerts}</span>}
+                    <Icon name={open ? 'chevron-down' : 'chevron-right'} />
+                  </button>
+                  {open && <div className="nav-items">{items.map((it) => link(it, true))}</div>}
+                </div>
+              );
+            });
+          })()}
         </nav>
-        <div className="side-tools"><NotificationBell /><QuickAvailability /></div>
-        <UndoButton />
         <SyncBadge online={online} />
         {me && anyUsers === true && <button className="side-user" onClick={async () => { await serverLogout(); logout(); location.reload(); }} title="Se déconnecter">{me.name} · {ROLE_LABELS[me.role].split(' (')[0]} — se déconnecter</button>}
         <div className="side-version">v{APP_VERSION} · <a href={APP_PR_URL} target="_blank" rel="noreferrer">PR #{APP_PR}</a></div>
       </aside>
+      {menu && <div className="side-backdrop" onClick={() => setMenu(false)} aria-hidden="true" />}
       <GlobalSearch role={role} />
+      <div className="content">
       <div className="topbar">
-        <button className="ghost" onClick={() => setMenu(!menu)} aria-label="Menu"><Icon name="menu" /></button>
+        <button className="ghost tb-menu" onClick={() => setMenu(!menu)} aria-label={menu ? 'Fermer le menu' : 'Menu'} aria-expanded={menu}><Icon name={menu ? 'x' : 'menu'} /></button>
+        <BackButton />
         <div className="brand">Fab<span>Event</span></div>
-        <QuickAvailability compact />
-        <NotificationBell compact />
-        <UndoButton compact />
+        <div className="tb-tools">
+          <UndoButton />
+          <QuickAvailability />
+          <NotificationBell />
+        </div>
       </div>
       <main className="main">
         <OpenTabs />
@@ -183,6 +251,8 @@ export default function App() {
           <Route path="/comptabilite" element={<Accounting />} />
           <Route path="/rapports" element={<Reports />} />
           <Route path="/entrepot" element={<Warehouse />} />
+          <Route path="/plans" element={<Plans />} />
+          <Route path="/proprietaires" element={<Owners />} />
           <Route path="/entrepot/:id" element={<ProjectChecklist />} />
           <Route path="/checklists" element={<FreeChecklists />} />
           <Route path="/checklists/:id" element={<FreeChecklistPage />} />
@@ -203,6 +273,7 @@ export default function App() {
           <Route path="*" element={<p>Page introuvable.</p>} />
         </Routes>
       </main>
+      </div>
     </div>
   );
 }

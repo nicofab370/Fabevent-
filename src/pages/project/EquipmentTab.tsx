@@ -13,6 +13,7 @@ import { Icon } from '../../components/Icon';
 import { CategoryOptions } from '../../components/CategoryOptions';
 import { UsageBreakdown, UseChips, projectUses, type OtherUse } from '../../components/Reservations';
 import { NO_CATEGORY, categoryLabel, inCategory, mainCategories, subCategories, topCategory } from '../../categories';
+import { useFilter } from '../../filterMemory';
 
 const EQ_MIME = 'application/x-fabevent-equipment';
 const LINE_MIME = 'application/x-fabevent-line';
@@ -88,8 +89,8 @@ async function moveLine(d: ProjectData, lineId: string, t: DropTarget) {
 
 /** Catalogue latéral : recherche, catégories, disponibilité, articles à glisser. */
 function Catalogue({ d, qty, setQty, targetLabel, onAdd }: { d: ProjectData; qty: number; setQty: (n: number) => void; targetLabel: string; onAdd: (id: string) => void }) {
-  const [q, setQ] = useState('');
-  const [cat, setCat] = useState('');
+  const [q, setQ] = useFilter('catalogue.q', '');
+  const [cat, setCat] = useFilter('catalogue.cat', '');
   const cats = useLiveQuery(() => db.categories.orderBy('name').toArray(), []) || [];
   const [b0, b1] = d.subs.length ? [d.subs.map((x) => blockPeriod(x)[0]).sort()[0], d.subs.map((x) => blockPeriod(x)[1]).sort().slice(-1)[0]] : [d.project.start, d.project.end];
   const list = d.av.equipment
@@ -503,10 +504,10 @@ export async function addEquipmentToSub(sp: Subproject, equipment: Equipment[], 
 function EquipmentPicker({ sp, groupId, initialQ = '', depot, depots = [], discount, equipment, res, existing, onClose }: { sp: Subproject; groupId?: string; initialQ?: string; depot?: string; depots?: { id: string; name: string }[]; discount: number; equipment: Equipment[]; res: Reservation[]; existing: EquipmentLine[]; onClose: () => void }) {
   const [q, setQ] = useState(initialQ);
   const [qty, setQty] = useState<Record<string, number>>({});
-  const [cat, setCat] = useState('');
-  const [onlyAvail, setOnlyAvail] = useState(false);
-  const [tag, setTag] = useState('');
-  const [sort, setSort] = useState<'nom' | 'dispo' | 'prix'>('nom');
+  const [cat, setCat] = useFilter('ajout.cat', '');
+  const [onlyAvail, setOnlyAvail] = useFilter('ajout.dispo', false);
+  const [tag, setTag] = useFilter('ajout.tag', '');
+  const [sort, setSort] = useFilter<'nom' | 'dispo' | 'prix'>('ajout.tri', 'nom');
   const [target, setTarget] = useState(groupId || '');
   const [added, setAdded] = useState('');
   const [openUses, setOpenUses] = useState('');

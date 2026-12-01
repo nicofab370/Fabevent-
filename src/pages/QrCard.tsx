@@ -7,6 +7,7 @@ import { db } from '../db';
 import { fmtRange } from '../utils';
 import { whereIs } from './Inventory';
 import { Icon } from '../components/Icon';
+import { ArticlePlace } from '../components/ArticlePlace';
 
 /**
  * Page ouverte en scannant une étiquette avec l'appareil photo de n'importe quel téléphone
@@ -45,6 +46,7 @@ export default function QrCard() {
           {now && <><dt>{now.state === 'en cours' ? 'En ce moment' : 'Prochain projet'}</dt><dd><Link to={'/projets/' + now.projectId}>{now.number} {now.name}</Link> · {fmtRange(now.start, now.end)} <StatusBadge status={now.status} /></dd></>}
         </dl>
       </div>
+      <ArticlePlace e={e} editable={false} />
       {contents.length > 0 && (
         <div className="card">
           <h2>Contenu</h2>

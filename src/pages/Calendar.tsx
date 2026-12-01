@@ -9,6 +9,7 @@ import { STATUS_LABELS } from '../types';
 import { buildIcs, download, save, toLocalInput } from '../utils';
 import { useUser } from '../auth';
 import { Icon } from '../components/Icon';
+import { useFilter } from '../filterMemory';
 
 const COLORS: Record<ProjectStatus, string> = {
   demande: '#c7d2fe', brouillon: '#e9d5ff', option: '#fde68a', confirme: '#86efac', en_cours: '#67e8f9', execute: '#a5b4fc', termine: '#d1d5db', annule: '#fecaca',
@@ -24,7 +25,7 @@ export default function Calendar() {
   const myPersonId = me?.role === 'subcontractor' ? me.personId : undefined;
   const crewAll = useLiveQuery(() => db.crew.toArray(), []) || [];
   const [cursor, setCursor] = useState(() => { const d = new Date(); d.setDate(1); return d; });
-  const [hideCancelled, setHideCancelled] = useState(true);
+  const [hideCancelled, setHideCancelled] = useFilter('planning.hideCancelled', true);
   const projects = useLiveQuery(() => db.projects.toArray(), []) || [];
   const subs = useLiveQuery(() => db.subprojects.toArray(), []) || [];
   const pMap = new Map(projects.map((p) => [p.id, p]));

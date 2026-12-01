@@ -12,6 +12,7 @@ import { FileViewer } from '../components/FileViewer';
 import { Icon } from '../components/Icon';
 import { PlanningSend } from './PlanningSend';
 import { MailHistory } from './EmailsPage';
+import { hashParam, useFilter } from '../filterMemory';
 
 type Draft = Partial<Person> & { name: string; dailyRate: number; external: boolean };
 
@@ -23,7 +24,7 @@ const SHEET_FIELD_LABELS: Record<string, string> = {
 export default function Crew() {
   const settings = useSettings();
   const everyone = useLiveQuery(() => db.people.orderBy('name').toArray(), []) || [];
-  const [q, setQ] = useState(() => new URLSearchParams(window.location.hash.split('?')[1] || '').get('q') || '');
+  const [q, setQ] = useFilter('equipe.q', '', hashParam('q'));
   const qn = q.trim().toLowerCase();
   // inscrits via le formulaire, pas encore validés : à part
   const people = everyone.filter((p) => !p.pending && (!qn || [p.name, p.email, p.role, p.phone, p.folder].join(' ').toLowerCase().includes(qn)));
@@ -40,8 +41,8 @@ export default function Crew() {
   const [docsFor, setDocsFor] = useState<Person | null>(null);
   const [historyFor, setHistoryFor] = useState<Person | null>(null);
   const [sharing, setSharing] = useState(false);
-  const [showInactive, setShowInactive] = useState(false);
-  const [folder, setFolder] = useState('');
+  const [showInactive, setShowInactive] = useFilter('equipe.inactive', false);
+  const [folder, setFolder] = useFilter('equipe.folder', '');
   const companies = useLiveQuery(() => db.contacts.where('type').anyOf('soustraitant', 'fournisseur').sortBy('company'), []) || [];
   const files = useLiveQuery(() => db.files.where('personId').above('').toArray(), []) || [];
   const soon = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);

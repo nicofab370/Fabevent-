@@ -88,6 +88,8 @@ async function call(action: string, body?: unknown, params: Record<string, strin
     headers: body ? { 'Content-Type': 'application/json' } : undefined, body: body ? JSON.stringify(body) : undefined,
   });
   if (r.status === 401) throw Object.assign(new Error('Connexion requise'), { auth: true });
+  // base supprimée du serveur : la copie de cet appareil est effacée (rien n'est renvoyé au serveur)
+  if (r.status === 410) { void import('./serverAuth').then((m) => m.baseDeletedOnServer()); throw new Error('Cette base a été supprimée du serveur.'); }
   if (r.status === 403) throw new Error('ce compte (sous-traitant) ne synchronise pas toute la base');
   // le serveur renvoie la page de l'app (réécriture SPA) : l'API n'est pas au bon endroit
   if ((r.headers.get('content-type') || '').includes('text/html'))

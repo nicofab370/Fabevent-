@@ -11,6 +11,7 @@ import { DOC_CSS, DocRender } from '../components/DocRender';
 import { DOC_LABELS, DOC_STATUS_LABELS } from '../types';
 import { download, fmtDate, money } from '../utils';
 import { Icon } from '../components/Icon';
+import { useFilter } from '../filterMemory';
 
 const ym = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
 /** Nombre au format français pour Excel (virgule décimale). */
@@ -24,8 +25,8 @@ export default function Accounting() {
   const nav = useNavigate();
   const prev = new Date();
   prev.setMonth(prev.getMonth() - 1);
-  const [from, setFrom] = useState(ym(prev));
-  const [to, setTo] = useState(ym(new Date()));
+  const [from, setFrom] = useFilter('compta.from', () => ym(prev));
+  const [to, setTo] = useFilter('compta.to', () => ym(new Date()));
   const invoices = useLiveQuery(() => db.docs.where('type').anyOf('facture', 'acompte', 'avoir').toArray(), []) || [];
   const [printAll, setPrintAll] = useState(false);
   const projects = useLiveQuery(() => db.projects.toArray(), []) || [];

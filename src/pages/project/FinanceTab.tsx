@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Icon } from '../../components/Icon';
 import { Empty, Field, Modal, NumInput } from '../../components/ui';
@@ -21,7 +21,7 @@ export default function FinanceTab({ d }: { d: ProjectData }) {
   const invoicedRooms = new Set(docs.filter((x) => x.type === 'facture' && x.subprojectIds).flatMap((x) => x.subprojectIds || []));
   const invoiced = invoicedHT(docs);
 
-  const generate = async (type: DocType) => {
+  const generate = async (type: DocType, priceMode?: 'categories') => {
     let percent: number | undefined;
     if (type === 'acompte') {
       const a = prompt("Pourcentage de l'acompte (calculé sur le dernier devis) :", '30');
@@ -29,7 +29,7 @@ export default function FinanceTab({ d }: { d: ProjectData }) {
       percent = parseFloat(a.replace(',', '.')) || 30;
     }
     setBusy(true);
-    try { nav('/documents/' + (await createDocument(project.id, type, { percent })).id); } finally { setBusy(false); }
+    try { nav('/documents/' + (await createDocument(project.id, type, { percent, priceMode })).id); } finally { setBusy(false); }
   };
 
   return (
@@ -88,7 +88,10 @@ export default function FinanceTab({ d }: { d: ProjectData }) {
         <div className="toolbar">
           {d.subs.length > 1 && <button className="secondary" disabled={busy} onClick={() => setRoomInvoice(true)}>+ Facture d'un sous-projet</button>}
           {(['devis', 'contrat', 'acompte', 'facture', 'bon_sortie', 'feuille_route'] as DocType[]).map((t) => (
-            <button key={t} disabled={busy} className={t === 'devis' ? '' : 'secondary'} onClick={() => generate(t)}>+ {DOC_LABELS[t]}</button>
+            <Fragment key={t}>
+              <button disabled={busy} className={t === 'devis' ? '' : 'secondary'} onClick={() => generate(t)}>+ {DOC_LABELS[t]}</button>
+              {t === 'devis' && <button disabled={busy} className="secondary" title="Le matériel est listé sans prix ; seul le total de chaque catégorie est indiqué" onClick={() => generate('devis', 'categories')}>+ Devis (prix par catégorie)</button>}
+            </Fragment>
           ))}
         </div>
         <p className="muted" style={{ marginTop: 0 }}>

@@ -4,7 +4,7 @@ import { cleanLetter, newArticleCode, suggestCategoryLetter } from '../codegen';
 import { useNavigate } from 'react-router-dom';
 import { Empty, Field, Modal, NumInput, PageHead, useSettings } from '../components/ui';
 import { db } from '../db';
-import type { Category, Equipment } from '../types';
+import type { Category, Equipment, EquipmentOwner, SerialUnit, StockLot } from '../types';
 import { useAvailability } from '../data';
 import { resizeImage } from '../image';
 import { CsvButton, CustomFieldsEditor, exportCsv, TagInput, Tags } from '../components/extra';
@@ -19,6 +19,10 @@ import { composeName, splitName } from '../equipmentName';
 import { useUser } from '../auth';
 import { dimsLabel, fillFromSimilar, searchSpecs, similarEquipment, specChoices, specImageUrl, specQuery, specSearchUrl, volumeL, type SpecChoice, type SpecField, type SpecHit } from '../lookup';
 import { canEditEquipment, canEditPrices } from '../roles';
+import { hashParam, useFilter } from '../filterMemory';
+import { unitsFromBulk } from '../serialize';
+import { PlaceChooser } from '../components/ArticlePlace';
+import { fromLots, lotsOf } from '../lots';
 
 type Draft = Omit<Equipment, 'id' | 'createdAt' | 'updatedAt'> & Partial<Equipment>;
 const blank = (): Draft => ({ name: '', quantity: 1, dailyPrice: 0, isKit: false, kitItems: [] });
@@ -31,10 +35,14 @@ export function EquipmentForm({ initial, onDone, onPrint }: { initial?: Draft; o
   const [newLetter, setNewLetter] = useState('');
   const [newParent, setNewParent] = useState('');
   const [choosing, setChoosing] = useState<'' | 'kit' | 'acc' | 'alt'>('');
+  const [placing, setPlacing] = useState(false);
   const nameOf = (id: string) => all.find((a) => a.id === id)?.name || '?';
   const cats = useLiveQuery(() => db.categories.orderBy('name').toArray(), []) || [];
   const settings = useSettings();
   const depots = settings.depots || [];
+  const owners = settings.owners || [];
+  /** article en vrac (ou nouveau) qu'on passe au suivi par numéro de série */
+  const bulkToSerial = !!e.trackSerials && !initial?.trackSerials && !(e.isKit && e.kitType !== 'fixe') && !e.accessoryOnly;
   // code automatique F-S-0010 tant qu'il n'a pas été saisi à la main (jamais changé pour un article existant)
   const [codeAuto, setCodeAuto] = useState(!initial?.code);
   // désignation composée (marque modèle (description)) tant qu'elle n'a pas été écrite à la main
@@ -59,6 +67,8 @@ export function EquipmentForm({ initial, onDone, onPrint }: { initial?: Draft; o
     const contents = (e.contents || []).filter((c) => c.name.trim()).map((c) => ({ name: c.name.trim(), qty: c.qty || 1 }));
     const extraCodes = Array.from(new Set((e.extraCodes || []).map((x) => x.trim()).filter(Boolean)));
     const rec = await save(db.equipment, { ...e, categoryId, code, contents: contents.length ? contents : undefined, extraCodes: extraCodes.length ? extraCodes : undefined } as Equipment);
+    // vrac → numéro de série : le stock en vrac devient autant d'unités sérialisées
+    if (bulkToSerial) for (const u of unitsFromBulk(rec, await db.units.where({ equipmentId: rec.id }).toArray(), depots)) await save(db.units, u as SerialUnit);
     onDone();
     if (print) onPrint?.(rec.id);
   };
@@ -125,33 +135,15 @@ export function EquipmentForm({ initial, onDone, onPrint }: { initial?: Draft; o
       </Field>
       <Field label=" ">
         <label className="check-row"><input type="checkbox" checked={!!e.trackSerials} onChange={(x) => set('trackSerials', x.target.checked)} /> Suivi par numéro de série</label>
+        {bulkToSerial && e.quantity > 0 && <div className="muted" style={{ fontSize: 12 }}>À l'enregistrement, les {e.quantity} pièce(s) en stock deviennent {e.quantity} unité(s) numérotée(s) ({(e.code || 'code')}-01…), à compléter avec leur vrai n° de série sur la fiche.</div>}
       </Field>
       <Field label=" ">
         <label className="check-row" title="Chargeur, dock, housse… : seulement comme accessoire d'autres articles"><input type="checkbox" checked={!!e.accessoryOnly} onChange={(x) => set('accessoryOnly', x.target.checked || undefined)} /> Élément hors inventaire (accessoire seulement)</label>
       </Field>
-      {e.isKit && e.kitType !== 'fixe' ? <Field label="Quantité en stock"><span className="muted">kit virtuel : selon les quantités de ses composants</span></Field> : e.accessoryOnly ? <Field label="Quantité en stock"><span className="muted">pas de stock : l'élément suit l'article dont il est l'accessoire</span></Field> : e.trackSerials
+      {e.isKit && e.kitType !== 'fixe' ? <Field label="Quantité en stock"><span className="muted">kit virtuel : selon les quantités de ses composants</span></Field> : e.accessoryOnly ? <Field label="Quantité en stock"><span className="muted">pas de stock : l'élément suit l'article dont il est l'accessoire</span></Field> : e.trackSerials && !bulkToSerial
         ? <Field label="Quantité en stock"><span className="muted">= nombre d'unités en service (gérées sur la fiche article)</span></Field>
-        : depots.length > 1 ? (
-          <div className="field full">
-            <span>{e.isKit ? 'Caisses montées par dépôt' : 'Stock par dépôt'} (total : {e.quantity})</span>
-            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-              {depots.map((dp, i) => {
-                const others = depots.slice(1).reduce((a, x) => a + (e.stock?.[x.id] || 0), 0);
-                const val = i === 0 ? Math.max(0, e.quantity - others) : e.stock?.[dp.id] || 0;
-                return (
-                  <label key={dp.id} className="check-row">{dp.name}
-                    <NumInput className="w-qty" step="1" min={0} value={val} onChange={(n) => {
-                      if (i === 0) set('quantity', n + others);
-                      else {
-                        const stock = { ...(e.stock || {}), [dp.id]: n };
-                        setE({ ...e, stock, quantity: Math.max(0, e.quantity - others) + depots.slice(1).reduce((a, x) => a + (stock[x.id] || 0), 0) });
-                      }
-                    }} />
-                  </label>
-                );
-              })}
-            </div>
-          </div>
+        : depots.length > 1 || owners.length ? (
+          <LotsEditor e={e} depots={depots} owners={owners} kit={!!e.isKit} onChange={(x) => setE({ ...e, ...x })} />
         )
         : <Field label={e.isKit ? 'Caisses montées (stock du kit fixe)' : 'Quantité en stock'}><NumInput value={e.quantity} onChange={(n) => set('quantity', n)} step="1" min={0} aria-label="Quantité en stock" /></Field>}
       {lockPrices
@@ -224,7 +216,14 @@ export function EquipmentForm({ initial, onDone, onPrint }: { initial?: Draft; o
         })}
         <div><button type="button" className="secondary small" onClick={() => set('suppliers', [...(e.suppliers || []), { contactId: supplierList[0]?.id || '' }])}><Icon name="plus" />Fournisseur</button></div>
       </div>
-      <Field label="Emplacement dépôt"><input value={e.location || ''} onChange={(x) => set('location', x.target.value)} placeholder="ex. Rack A3" /></Field>
+      <Field label="Emplacement dépôt">
+        <div style={{ display: 'flex', gap: 6 }}>
+          {/* texte libre, ou place choisie sur le plan du dépôt (le texte suit la place ; le modifier à la main retire la place) */}
+          <input value={e.location || ''} onChange={(x) => setE({ ...e, location: x.target.value, place: undefined })} placeholder="ex. Rack A3" aria-label="Emplacement dépôt" />
+          <button type="button" className="secondary small" style={{ flex: 'none' }} onClick={() => setPlacing(true)} title="Choisir l'étagère, le niveau et la case sur le plan du dépôt"><Icon name="pin" />Plan</button>
+        </div>
+        {placing && <PlaceChooser value={e.place} onClose={() => setPlacing(false)} onChoose={(place, label) => { setE({ ...e, place, location: label }); setPlacing(false); }} />}
+      </Field>
       <Field label="Type d'article" full>
         <select value={!e.isKit ? '' : e.kitType === 'fixe' ? 'fixe' : 'virtuel'} aria-label="Type d'article"
           onChange={(x) => { const v = x.target.value; setE({ ...e, isKit: !!v, kitType: v === 'fixe' ? 'fixe' : undefined, kitCheck: v === 'fixe' ? e.kitCheck : undefined }); }}>
@@ -355,23 +354,23 @@ export default function EquipmentList() {
   const nav = useNavigate();
   const me = useUser();
   const { equipment, res, depots } = useAvailability();
-  const [depot, setDepot] = useState('');
+  const [depot, setDepot] = useFilter('materiel.depot', '');
   const cats = useLiveQuery(() => db.categories.toArray(), []) || [];
-  const [q, setQ] = useState(() => new URLSearchParams(window.location.hash.split('?')[1] || '').get('q') || '');
-  const [cat, setCat] = useState('');
-  const [tag, setTag] = useState('');
+  const [q, setQ] = useFilter('materiel.q', '', hashParam('q'));
+  const [cat, setCat] = useFilter('materiel.cat', '');
+  const [tag, setTag] = useFilter('materiel.tag', '');
   const [creating, setCreating] = useState(false);
   const [printId, setPrintId] = useState<string | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [bulk, setBulk] = useState(false);
   const now = new Date();
-  const [from, setFrom] = useState(toLocalInput(now));
-  const [to, setTo] = useState(toLocalInput(new Date(now.getTime() + 86400000)));
+  const [from, setFrom] = useFilter('materiel.from', () => toLocalInput(now));
+  const [to, setTo] = useFilter('materiel.to', () => toLocalInput(new Date(now.getTime() + 86400000)));
 
   const catName = new Map(cats.map((c) => [c.id, categoryLabel(cats, c.id)]));
   const [showCats, setShowCats] = useState(false);
-  const [showArchived, setShowArchived] = useState(false);
-  const [showAcc, setShowAcc] = useState(false);
+  const [showArchived, setShowArchived] = useFilter('materiel.archived', false);
+  const [showAcc, setShowAcc] = useFilter('materiel.acc', false);
   /** contenu des kits affiché sous chaque kit (mémorisé sur l'appareil) ; kits repliés un par un */
   const [kitContents, setKitContents] = useState(() => { try { return localStorage.getItem('fab.materiel.kits') !== '0'; } catch { return true; } });
   const [folded, setFolded] = useState<Set<string>>(new Set());
@@ -582,6 +581,8 @@ function BulkEdit({ ids, onClose }: { ids: string[]; onClose: (done: boolean) =>
             else if (k === 'contents') next.contents = ((v as Equipment['contents']) || []).filter((c) => c.name.trim());
             else (next as unknown as Record<string, unknown>)[k] = v;
           }
+          // emplacement retapé à la main : la place sur le plan ne correspond plus
+          if (on.has('location') && next.location !== e.location) next.place = undefined;
           // désignation composée (marque modèle (description)) : recomposée avec la nouvelle marque / description
           if ((on.has('brand') || on.has('summary')) && e.name === composeName(e.brand, e.model, e.summary)) next.name = composeName(next.brand, next.model, next.summary) || e.name;
           if (pct) { const price = next.dailyPrice * (1 + pct / 100); next.dailyPrice = round ? Math.round(price * 2) / 2 : Math.round(price * 100) / 100; }
@@ -822,6 +823,36 @@ function EquipmentLookup({ e, all, onFill }: { e: Draft; all: Equipment[]; onFil
       </div>
       {msg && <p className="avail ok" style={{ margin: '4px 0 0' }}>{msg}</p>}
       {web && <SpecSearchModal e={e} onClose={() => setWeb(false)} onApply={(v, filled) => { setWeb(false); onFill(v); setMsg(filled.length ? `Rempli depuis internet : ${filled.join(', ')}. À vérifier.` : ''); }} />}
+    </div>
+  );
+}
+
+
+/**
+ * Stock d'un article en vrac, en lots : combien, où (dépôt) et à qui (moi ou un propriétaire).
+ * La quantité totale et le stock par dépôt en découlent.
+ */
+function LotsEditor({ e, depots, owners, kit, onChange }: { e: Draft; depots: { id: string; name: string }[]; owners: EquipmentOwner[]; kit: boolean; onChange: (x: { lots?: StockLot[]; stock?: Record<string, number>; quantity: number }) => void }) {
+  const list = depots.length ? depots : [{ id: 'main', name: 'Dépôt' }];
+  const [rows, setRows] = useState<StockLot[]>(() => { const l = lotsOf(e, list); return l.length ? l : [{ depotId: list[0].id, qty: 0 }]; });
+  const push = (next: StockLot[]) => { setRows(next); onChange(fromLots(next.filter((l) => l.qty > 0), list)); };
+  const upd = (i: number, p: Partial<StockLot>) => push(rows.map((l, j) => (j === i ? { ...l, ...p } : l)));
+  return (
+    <div className="field full">
+      <span>{kit ? 'Caisses montées' : 'Stock'} : où et à qui (total : {rows.reduce((a, l) => a + (l.qty || 0), 0)})</span>
+      <div className="lots-edit">
+        {rows.map((l, i) => (
+          <div key={i} className="lot-row">
+            <NumInput className="w-qty" step="1" min={0} value={l.qty} onChange={(n) => upd(i, { qty: Math.max(0, Math.round(n || 0)) })} aria-label={`Quantité du lot ${i + 1}`} />
+            {list.length > 1 && <select value={l.depotId} onChange={(x) => upd(i, { depotId: x.target.value })} aria-label={`Lieu du lot ${i + 1}`}>{list.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select>}
+            {owners.length > 0 && <select value={l.ownerId || ''} onChange={(x) => upd(i, { ownerId: x.target.value || undefined })} aria-label={`Propriétaire du lot ${i + 1}`}>
+              <option value="">à moi</option>{owners.map((o) => <option key={o.id} value={o.id}>à {o.name}</option>)}
+            </select>}
+            {rows.length > 1 && <button type="button" className="ghost small" aria-label={`Retirer le lot ${i + 1}`} onClick={() => push(rows.filter((_, j) => j !== i))}><Icon name="x" /></button>}
+          </div>
+        ))}
+        <button type="button" className="secondary small" onClick={() => setRows([...rows, { depotId: list[list.length > 1 ? 1 : 0].id, qty: 0 }])}><Icon name="plus" />Lot (autre lieu ou propriétaire)</button>
+      </div>
     </div>
   );
 }

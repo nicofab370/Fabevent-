@@ -16,6 +16,7 @@ import { suggestRegime } from '../payment';
 import { save, uid } from '../utils';
 import { Icon } from '../components/Icon';
 import { BulkBar, BulkSet, SelectAllTh, SelectTd, useSelection } from '../components/Selection';
+import { hashParam, useFilter } from '../filterMemory';
 
 type Draft = Partial<Contact> & { type: ContactType; company: string };
 
@@ -160,11 +161,11 @@ export function ContactForm({ initial, onDone }: { initial?: Draft; onDone: (c?:
 export default function Contacts() {
   const nav = useNavigate();
   const contacts = useLiveQuery(() => db.contacts.orderBy('company').toArray(), []) || [];
-  const [q, setQ] = useState(() => new URLSearchParams(window.location.hash.split('?')[1] || '').get('q') || '');
-  const [type, setType] = useState('');
+  const [q, setQ] = useFilter('contacts.q', '', hashParam('q'));
+  const [type, setType] = useFilter('contacts.type', '');
   const [edit, setEdit] = useState<Draft | null>(null);
-  const [tag, setTag] = useState('');
-  const [folder, setFolder] = useState('');
+  const [tag, setTag] = useFilter('contacts.tag', '');
+  const [folder, setFolder] = useFilter('contacts.folder', '');
   const allTags = Array.from(new Set(contacts.flatMap((c) => c.tags || []))).sort();
   const allFolders = Array.from(new Set(contacts.map((c) => c.folder).filter((f): f is string => !!f))).sort();
   const filtered = contacts.filter((c) =>

@@ -13,14 +13,15 @@ import { allTasks, relLabel, type TaskRow } from '../tasks';
 import type { FreeTask, Task } from '../types';
 import { fmtDate, patch, save } from '../utils';
 import { useNames } from './project/GeneralTab';
+import { useFilter } from '../filterMemory';
 
 export default function TasksPage() {
   const projects = useLiveQuery(() => db.projects.toArray(), []) || [];
   const free = useLiveQuery(() => db.tasks.toArray(), []) || [];
   const names = useNames();
-  const [period, setPeriod] = useState('');
-  const [who, setWho] = useState('');
-  const [state, setState] = useState<'todo' | 'done' | ''>('todo');
+  const [period, setPeriod] = useFilter('taches.period', '');
+  const [who, setWho] = useFilter('taches.who', '');
+  const [state, setState] = useFilter<'todo' | 'done' | ''>('taches.state', 'todo');
   const [text, setText] = useState('');
   const [due, setDue] = useState('');
   const [assignee, setAssignee] = useState('');

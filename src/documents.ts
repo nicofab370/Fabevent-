@@ -38,6 +38,8 @@ interface DocOptions {
   note?: string;
   /** libellé de la ligne d'acompte (ex. moment de facturation) */
   label?: string;
+  /** matériel sans prix par article, seulement le total de chaque catégorie */
+  priceMode?: 'categories';
 }
 
 /** Contacts utiles sur place : interlocuteur du client (ou son service) et contacts du lieu. */
@@ -364,6 +366,7 @@ export async function createDocument(projectId: string, type: DocType, opts: Doc
     subprojectIds: type === 'facture' && only?.include ? only.include : undefined,
     // devis : lien public pour que le client accepte / refuse en ligne (public.php?d=…)
     publicToken: type === 'devis' ? newToken(24) : undefined,
+    priceMode: opts.priceMode,
   });
 }
 

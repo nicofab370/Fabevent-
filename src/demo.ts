@@ -11,6 +11,7 @@ import { nowIso, syncPeriods, toLocalInput, uid } from './utils';
 import { tripKm, vehiclePrice } from './geo';
 import { copyProject } from './projectOps';
 import { articleCode, unitSuffix } from './codegen';
+import { placeText } from './plans';
 
 export const DEMO_WORKSPACE = 'demo';
 
@@ -40,6 +41,7 @@ export async function seedDemo() {
 
 const DEPOT_LIEGE = 'depot-liege';
 const DEPOT_NAMUR = 'depot-namur';
+const OWNER_PAUL = 'owner-paul';
 
 async function seedAll() {
   await db.transaction('rw', TABLES.map((n) => db.table(n)), async () => {
@@ -80,6 +82,8 @@ async function seedAll() {
       { id: DEPOT_LIEGE, letter: 'F', name: 'Dépôt Liège', street: 'Rue de l\'Exemple 12', postalCode: '4000', city: 'Liège', country: 'BE' },
       { id: DEPOT_NAMUR, letter: 'N', name: 'Dépôt Namur', street: 'Rue du Dépôt 5', postalCode: '5000', city: 'Namur', country: 'BE' },
     ],
+    // matériel géré au dépôt de Namur mais qui appartient à quelqu'un d'autre
+    owners: [{ id: OWNER_PAUL, name: 'Paul Lambert (démo)' }],
     footer: 'Données fictives — base de démonstration FabEvent.',
   });
 
@@ -190,6 +194,10 @@ async function seedAll() {
   for (const [key, n] of [['par', 8], ['x12', 2], ['tv', 2], ['pc16', 10], ['truss', 4], ['sm58', 4]] as [string, number][]) {
     await db.equipment.update(eq[key], { stock: { [DEPOT_NAMUR]: n } });
   }
+  // à Namur, une partie du matériel est à Paul : 6 des 8 PAR et les 2 écrans TV ; ses dates bloquées le mois prochain
+  await db.equipment.update(eq.par, { lots: [{ depotId: DEPOT_NAMUR, qty: 2 }, { depotId: DEPOT_NAMUR, ownerId: OWNER_PAUL, qty: 6 }] });
+  await db.equipment.update(eq.tv, { lots: [{ depotId: DEPOT_NAMUR, ownerId: OWNER_PAUL, qty: 2 }] });
+  await db.ownerBlocks.put({ ...base(), ownerId: OWNER_PAUL, start: at(30), end: at(33), note: 'Son festival (démo)', lines: [{ equipmentId: eq.par, qty: 6 }] });
 
   // Unités pour le matériel suivi par numéro de série
   const serials: [string, number, string][] = [['ampli', 3, 'LA4X'], ['cl5', 1, 'CL5'], ['qu16', 2, 'QU16'], ['hf', 6, 'ULXD'], ['lyre', 8, 'LW600'], ['spot', 4, 'ESP'], ['grandma', 1, 'MA3'], ['vp', 2, 'VP10K']];
@@ -197,6 +205,42 @@ async function seedAll() {
     for (let i = 1; i <= n; i++) {
       const serial = `${prefix}-${String(1000 + i)}`;
       await db.units.put({ ...base(), equipmentId: eq[key], number: i, serial, barcode: `${eqCode[key]}-${unitSuffix(i)}`, extraCodes: ['SN-' + serial], status: 'ok', depotId: key === 'qu16' && i === 2 ? DEPOT_NAMUR : DEPOT_LIEGE, lastInspection: dayOnly(-300 - i * 10) });
+    }
+  }
+  // Plan du dépôt de Liège : racks et zones vus de dessus, articles rangés à leur place fixe
+  {
+    const S = (id: string, name: string, x: number, y: number, w: number, h: number, levels: number, cols: number, color: string) => ({ id, name, x, y, w, h, levels, cols, color });
+    const shelves = [
+      S('rs', 'Rack S', 100, 100, 400, 80, 5, 1, '#2563eb'), S('rl', 'Rack L', 600, 100, 400, 80, 5, 1, '#d97706'),
+      S('re', 'Rack E', 1100, 100, 300, 80, 3, 1, '#dc2626'), S('rv', 'Rack V', 1500, 100, 300, 80, 3, 1, '#9333ea'),
+      S('bc', 'Bacs câbles', 100, 450, 500, 80, 1, 3, '#16a34a'), S('ex', 'Étagère X', 700, 450, 300, 80, 3, 2, '#0891b2'),
+      S('zf', 'Zone flights', 100, 800, 900, 250, 1, 6, '#64748b'), S('zt', 'Zone truss', 1100, 800, 500, 250, 1, 1, '#64748b'), S('zp', 'Zone praticables', 1700, 800, 500, 250, 1, 1, '#64748b'),
+    ];
+    const planId = uid();
+    await db.plans.put({ ...base(), id: planId, depotId: DEPOT_LIEGE, name: 'Dépôt Liège', floorOrder: 0, width: 2400, height: 1300, shelves });
+    // mezzanine : valises micros et petit matériel
+    const mezId = uid();
+    const mezShelves = [S('vm', 'Valises micros', 100, 100, 340, 80, 2, 1, '#2563eb'), S('mp', 'Petit matériel', 600, 100, 400, 80, 4, 2, '#0891b2')];
+    const mez = { ...base(), id: mezId, depotId: DEPOT_LIEGE, name: 'Dépôt Liège', floor: 'Mezzanine', floorOrder: 1, width: 1200, height: 500, shelves: mezShelves };
+    await db.plans.put(mez);
+    const allPlans = [{ ...base(), id: planId, depotId: DEPOT_LIEGE, floorOrder: 0, width: 2400, height: 1300, shelves }, mez];
+    const flights = ['Flight F1', 'Flight F2', 'Flight L2', 'Flight L3', 'Flight L4', 'Flight V1'];
+    const where = (loc: string): [string, number, number] | undefined => {
+      const m = /^(Rack|Bac) ([SLEV])(\d)$/.exec(loc);
+      if (m) return [{ S: 'rs', L: 'rl', E: 're', V: 'rv' }[m[2]]!, +m[3], 1];
+      const c = /^Bac C(\d)$/.exec(loc); if (c) return ['bc', 1, +c[1]];
+      const x = /^Étagère X(\d)$/.exec(loc); if (x) return ['ex', 1, +x[1]];
+      const v = /^Valise M(\d)$/.exec(loc); if (v) return ['vm', +v[1], 1];
+      if (flights.includes(loc)) return ['zf', 1, flights.indexOf(loc) + 1];
+      return loc === 'Zone T' ? ['zt', 1, 1] : loc === 'Zone P' ? ['zp', 1, 1] : undefined;
+    };
+    for (const e of await db.equipment.toArray()) {
+      const w = e.location ? where(e.location) : undefined;
+      if (!w) continue;
+      const onMez = mezShelves.some((x) => x.id === w[0]);
+      const shelf = (onMez ? mezShelves : shelves).find((x) => x.id === w[0])!;
+      const place = { planId: onMez ? mezId : planId, shelfId: shelf.id, level: Math.min(w[1], shelf.levels), col: Math.min(w[2], shelf.cols) };
+      await db.equipment.update(e.id, { place, location: placeText(allPlans, onMez ? mez : allPlans[0], shelf, place) });
     }
   }
   // Une lyre en réparation, un contrôle bientôt dû

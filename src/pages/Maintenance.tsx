@@ -9,6 +9,7 @@ import { db } from '../db';
 import type { Inspection, Repair } from '../types';
 import { fmtDate, inspectionsDue, money, save, toLocalInput } from '../utils';
 import { CsvButton, exportCsv } from '../components/extra';
+import { useFilter } from '../filterMemory';
 
 export function RepairModal({ equipmentId, unitId, repair, onClose }: { equipmentId: string; unitId?: string; repair?: Repair; onClose: () => void }) {
   const suppliers = useLiveQuery(() => db.contacts.toArray(), []) || [];
@@ -81,7 +82,7 @@ export default function Maintenance() {
   const contacts = useLiveQuery(() => db.contacts.toArray(), []) || [];
   const [edit, setEdit] = useState<Repair | null>(null);
   const [inspect, setInspect] = useState<{ equipmentId: string; unitId?: string } | null>(null);
-  const [showDone, setShowDone] = useState(false);
+  const [showDone, setShowDone] = useFilter('maintenance.done', false);
   const eqMap = new Map(av.equipment.map((e) => [e.id, e]));
   const unitMap = new Map(av.units.map((u) => [u.id, u]));
   const cMap = new Map(contacts.map((c) => [c.id, c.company]));
