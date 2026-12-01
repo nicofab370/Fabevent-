@@ -14,9 +14,11 @@
  * Les bases d'un compte sont celles où son email est utilisateur : elles s'ouvrent toutes à la connexion,
  * et une base ajoutée plus tard apparaît d'elle-même. Un compte sans base voit un accueil simple.
  *   GET  ?action=account                          → {account?, bases, superAdmin}
- *   GET  ?action=admin_bases                      → toutes les bases et leurs utilisateurs (administrateur du serveur)
+ *   GET  ?action=admin_bases                      → nom et identifiant de chaque base (administrateur du serveur : rien de leur contenu)
  *   POST ?action=admin_create {ws, name, email, userName}   → nouvelle base, attribuée à cet email (administrateur de la base)
  *   POST ?action=admin_member {ws, email, name, role} | {ws, userId, remove:true}   → ajouter / retirer un utilisateur
+ *                                                    (administrateurs de CETTE base seulement : l'administrateur du serveur n'entre pas
+ *                                                    dans la base d'une autre société, ni ne voit ses utilisateurs)
  *   POST ?action=delete_base {ws, confirm}        → supprime la base du serveur (définitif ; ses appareils effacent leur copie)
  *
  * Aucune dépendance aux pages internes du site : voir _fabevent.php.
@@ -45,23 +47,20 @@ if ($action === 'bases') fe_json(200, ['ok' => true, 'bases' => $acct ? fe_accou
 if ($action === 'account') fe_json(200, ['ok' => true, 'account' => account_info($acct), 'bases' => $acct ? fe_account_bases($acct) : []]);
 
 /* ---------- administration des bases ---------- */
-/** droit d'administrer cette base : administrateur du serveur, ou administrateur de la base */
-function can_admin_base(?array $acct, string $ws): bool {
+/** administrateur de cette base (ses utilisateurs ; la supprimer) */
+function is_base_admin(?array $acct, string $ws): bool {
     if (!$acct) return false;
-    if (fe_super_admin($acct)) return true;
     foreach (fe_memberships((string)$acct['email']) as [$w, $u]) if ($w === $ws && ($u['role'] ?? '') === 'admin') return true;
     return false;
 }
-function base_members(string $ws): array {
-    return array_map(fn($u) => ['id' => (string)$u['id'], 'email' => (string)($u['email'] ?? ''), 'name' => (string)($u['name'] ?? ''), 'role' => (string)($u['role'] ?? ''), 'active' => !empty($u['active'])], fe_users($ws));
-}
+// administrateur du serveur : la liste des bases (nom, identifiant, date de création), rien de ce qui s'y passe
 if ($action === 'admin_bases') {
     if (!fe_super_admin($acct)) fe_json(403, ['error' => 'role']);
     $out = [];
+    $q = fe_db()->prepare('SELECT created FROM bases WHERE ws = ?');
     foreach (array_keys(fe_all_bases()) as $w) {
-        $q = fe_db()->prepare('SELECT MAX(u) FROM changes WHERE space = ?');
-        $q->execute([fe_key((string)$w)]);
-        $out[] = ['ws' => (string)$w, 'name' => fe_base_name((string)$w), 'members' => base_members((string)$w), 'updated' => (string)($q->fetchColumn() ?: '')];
+        $q->execute([(string)$w]);
+        $out[] = ['ws' => (string)$w, 'name' => fe_base_name((string)$w), 'created' => (string)($q->fetchColumn() ?: ''), 'mine' => is_base_admin($acct, (string)$w) || in_array((string)$w, array_map(fn($x) => $x[0], fe_memberships((string)$acct['email'])), true)];
     }
     fe_json(200, ['ok' => true, 'bases' => $out]);
 }
@@ -82,7 +81,7 @@ if ($action === 'admin_create' && $post) {
 if ($action === 'admin_member' && $post) {
     $w = fe_ws((string)($b['ws'] ?? ''));
     if (!$w || fe_base_deleted($w)) fe_json(400, ['error' => 'bad_ws']);
-    if (!can_admin_base($acct, $w)) fe_json(403, ['error' => 'role']);
+    if (!is_base_admin($acct, $w)) fe_json(403, ['error' => 'role']);
     $users = fe_users($w);
     if (!empty($b['remove'])) {
         $id = (string)($b['userId'] ?? '');
@@ -106,7 +105,8 @@ if ($action === 'delete_base' && $post) {
     $w = fe_ws((string)($b['ws'] ?? ''));
     if (!$w) fe_json(400, ['error' => 'bad_ws']);
     if ($w === 'principal') fe_json(400, ['error' => 'principal', 'detail' => 'La base principale ne peut pas être supprimée.']);
-    if (!can_admin_base($acct, $w)) fe_json(403, ['error' => 'role']);
+    // supprimer : l'administrateur de la base, ou l'administrateur du serveur (sans rien voir de son contenu)
+    if (!is_base_admin($acct, $w) && !fe_super_admin($acct)) fe_json(403, ['error' => 'role']);
     if ((string)($b['confirm'] ?? '') !== $w) fe_json(400, ['error' => 'confirm', 'detail' => 'Nom de confirmation incorrect.']);
     $db = fe_db();
     $db->exec('BEGIN IMMEDIATE');

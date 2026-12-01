@@ -684,7 +684,7 @@ function ServerBasesCard() {
       {acc.account?.superAdmin && (
         <>
           <h3 style={{ marginTop: 16 }}>Administration du serveur : toutes les bases</h3>
-          <p className="muted" style={{ marginTop: 0 }}>Crée une base et attribue-la à un email (son administrateur), ajoute ou retire des utilisateurs, ou supprime une base du serveur (définitif).</p>
+          <p className="muted" style={{ marginTop: 0 }}>Crée une base et attribue-la à un email (son administrateur), ou supprime une base du serveur (définitif). Tu ne vois rien de ce qui se passe dans les bases des autres sociétés.</p>
           <ServerAdmin me={acc.account.email} />
         </>
       )}

@@ -210,15 +210,17 @@ describe.skipIf(!hasPhp)('serveur FabEvent autonome (auth.php + sync.php)', () =
     expect((await new Agent().auth('login', { email: 'vieux@exemple.org', password: 'pirate' })).status).toBe(401);
     expect((await new Agent().auth('login', { email: 'vieux@exemple.org', password: 'vrai' })).status).toBe(401); // fiches discordantes : réinitialiser le mot de passe
   });
-  it('comptes v2 : base créée et attribuée par l’administrateur du serveur, utilisateur ajouté par email, compte sans base, suppression du serveur', async () => {
+  it('comptes v2 : base créée et attribuée par l’administrateur du serveur (qui n’en voit rien), utilisateur ajouté par son administrateur, compte sans base, suppression', async () => {
     const boss = await nico2();
     const acc = await boss.auth('account');
     expect(acc.json.account.superAdmin).toBe(true);
     expect((await boss.auth('admin_create', { ws: 'paul', name: 'Paul SPRL', email: 'paul@exemple.org', userName: 'Paul' })).status).toBe(200);
     expect((await boss.auth('admin_create', { ws: 'paul', name: 'Doublon', email: 'x@exemple.org' })).status).toBe(409);
-    expect((await boss.auth('admin_member', { ws: 'paul', email: 'lea2@exemple.org', name: 'Léa', role: 'warehouse' })).status).toBe(200);
-    const list = (await boss.auth('admin_bases')).json.bases as { ws: string; members: { email: string }[] }[];
-    expect(list.find((b) => b.ws === 'paul')!.members.map((m) => m.email).sort()).toEqual(['lea2@exemple.org', 'paul@exemple.org']);
+    // l'administrateur du serveur ne voit que le nom des bases, et n'entre pas dans celle d'une autre société
+    const list = (await boss.auth('admin_bases')).json.bases as Record<string, unknown>[];
+    expect(Object.keys(list.find((b) => b.ws === 'paul')!).sort()).toEqual(['created', 'mine', 'name', 'ws']);
+    expect((await boss.auth('admin_member', { ws: 'paul', email: 'nico@exemple.org', name: 'Moi', role: 'admin' })).status).toBe(403);
+    expect((await boss.sync('pull', undefined, '&ws=paul&since=0')).status).toBe(401);
     // pas administrateur du serveur : refusé
     const autre = new Agent();
     await autre.auth('login', { email: 'autre@exemple.org', password: 'motdepasse' });
@@ -234,6 +236,8 @@ describe.skipIf(!hasPhp)('serveur FabEvent autonome (auth.php + sync.php)', () =
     expect(lp.json.user).toBeNull(); // aucune base demandée
     expect((await paul.sync('ping', undefined, '&ws=paul')).status).toBe(200);
     expect((await paul.sync('ping', undefined, '&ws=principal')).status).toBe(401);
+    // l'administrateur de la base ajoute ses utilisateurs par email
+    expect((await paul.auth('admin_member', { ws: 'paul', email: 'lea2@exemple.org', name: 'Léa', role: 'warehouse' })).status).toBe(200);
     // la base principale ne se supprime pas ; une base demande sa confirmation
     expect((await boss.auth('delete_base', { ws: 'principal', confirm: 'principal' })).status).toBe(400);
     expect((await boss.auth('delete_base', { ws: 'paul', confirm: 'non' })).status).toBe(400);

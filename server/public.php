@@ -199,7 +199,11 @@ if (($_GET['action'] ?? '') === 'reset_request' && $post) {
     if ($inviteWs) {
         $acct = fe_account_session();
         $s0 = fe_session($inviteWs);
-        if (($s0 && ($s0['role'] ?? '') === 'admin') || fe_super_admin($acct)) $inviter = $s0['name'] ?? ($acct['name'] ?? '');
+        // invitation : par un administrateur de la base ; l'administrateur du serveur seulement pour la base qu'il vient de créer
+        // (aucun utilisateur ne s'y est encore connecté)
+        $fresh = false;
+        if (!$s0 && fe_super_admin($acct)) { $q0 = $db->prepare("SELECT COUNT(*) FROM changes WHERE space = ? AND tbl <> 'users'"); $q0->execute([fe_key($inviteWs)]); $fresh = !(int)$q0->fetchColumn(); }
+        if (($s0 && ($s0['role'] ?? '') === 'admin') || $fresh) $inviter = $s0['name'] ?? ($acct['name'] ?? '');
         else $inviteWs = null;
     }
     $out = ['ok' => true];

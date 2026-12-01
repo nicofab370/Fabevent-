@@ -152,7 +152,8 @@ export const clearLoginRequest = () => { try { sessionStorage.removeItem(FLAG); 
 
 /* ---------- administration des bases (comptes v2) ---------- */
 
-export interface AdminBase { ws: string; name: string; updated: string; members: { id: string; email: string; name: string; role: Role; active: boolean }[] }
+/** une base vue par l'administrateur du serveur : son nom, rien de son contenu ni de ses utilisateurs */
+export interface AdminBase { ws: string; name: string; created: string; mine: boolean }
 async function admin(action: string, body?: Record<string, unknown>): Promise<Record<string, unknown>> {
   const url = authUrl();
   if (!url) throw fail('offline', 'Pas de serveur FabEvent configuré.');
