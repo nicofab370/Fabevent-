@@ -216,9 +216,9 @@ export async function inviteUser(email: string, ws = currentWorkspace()) {
 export async function baseDeletedOnServer() {
   const ws = currentWorkspace();
   keepBases(knownBases().filter((b) => b.ws !== ws));
-  const { deleteWorkspace, switchWorkspace } = await import('./db');
-  if (ws === 'principal') { location.reload(); return; }
-  await deleteWorkspace(ws).catch(() => undefined);
+  const { deleteWorkspace, listWorkspaces, switchWorkspace } = await import('./db');
+  // copie locale effacée (base par défaut comprise), puis on passe à une autre base du compte
+  await deleteWorkspace(ws, { stay: true }).catch(() => undefined);
   const next = knownBases()[0];
-  if (next) openBase(next); else switchWorkspace('principal');
+  if (next) openBase(next); else switchWorkspace(listWorkspaces().find((w) => w !== ws) || 'principal');
 }

@@ -20,7 +20,6 @@ import Dashboard from './pages/Dashboard';
 import DocumentView from './pages/DocumentView';
 import EquipmentDetail from './pages/EquipmentDetail';
 import EquipmentList from './pages/EquipmentList';
-import ImportPage from './pages/Import';
 import Maintenance from './pages/Maintenance';
 import Reports from './pages/Reports';
 import Subrentals, { SubrentalDetail } from './pages/Subrentals';
@@ -88,7 +87,6 @@ const NAV: (NavItem | [string, IconName, NavItem[]])[] = [
     ['/rapports', 'Rapports', 'chart'],
   ]],
   ['Configuration', 'sliders', [
-    ['/import', 'Import', 'upload'],
     ['/modeles', 'Modèles de documents', 'file'],
     ['/parametres', 'Paramètres', 'sliders'],
   ]],
@@ -271,7 +269,7 @@ export default function App() {
           <Route path="/modeles" element={<Templates />} />
           <Route path="/etiquettes" element={<Labels />} />
           <Route path="/inventaire" element={<Inventory />} />
-          <Route path="/import" element={<ImportPage />} />
+          <Route path="/import" element={<Navigate to="/parametres?rubrique=imports" replace />} />
           <Route path="/parametres" element={<SettingsPage />} />
           <Route path="/notifications" element={<NotificationsPage />} />
           <Route path="/taches" element={<TasksPage />} />

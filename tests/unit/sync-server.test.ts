@@ -273,8 +273,7 @@ describe.skipIf(!hasPhp)('serveur FabEvent autonome (auth.php + sync.php)', () =
     expect((await paul.sync('ping', undefined, '&ws=principal')).status).toBe(401);
     // l'administrateur de la base ajoute ses utilisateurs par email
     expect((await paul.auth('admin_member', { ws: 'paul', email: 'lea2@exemple.org', name: 'Léa', role: 'warehouse' })).status).toBe(200);
-    // la base principale ne se supprime pas ; une base demande sa confirmation
-    expect((await boss.auth('delete_base', { ws: 'principal', confirm: 'principal' })).status).toBe(400);
+    // une base demande sa confirmation
     expect((await boss.auth('delete_base', { ws: 'paul', confirm: 'non' })).status).toBe(400);
     expect((await boss.auth('delete_base', { ws: 'paul', confirm: 'paul' })).status).toBe(200);
     // supprimée : ses appareils reçoivent 410 (ils effacent leur copie), le compte n'a plus de base
@@ -282,6 +281,34 @@ describe.skipIf(!hasPhp)('serveur FabEvent autonome (auth.php + sync.php)', () =
     const after = await paul.auth('account');
     expect(after.json.bases).toEqual([]);
     expect((await boss.auth('admin_bases')).json.bases.some((b: { ws: string }) => b.ws === 'paul')).toBe(false);
+  });
+  it('base supprimée puis recréée sous le même nom : nouvelle génération, l’ancienne copie ne revient pas', async () => {
+    const boss = await nico2();
+    const login = async () => { const a = new Agent(); await a.auth('login', { email: 'paul@exemple.org', password: 'paul123' }); return a; };
+    expect((await boss.auth('admin_create', { ws: 'atelier', name: 'Atelier', email: 'paul@exemple.org', userName: 'Paul' })).status).toBe(200);
+    let paul = await login();
+    const g1 = (await paul.sync('gen', undefined, '&ws=atelier')).json.gen as string;
+    expect(g1).toBeTruthy();
+    const old = { t: 'projects', id: 'ancien-projet', d: { id: 'ancien-projet', name: 'Projet de l’ancienne base', updatedAt: '2026-01-01T00:00:00.000Z' }, u: '2026-01-01T00:00:00.000Z' };
+    expect((await paul.sync('push', { ws: 'atelier', gen: g1, changes: [old] })).status).toBe(200);
+    expect((await boss.auth('delete_base', { ws: 'atelier', confirm: 'atelier' })).status).toBe(200);
+    await new Promise((r) => setTimeout(r, 1100)); // date de création différente (à la seconde)
+    expect((await boss.auth('admin_create', { ws: 'atelier', name: 'Atelier', email: 'paul@exemple.org', userName: 'Paul' })).status).toBe(200);
+    paul = await login();
+    const g2 = (await paul.sync('gen', undefined, '&ws=atelier')).json.gen as string;
+    expect(g2).toBeTruthy();
+    expect(g2).not.toBe(g1);
+    // un appareil qui a gardé l'ancienne copie : son envoi est refusé, rien n'est écrit
+    const stale = await paul.sync('push', { ws: 'atelier', gen: g1, changes: [old] });
+    expect(stale.status).toBe(409);
+    expect(stale.json).toEqual({ error: 'gen', gen: g2 });
+    const pulled = (await paul.sync('pull', undefined, '&ws=atelier&since=0')).json;
+    expect(pulled.gen).toBe(g2);
+    expect(pulled.changes.some((c: { id: string }) => c.id === 'ancien-projet')).toBe(false);
+    // la nouvelle base fonctionne normalement
+    expect((await paul.sync('push', { ws: 'atelier', gen: g2, changes: [{ ...old, id: 'nouveau', d: { id: 'nouveau', name: 'Nouveau' } }] })).status).toBe(200);
+    // un ancien appareil (sans génération) reste accepté
+    expect((await paul.sync('push', { ws: 'atelier', changes: [{ ...old, id: 'n2', d: { id: 'n2' } }] })).status).toBe(200);
   });
   it('import Rentman (rentman.php) : clé vérifiée puis gardée sur le serveur, jamais renvoyée ; lecture page par page', async () => {
     const boss = await nico2();
@@ -392,5 +419,14 @@ describe.skipIf(!hasPhp)('serveur FabEvent autonome (auth.php + sync.php)', () =
       const src = readFileSync(resolve('server', f), 'utf8');
       expect(src.includes("interne/_lib"), f).toBe(false);
     }
+  });
+  it('la base par défaut (« principal ») peut être supprimée ; l’administrateur du serveur le reste', async () => {
+    const boss = await nico2();
+    expect((await boss.auth('delete_base', { ws: 'principal', confirm: 'principal' })).status).toBe(200);
+    expect((await boss.sync('pull', undefined, '&ws=principal&since=0')).status).toBe(410);
+    const acc = await boss.auth('account');
+    expect(acc.json.account.superAdmin).toBe(true);
+    expect(acc.json.bases.some((b: { ws: string }) => b.ws === 'principal')).toBe(false);
+    expect((await boss.auth('admin_bases')).status).toBe(200);
   });
 });

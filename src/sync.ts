@@ -23,6 +23,8 @@ const K = {
   pending: () => `fab.sync.pending.${ws()}`,
   seq: () => `fab.sync.seq.${ws()}`,
   last: () => `fab.sync.last.${ws()}`,
+  /** génération de la base sur le serveur (date de sa création) : change si la base est supprimée puis recréée */
+  gen: () => `fab.sync.gen.${ws()}`,
 };
 const get = (k: string) => { try { return localStorage.getItem(k); } catch { return null; } };
 const set = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* sans stockage */ } };
@@ -91,6 +93,8 @@ async function call(action: string, body?: unknown, params: Record<string, strin
   // base supprimée du serveur : la copie de cet appareil est effacée (rien n'est renvoyé au serveur)
   if (r.status === 410) { void import('./serverAuth').then((m) => m.baseDeletedOnServer()); throw new Error('Cette base a été supprimée du serveur.'); }
   if (r.status === 403) throw new Error('ce compte (sous-traitant) ne synchronise pas toute la base');
+  // envoi refusé : cette copie appartient à une ancienne base du même nom
+  if (r.status === 409) { const j = await r.json().catch(() => ({})); if (j.error === 'gen') throw Object.assign(new Error('Base recréée sur le serveur'), { gen: String(j.gen || '') }); }
   // le serveur renvoie la page de l'app (réécriture SPA) : l'API n'est pas au bon endroit
   if ((r.headers.get('content-type') || '').includes('text/html'))
     throw Object.assign(new Error('API non atteinte (la page de l’application est renvoyée) : déposer le dossier api/ à côté de l’application (ex. /fabevent/api/) — voir docs/deploiement-fabri.md'), { api: true });
@@ -132,12 +136,36 @@ async function push() {
     const rec = await db.table(table).get(id);
     changes.push(rec ? { t: table, id, d: await encode(table, rec), u: stamp(rec) || new Date().toISOString() } : { t: table, id, d: null, u: new Date().toISOString() });
   }
-  await call('push', { ws: ws(), changes });
+  const gen = get(K.gen());
+  await call('push', { ws: ws(), changes, ...(gen !== null ? { gen } : {}) });
   // on retire de la file ce qui est parti (sauf si c'est été modifié entre-temps)
   const now = loadPending();
   for (const [k, v] of Object.entries(sent)) if (now[k] === v) delete now[k];
   savePending();
   return keys.length;
+}
+
+/**
+ * Base supprimée puis recréée sur le serveur sous le même identifiant : la copie de cet appareil (données, file
+ * d'attente, position de synchro) appartient à l'ancienne base. Elle est effacée, puis la nouvelle base est chargée.
+ * Copie plus ancienne que la base : dernière synchro avant sa création, ou génération retenue différente.
+ */
+async function checkGeneration(): Promise<boolean> {
+  let gen = '';
+  try { gen = String((await call('gen')).gen || ''); } catch (e) { if ((e as Error).message.startsWith('unknown_action')) return false; throw e; }
+  if (!gen) return false; // base sans date de création (ancienne) : rien à comparer
+  const known = get(K.gen());
+  const last = get(K.last());
+  const stale = known !== null ? known !== gen : !!last && Date.parse(last) < Date.parse(gen);
+  if (!stale) { set(K.gen(), gen); return false; }
+  await db.transaction('rw', SYNCED.map((t) => db.table(t)), async (tx) => {
+    (tx as unknown as { __remote: boolean }).__remote = true;
+    for (const t of SYNCED) await db.table(t).clear();
+  });
+  pending = {}; savePending();
+  try { localStorage.removeItem(K.seq()); localStorage.removeItem(K.last()); } catch { /* sans stockage */ }
+  set(K.gen(), gen);
+  return true;
 }
 
 async function pull() {
@@ -184,13 +212,18 @@ export async function syncNow(): Promise<SyncState> {
   running = true;
   emit({ status: 'busy' });
   try {
+    // copie d'une ancienne base du même nom : effacée avant tout envoi
+    const recreated = await checkGeneration();
     while (await push()) { /* par lots de 200 */ }
     // unités reçues sans numéro #x (appareil pas encore à jour) : numérotées ici
     if (await pull()) { await ensureUnitNumbers().catch(() => 0); await ensureSerialCodes().catch(() => 0); }
     set(K.last(), new Date().toISOString());
-    emit({ status: 'idle', message: undefined });
+    emit({ status: 'idle', message: recreated ? 'Cette base a été recréée sur le serveur : l’ancienne copie de cet appareil a été remplacée par la nouvelle base.' : undefined });
+    if (recreated) setTimeout(() => location.reload(), 1500);
   } catch (e) {
-    const err = e as Error & { auth?: boolean };
+    const err = e as Error & { auth?: boolean; gen?: string };
+    // envoi refusé (base recréée entre-temps) : on recommence, la vérification efface l'ancienne copie
+    if (err.gen !== undefined) { running = false; try { localStorage.removeItem(K.gen()); } catch { /* */ } set(K.last(), '1970-01-01T00:00:00.000Z'); return syncNow(); }
     emit(err.auth ? { status: 'auth', message: 'Connexion au serveur FabEvent expirée sur cet appareil : reconnecte-toi (tes modifications restent ici en attendant).' } : { status: navigator.onLine ? 'error' : 'offline', message: err.message });
   } finally {
     running = false;

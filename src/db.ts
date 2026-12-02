@@ -16,18 +16,20 @@ function safeSet(key: string, value: string) {
 }
 
 /** Chaque "base" est une base IndexedDB séparée sur l'appareil. */
+/** la base par défaut (« principal ») a été supprimée de cet appareil : elle n'est plus proposée */
+const NO_DEFAULT_KEY = 'fabevent.noDefault';
 export function currentWorkspace(): string {
-  return safeGet(WS_KEY) || 'principal';
+  return safeGet(WS_KEY) || listWorkspaces()[0] || 'principal';
 }
 export function listWorkspaces(): string[] {
-  try {
-    const list = JSON.parse(safeGet(WS_LIST_KEY) || '[]') as string[];
-    return Array.from(new Set(['principal', ...list]));
-  } catch {
-    return ['principal'];
-  }
+  let list: string[] = [];
+  try { list = JSON.parse(safeGet(WS_LIST_KEY) || '[]') as string[]; } catch { /* liste illisible */ }
+  const all = Array.from(new Set([...(safeGet(NO_DEFAULT_KEY) ? [] : ['principal']), ...list]));
+  return all.length ? all : ['principal'];
 }
 export function switchWorkspace(name: string) {
+  // rouvrir (ou recréer) la base par défaut la fait revenir dans la liste
+  if (name === 'principal') try { localStorage.removeItem(NO_DEFAULT_KEY); } catch { /* stockage indisponible */ }
   const list = listWorkspaces();
   if (!list.includes(name)) safeSet(WS_LIST_KEY, JSON.stringify([...list, name]));
   safeSet(WS_KEY, name);
@@ -50,23 +52,24 @@ export function setWsMeta(name: string, meta: WsMeta) {
 }
 
 /**
- * Supprime définitivement une base de cet appareil (données, onglets, file de synchro).
- * La base principale ne se supprime pas. Si c'est la base ouverte, on revient sur la principale.
+ * Supprime définitivement une base de cet appareil (données, onglets, file de synchro), y compris la base par défaut
+ * (« principal »). Si c'est la base ouverte, on passe à une autre base ; s'il n'en reste aucune, une base par défaut
+ * vide est créée.
  */
-export async function deleteWorkspace(name: string) {
-  if (name === 'principal') throw new Error('La base principale ne peut pas être supprimée.');
+export async function deleteWorkspace(name: string, opts: { stay?: boolean } = {}) {
   const active = currentWorkspace() === name;
   if (active) db.close();
   await Dexie.delete('fabevent_' + name);
+  if (name === 'principal') safeSet(NO_DEFAULT_KEY, '1');
   safeSet(WS_LIST_KEY, JSON.stringify(listWorkspaces().filter((w) => w !== name && w !== 'principal')));
   try {
     let all: Record<string, WsMeta> = {};
     try { all = JSON.parse(safeGet(WS_META_KEY) || '{}') as Record<string, WsMeta>; } catch { /* ignore */ }
     delete all[name];
     safeSet(WS_META_KEY, JSON.stringify(all));
-    for (const k of Object.keys(localStorage)) if (k.endsWith('.' + name) && /^(fabevent\.tabs|fab\.sync\.(pending|seq|last|url))\./.test(k)) localStorage.removeItem(k);
+    for (const k of Object.keys(localStorage)) if (k.endsWith('.' + name) && /^(fabevent\.tabs|fab\.sync\.(pending|seq|last|url|gen))\./.test(k)) localStorage.removeItem(k);
   } catch { /* stockage indisponible */ }
-  if (active) switchWorkspace('principal');
+  if (active && !opts.stay) switchWorkspace(listWorkspaces().find((w) => w !== name && w !== 'demo') || listWorkspaces().find((w) => w !== name) || 'principal');
 }
 
 class FabDB extends Dexie {

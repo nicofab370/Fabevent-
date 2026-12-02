@@ -93,7 +93,7 @@ async function openDemo() {
   await page.waitForTimeout(800);
 }
 async function resetDemo() {
-  await go('parametres');
+  await go('parametres?rubrique=bases');
   // la réinitialisation recharge la page : on attend ce rechargement avant de continuer
   const reloaded = page.waitForEvent('load', { timeout: 30000 });
   await page.click('text=Réinitialiser les données de démo');
@@ -573,15 +573,15 @@ await step('Entrepôt : sortie de tout le matériel d’une ligne', async () => 
 });
 
 await step('Sauvegarde puis restauration (fichiers joints compris)', async () => {
-  await go('parametres');
+  await go('parametres?rubrique=donnees');
   const [dl] = await Promise.all([page.waitForEvent('download'), page.click('text=Télécharger une sauvegarde')]);
   const path = await dl.path();
   const json = JSON.parse(readFileSync(path, 'utf8'));
   expect(json.data.files.some((f) => f.blob?.dataUrl?.startsWith('data:')), 'fichiers joints inclus');
   const nbProjects = json.data.projects.length;
-  await page.click('text=Revenir à ma base principale');
+  await page.click('text=Revenir à ma base');
   await page.waitForTimeout(800);
-  await go('parametres');
+  await go('parametres?rubrique=donnees');
   await page.setInputFiles('input[type=file][accept*="json"]', path);
   await page.waitForTimeout(1500);
   await go('projets');
@@ -805,23 +805,23 @@ await step('Transfert manuel définitif : le stock change de dépôt', async () 
 });
 
 await step('Bases séparées : une nouvelle base est vide', async () => {
-  await go('parametres');
+  await go('parametres?rubrique=bases');
   await page.fill('input[placeholder="Nom de la nouvelle base"]', 'essai');
   await page.click('text=Créer et ouvrir');
   await page.waitForTimeout(1000);
   expect((await page.locator('.ws').innerText()).includes('essai'), 'base « essai » active');
   await go('projets');
   expect((await page.locator('table.list tbody tr').count()) === 0, 'aucun projet');
-  await go('parametres');
+  await go('parametres?rubrique=bases');
   await page.locator('.card', { hasText: 'Bases de données' }).locator('button:text-is("demo")').click();
   await page.waitForTimeout(1000);
 });
 
 await step('Bases séparées : suppression d’une base', async () => {
-  await go('parametres');
+  await go('parametres?rubrique=bases');
   const card = page.locator('.card', { hasText: 'Bases de données' });
   expect(await card.locator('button:text-is("essai")').count() === 1, 'base « essai » listée');
-  expect(await card.locator('[aria-label="Supprimer la base principal"]').count() === 0, 'principale non supprimable');
+  expect(await card.locator('[aria-label="Supprimer la base principal"]').count() === 1, 'base par défaut supprimable aussi');
   // mauvais nom : rien n'est supprimé
   const answers = ['autre', 'essai'];
   page.removeAllListeners('dialog');
@@ -837,6 +837,41 @@ await step('Bases séparées : suppression d’une base', async () => {
   expect((await page.locator('.ws').innerText()).includes('demo'), 'base démo toujours ouverte');
   page.removeAllListeners('dialog');
   page.on('dialog', (d) => (d.type() === 'prompt' ? d.accept(d.defaultValue()) : d.accept()));
+});
+
+await step('Bases : supprimer la base par défaut (« principal »), puis la dernière base', async () => {
+  // navigateur à part : les données des autres scénarios ne sont pas touchées
+  const c2 = await browser.newContext({ viewport: { width: 1400, height: 950 } });
+  const p = await c2.newPage();
+  const answers = [];
+  p.on('dialog', (d) => (d.type() === 'prompt' ? d.accept(answers.shift() ?? '') : d.accept()));
+  try {
+    await p.goto(U + '#/parametres?rubrique=bases'); await p.waitForTimeout(800);
+    // une deuxième base « atelier »
+    await p.fill('input[aria-label="Nom de la nouvelle base"]', 'atelier');
+    await p.click('button:text-is("Créer et ouvrir")');
+    await p.waitForLoadState('load'); await p.waitForTimeout(800);
+    await p.goto(U + '#/parametres?rubrique=bases'); await p.waitForTimeout(800);
+    const card = p.locator('.card', { hasText: 'Bases de données' });
+    expect(await card.locator('button:text-is("principal")').count() === 1, 'principal listée');
+    answers.push('principal');
+    await card.locator('[aria-label="Supprimer la base principal"]').click();
+    await p.waitForTimeout(800);
+    expect(await card.locator('button:text-is("principal")').count() === 0, 'principal retirée de la liste');
+    expect(!(await p.evaluate(async () => (await indexedDB.databases()).map((d) => d.name))).includes('fabevent_principal'), 'base IndexedDB principal effacée');
+    // rechargement : la base par défaut ne revient pas, « atelier » reste ouverte
+    await p.reload(); await p.waitForTimeout(800);
+    await p.goto(U + '#/parametres?rubrique=bases'); await p.waitForTimeout(800);
+    expect(await card.locator('button:text-is("principal")').count() === 0, 'principal ne revient pas après rechargement');
+    expect((await card.innerText()).includes('Base active : atelier'), 'atelier ouverte');
+    // dernière base supprimée : une base vide est recréée
+    answers.push('atelier');
+    const reloaded = p.waitForEvent('load', { timeout: 15000 });
+    await card.locator('[aria-label="Supprimer la base atelier"]').click();
+    await reloaded; await p.waitForTimeout(800);
+    await p.goto(U + '#/parametres?rubrique=bases'); await p.waitForTimeout(800);
+    expect((await card.innerText()).includes('Base active : principal'), 'base vide recréée quand il n’en reste aucune');
+  } finally { await c2.close(); }
 });
 
 await step('Entrepôt : scan d’un code-barres en sortie', async () => {
@@ -1450,7 +1485,7 @@ await step('Champ numérique : on peut le vider sans qu’un 0 reste', async () 
   await qtyInput.pressSequentially('5');
   await page.waitForTimeout(300);
   expect(await qtyInput.inputValue() === '5', `« 5 » et pas « 05 » (${await qtyInput.inputValue()})`);
-  await go('parametres');
+  await go('parametres?rubrique=facturation');
   const vat = page.locator('.field', { hasText: 'Taux de TVA' }).locator('input');
   await vat.fill('');
   expect(await vat.inputValue() === '', 'paramètre vidé sans 0');
@@ -1986,7 +2021,7 @@ await step('Téléphone : pas de zoom (champs ≥ 16 px, double tap, échelle bl
   await p.goto(U); await p.click('text=Essayer avec des données de démo'); await p.waitForSelector('.demo-badge', { timeout: 20000 }); await p.waitForTimeout(600);
   const meta = await p.locator('meta[name=viewport]').getAttribute('content');
   expect(meta.includes('maximum-scale=1') && meta.includes('user-scalable=no'), `zoom bloqué (${meta})`);
-  for (const path of ['projets', 'materiel', 'entrepot', 'inventaire', 'comptabilite', 'modeles', 'etiquettes', 'parametres']) {
+  for (const path of ['projets', 'materiel', 'entrepot', 'inventaire', 'comptabilite', 'modeles', 'etiquettes', 'parametres', 'parametres?rubrique=imports', 'parametres?rubrique=bases']) {
     await p.goto(U + '#/' + path); await p.waitForTimeout(500);
     const r = await p.evaluate(() => {
       const W = document.documentElement.clientWidth;
@@ -2301,6 +2336,21 @@ await step('Fichiers : un PDF joint s’ouvre dans FabEvent, sans téléchargeme
   await page.click('button[aria-label="Fermer l\'aperçu"]');
 });
 
+await step('Équipe : « Sait aussi faire » accepte les espaces et les virgules en tapant', async () => {
+  const back = page.url();
+  await go('equipe');
+  await page.click('button:text-is("+ Nouvelle personne")');
+  await page.waitForSelector('.modal');
+  const f = page.locator('.modal input[aria-label="Compétences"]');
+  await f.pressSequentially('Technicien lumière, Rigger son');
+  expect(await f.inputValue() === 'Technicien lumière, Rigger son', `texte tapé intact (${await f.inputValue()})`);
+  await page.locator('.modal .field', { hasText: 'Nom' }).first().locator('input').click(); // quitter le champ : liste remise en forme
+  expect(await f.inputValue() === 'Technicien lumière, Rigger son', 'liste gardée après la saisie');
+  await page.keyboard.press('Escape');
+  if (await page.locator('.modal').count()) await page.locator('.modal button:has-text("Annuler")').first().click().catch(() => {});
+  await page.waitForTimeout(300);
+  await page.goto(back); await page.waitForTimeout(600);
+});
 await step('Équipe : liste de postes préétablie, coût client prévu, postes sans technicien bien visibles', async () => {
   await tab('Équipe & transport');
   await crewMode(1);
@@ -2458,7 +2508,7 @@ if (hasPhp) {
     p.on('dialog', (d) => d.accept());
     return { c, p };
   };
-  const syncOn = async (p) => { await p.goto(SU + '#/parametres'); await p.click('button:text-is("Synchroniser maintenant")'); await p.waitForTimeout(1500); };
+  const syncOn = async (p) => { await p.goto(SU + '#/parametres?rubrique=donnees'); await p.click('button:text-is("Synchroniser maintenant")'); await p.waitForTimeout(1500); };
   const A = await device();
   const B = await device();
   await step('Serveur autonome : jamais connecté = écran de connexion d’office ; le premier compte administrateur se crée depuis l’application', async () => {
@@ -2664,7 +2714,7 @@ if (hasPhp) {
   });
   await step('Plusieurs bases avec le même compte : sélecteur de base, sans se reconnecter', async () => {
     // comptes v2 : l'administrateur du serveur crée une 2e base (autre société) et l'attribue à un email — ici le sien
-    await A.p.goto(SU + '#/parametres'); await A.p.waitForTimeout(1500);
+    await A.p.goto(SU + '#/parametres?rubrique=bases'); await A.p.waitForTimeout(1500);
     await A.p.click('.server-admin button:has-text("Nouvelle base")');
     await A.p.fill('.modal input[placeholder="ex. Paul Lambert SPRL"]', 'Société 2');
     await A.p.fill('.modal input[aria-label="Identifiant de la base"]', 'societe2');
@@ -2693,6 +2743,50 @@ if (hasPhp) {
     expect(await A.p.locator('.login-card').count() === 0, 'retour dans societe2 sans se reconnecter');
     await A.p.locator('select[aria-label="Changer de base"]').selectOption('principal');
     await A.p.waitForSelector('.layout'); await A.p.waitForTimeout(800);
+  });
+  await step('Base supprimée puis recréée avec le même nom : l’ancienne copie d’un appareil ne revient pas', async () => {
+    const sel = (p) => p.locator('select[aria-label="Changer de base"]');
+    // l'appareil B travaille dans societe2 et y crée un contact
+    await B.p.goto(SU + '#/'); await B.p.reload(); await B.p.waitForSelector('.layout'); await B.p.waitForTimeout(1500);
+    await sel(B.p).waitFor({ timeout: 10000 });
+    await sel(B.p).selectOption('societe2');
+    await B.p.waitForSelector('.layout'); await B.p.waitForTimeout(1500);
+    await B.p.goto(SU + '#/contacts'); await B.p.waitForTimeout(500);
+    await B.p.click('button:text-is("+ Nouveau contact")');
+    await B.p.locator('.modal .field', { hasText: 'Société / Nom' }).locator('input').fill('Ancien contact SA');
+    await B.p.click('.modal button[type=submit]');
+    await B.p.waitForTimeout(500);
+    await syncOn(B.p);
+    // l'administrateur supprime societe2 puis la recrée sous le même nom, sans que B se synchronise entre-temps
+    const api = (action, body) => A.p.evaluate(async ([a, b]) => (await fetch('api/auth.php?action=' + a, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) })).status, [action, body]);
+    await A.p.goto(SU + '#/'); await A.p.waitForSelector('.layout');
+    expect(await api('delete_base', { ws: 'societe2', confirm: 'societe2' }) === 200, 'societe2 supprimée du serveur');
+    await A.p.waitForTimeout(1100);
+    expect(await api('admin_create', { ws: 'societe2', name: 'Société 2', email: 'nico@exemple.org', userName: 'Nico' }) === 200, 'societe2 recréée');
+    // B revient : reconnexion si besoin, synchro → l'ancienne copie est remplacée par la nouvelle base (vide)
+    await B.p.goto(SU + '#/'); await B.p.waitForTimeout(2000);
+    if (await B.p.locator('.login-card').count()) {
+      await B.p.fill('.login-card input[aria-label="Email"]', 'nico@exemple.org');
+      await B.p.fill('.login-card input[aria-label="Mot de passe"]', 'motdepasse');
+      await B.p.click('.login-card button[type=submit]');
+      await B.p.waitForSelector('.layout'); await B.p.waitForTimeout(1500);
+    }
+    await syncOn(B.p);
+    await B.p.waitForTimeout(2500); // rechargement après le remplacement
+    await B.p.goto(SU + '#/contacts'); await B.p.waitForTimeout(800);
+    expect(await B.p.locator('table.list tr', { hasText: 'Ancien contact SA' }).count() === 0, 'le contact de l’ancienne base a disparu de l’appareil');
+    // et rien n'est reparti vers le serveur : un autre appareil ne le voit pas non plus
+    await A.p.goto(SU + '#/'); await A.p.waitForSelector('.layout'); await A.p.waitForTimeout(1000);
+    await sel(A.p).selectOption('societe2');
+    await A.p.waitForSelector('.layout'); await A.p.waitForTimeout(1500);
+    await syncOn(A.p);
+    await A.p.goto(SU + '#/contacts'); await A.p.waitForTimeout(800);
+    expect(await A.p.locator('table.list tr', { hasText: 'Ancien contact SA' }).count() === 0, 'rien de l’ancienne base sur le serveur');
+    await sel(A.p).selectOption('principal');
+    await A.p.waitForSelector('.layout'); await A.p.waitForTimeout(800);
+    await B.p.goto(SU + '#/'); await B.p.waitForSelector('.layout');
+    await sel(B.p).selectOption('principal');
+    await B.p.waitForSelector('.layout'); await B.p.waitForTimeout(800);
   });
   // à la fin : changer le mot de passe ferme les sessions des autres appareils
   const loginWith = async (p, pass) => {
@@ -3071,7 +3165,7 @@ await step('Devis : groupes d\'options au choix + version (n° de PR) affichée'
   const opt = await page.locator('.doc .doc-options').innerText();
   expect(opt.includes('Son') && opt.includes('Enceinte L-Acoustics X12') && opt.includes('Projecteur PAR LED'), 'groupe « Son » sur le devis : ' + opt.slice(0, 140));
   expect((await page.locator('.side-version').innerText()).includes(VER), `version ${VER} dans le menu`);
-  await go('parametres');
+  await go('parametres?rubrique=donnees');
   expect((await page.locator('main').innerText()).includes(VER) && (await page.locator('main').innerText()).includes('PR'), 'version dans les paramètres');
 });
 
@@ -3191,7 +3285,7 @@ await step('Comptes et rôles : verrouillage, admin, entrepôt (sans les prix), 
     await page.waitForSelector('.sidebar nav');
   };
   const addUser = async (name, email, pass, role, personLabel) => {
-    await go('parametres');
+    await go('parametres?rubrique=bases');
     await page.locator('input[aria-label="Nom du nouvel utilisateur"]').fill(name);
     await page.locator('input[aria-label="Email du nouvel utilisateur"]').fill(email);
     await page.locator('input[aria-label="Mot de passe du nouvel utilisateur"]').fill(pass);
@@ -3240,7 +3334,7 @@ await step('MFA (TOTP) : activation par QR + code à 6 chiffres obligatoire à c
   await page.click('button:text-is("Se connecter")');
   await page.waitForLoadState('load');
   await page.waitForSelector('.sidebar nav');
-  await go('parametres');
+  await go('parametres?rubrique=bases');
   const row = page.locator('.card table.list tbody tr', { hasText: 'nico@fab.be' }).first();
   await row.locator('button', { hasText: 'Activer MFA' }).click();
   await page.waitForSelector('.modal');
@@ -3377,7 +3471,7 @@ await step('Diagnostic : API qui renvoie la page HTML de l’app → message exp
   await page.waitForTimeout(800);
   // API stubbée en HTML (cas réécriture SPA : api/ absent) → diagnostic attendu
   await ctx.route('**/api/sync.php**', (route) => route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>FabEvent</title><p>app</p>' }));
-  await go('parametres');
+  await go('parametres?rubrique=donnees');
   await page.click('button:text-is("Synchroniser maintenant")');
   await page.waitForSelector('.avail.ko:has-text("API non atteinte")', { timeout: 15000 });
   const msg = await page.locator('.avail.ko').first().innerText();
@@ -3404,7 +3498,7 @@ await step('Bases : créer une base « autre société » isolée (données, com
     route.fulfill({ contentType: 'application/json', body: u.includes('action=pull') ? '{"ok":true,"changes":[],"seq":0,"more":false}' : u.includes('action=ping') ? '{"ok":true,"user":"t","space":"u-t"}' : '{"ok":true,"applied":0,"skipped":0,"n":1}' });
   });
   await stubSignedIn(ctx);
-  await go('parametres');
+  await go('parametres?rubrique=bases');
   await page.click('button:has-text("Nouvelle base pour une autre société")');
   await page.waitForSelector('.modal');
   await page.fill('input[aria-label="Nom de la société"]', 'Societe Beta');
@@ -3421,7 +3515,7 @@ await step('Bases : créer une base « autre société » isolée (données, com
   const nBeta = await page.locator('table.list tbody tr').count();
   expect(nBeta === 0, `base société vide (${nBeta} projet(s) au lieu de ${nA})`);
   // avec son propre serveur, la base suit les comptes du serveur : l'encadré « Bases de ton compte » remplace la liste locale
-  await go('parametres');
+  await go('parametres?rubrique=bases');
   expect(await page.locator('.card h2:text-is("Bases de ton compte")').count() === 1, 'bases gérées par le compte du serveur');
   // retour à la base de départ : données intactes
   await page.evaluate((w) => localStorage.setItem('fabevent.workspace', w), ws0);
@@ -3653,7 +3747,7 @@ await step('Import Rentman : fichier d’export importé dans une base (projets 
     files: files.map(({ url, fileId, ...m }) => ({ ...m, id: `rm-file-${fileId}`, base64: m.photoOf ? PNG : Buffer.from('%PDF-1.4 test').toString('base64') })),
   } }));
   await resetDemo();
-  await go('parametres');
+  await go('parametres?rubrique=imports');
   await page.locator('input[aria-label="Fichier d\'export Rentman"]').setInputFiles(f);
   await page.waitForSelector('.rentman-preview');
   expect((await page.locator('.rentman-preview').innerText()).includes('paquet(s) de fichiers'), 'aperçu : paquets de fichiers manquants signalés');
@@ -3682,7 +3776,7 @@ await step('Import Rentman : fichier d’export importé dans une base (projets 
   });
   expect(stored.cost && stored.file === 'Plan de scène.pdf' && stored.photo && stored.sr === 'confirme' && stored.ap, `coût, fichier, photo, sous-location, rendez-vous importés (${JSON.stringify(stored)})`);
   // réimport : rien en double
-  await go('parametres');
+  await go('parametres?rubrique=imports');
   await page.locator('input[aria-label="Fichier d\'export Rentman"]').setInputFiles(f);
   await page.waitForSelector('.rentman-preview');
   await page.click('.rentman-import button:has-text("Importer (")');

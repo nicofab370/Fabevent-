@@ -1225,3 +1225,7 @@ label.file-btn { display: inline-flex; align-items: center; gap: 6px; cursor: po
 @media screen and (pointer: coarse), screen and (max-width: 820px) {
   .cb-node { min-height: 44px; }
 }
+
+/* Paramètres : sous-menus (rubriques), sur plusieurs lignes plutôt qu'un défilement caché sur téléphone */
+.tabs.set-tabs { flex-wrap: wrap; overflow: visible; }
+.tabs.set-tabs button { white-space: nowrap; }

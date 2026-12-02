@@ -17,7 +17,7 @@ await new Promise((r) => setTimeout(r, 2500));
 const browser = await chromium.launch();
 
 const routes = ['', 'notifications', 'taches', 'bons-de-commande', 'emails', 'projets', 'planning', 'materiel', 'entrepot', 'penuries', 'souslocations', 'transferts', 'maintenance', 'contacts', 'lieux', 'equipe',
-  'attribution', 'vehicules', 'comptabilite', 'rapports', 'import', 'modeles', 'modeles?onglet=mails', 'parametres', 'etiquettes', 'inventaire', 'checklists'];
+  'attribution', 'vehicules', 'comptabilite', 'rapports', 'modeles', 'modeles?onglet=mails', 'parametres', 'parametres?rubrique=materiel', 'parametres?rubrique=facturation', 'parametres?rubrique=avance', 'parametres?rubrique=donnees', 'parametres?rubrique=imports', 'parametres?rubrique=bases', 'parametres?rubrique=ia', 'etiquettes', 'inventaire', 'checklists'];
 const projectTabs = ['Général', 'Planning', 'Équipement', 'Équipe & transport', 'Sous-locations & commandes', 'Coûts supplémentaires', 'Finances & documents', 'Registre'];
 
 const viewports = [

@@ -295,7 +295,7 @@ export default function Dashboard() {
       {projects.length === 0 && (
         <div className="info">
           Pour démarrer : renseigne ta société dans <Link to="/parametres">Paramètres</Link>, importe ton catalogue et tes contacts
-          depuis Rentman dans <Link to="/import">Import</Link>, puis crée ton premier projet.
+          depuis Rentman dans <Link to="/parametres?rubrique=imports">Paramètres › Imports Rentman</Link>, puis crée ton premier projet.
         </div>
       )}
     </>

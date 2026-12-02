@@ -148,10 +148,11 @@ if ($action === 'admin_member' && $post) {
 if ($action === 'delete_base' && $post) {
     $w = fe_ws((string)($b['ws'] ?? ''));
     if (!$w) fe_json(400, ['error' => 'bad_ws']);
-    if ($w === 'principal') fe_json(400, ['error' => 'principal', 'detail' => 'La base principale ne peut pas être supprimée.']);
     // supprimer : l'administrateur de la base, ou l'administrateur du serveur (sans rien voir de son contenu)
     if (!is_base_admin($acct, $w) && !fe_super_admin($acct)) fe_json(403, ['error' => 'role']);
     if ((string)($b['confirm'] ?? '') !== $w) fe_json(400, ['error' => 'confirm', 'detail' => 'Nom de confirmation incorrect.']);
+    // base par défaut : l'administrateur du serveur (son premier administrateur) est retenu avant qu'elle disparaisse
+    if ($w === 'principal') fe_server_owner();
     $db = fe_db();
     $db->exec('BEGIN IMMEDIATE');
     $db->prepare('DELETE FROM changes WHERE space = ?')->execute([fe_key($w)]);

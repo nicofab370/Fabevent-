@@ -315,14 +315,14 @@ await step('Coût saisi à la main : garde son unité, puis retour au coût de l
 });
 
 await step('Suppression de la base « parcours »', async () => {
-  await go('parametres');
+  await go('parametres?rubrique=bases');
   const card = page.locator('.card', { hasText: 'Bases de données' });
   answers.push('parcours');
   await card.locator('[aria-label="Supprimer la base parcours"]').click();
   await page.waitForTimeout(1200);
   const dbs = await page.evaluate(async () => (await indexedDB.databases()).map((d) => d.name));
   expect(!dbs.includes('fabevent_parcours'), 'base IndexedDB effacée');
-  await go('parametres');
+  await go('parametres?rubrique=bases');
   expect((await page.locator('.ws').innerText()).includes('principal'), 'retour sur la base principale');
   expect(await page.locator('.card', { hasText: 'Bases de données' }).locator('button:text-is("parcours")').count() === 0, 'retirée de la liste');
 });

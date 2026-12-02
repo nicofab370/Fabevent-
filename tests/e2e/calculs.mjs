@@ -46,7 +46,7 @@ const openProject = async (name) => {
 };
 const tab = async (label) => { await page.click(`.project-tabs button:text-is("${label}")`); await page.waitForTimeout(350); };
 async function resetDemo() {
-  await go('parametres');
+  await go('parametres?rubrique=bases');
   const reloaded = page.waitForEvent('load', { timeout: 30000 });
   await page.click('text=Réinitialiser les données de démo');
   await reloaded; await page.waitForSelector('.demo-badge', { timeout: 20000 }); await page.waitForTimeout(800);

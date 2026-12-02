@@ -12,6 +12,11 @@
  *   GET  ?action=pull&ws=…&since=N                         → modifications reçues depuis N
  *   POST ?action=next  {ws, key, min}                      → numéro suivant (factures sans doublon)
  *   GET  ?action=ping                                       → vérifie la connexion
+ *   GET  ?action=gen&ws=…                                   → génération de la base (date de sa création)
+ *
+ * Génération : une base supprimée puis recréée sous le même identifiant est une NOUVELLE base. Un appareil qui garde
+ * une copie de l'ancienne l'efface (au lieu d'afficher ou de renvoyer ses anciennes données) ; un envoi qui porte une
+ * autre génération est refusé (409).
  */
 ini_set('display_errors', '0');
 require __DIR__ . '/_fabevent.php';   // connexion avec les comptes FabEvent (aucune dépendance aux pages internes)
@@ -50,6 +55,15 @@ $space = FE_SPACE;
 
 $action = $_GET['action'] ?? '';
 
+/** génération de la base : date de création par l'administrateur ('' pour une base plus ancienne, sans fiche) */
+function base_gen(string $w): string {
+    $q = fe_db()->prepare('SELECT created FROM bases WHERE ws = ?');
+    $q->execute([$w]);
+    return (string)($q->fetchColumn() ?: '');
+}
+$GEN = base_gen(ws_of($wsReq));
+
+if ($action === 'gen') out(200, ['gen' => $GEN]);
 if ($action === 'ping') out(200, ['ok' => true, 'user' => (string)($U['email'] ?? ''), 'ws' => (string)$U['ws']]);
 
 function body(): array {
@@ -64,6 +78,8 @@ function body(): array {
 if ($action === 'push' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $b = body();
     $key = $space . '/' . ws_of($b['ws'] ?? '');
+    // copie d'une ancienne base du même nom (supprimée puis recréée) : rien n'est écrit
+    if (isset($b['gen']) && (string)$b['gen'] !== $GEN) out(409, ['error' => 'gen', 'gen' => $GEN]);
     $changes = is_array($b['changes'] ?? null) ? array_slice($b['changes'], 0, 500) : [];
     $get = $db->prepare('SELECT u FROM changes WHERE space = ? AND tbl = ? AND id = ?');
     $put = $db->prepare('INSERT OR REPLACE INTO changes (space, tbl, id, data, u, who) VALUES (?, ?, ?, ?, ?, ?)');
@@ -96,7 +112,7 @@ if ($action === 'push' && $_SERVER['REQUEST_METHOD'] === 'POST') {
         $db->exec('ROLLBACK');
         out(500, ['error' => 'write']);
     }
-    out(200, ['ok' => true, 'applied' => $applied, 'skipped' => $skipped]);
+    out(200, ['ok' => true, 'applied' => $applied, 'skipped' => $skipped, 'gen' => $GEN]);
 }
 
 if ($action === 'pull') {
@@ -112,7 +128,7 @@ if ($action === 'pull') {
         $seq = (int)$r['seq'];
         $changes[] = ['t' => $r['tbl'], 'id' => $r['id'], 'd' => $r['data'] === null ? null : json_decode($r['data'], true), 'u' => $r['u']];
     }
-    out(200, ['changes' => $changes, 'seq' => $seq, 'more' => count($rows) === $limit]);
+    out(200, ['changes' => $changes, 'seq' => $seq, 'more' => count($rows) === $limit, 'gen' => $GEN]);
 }
 
 if ($action === 'next' && $_SERVER['REQUEST_METHOD'] === 'POST') {
