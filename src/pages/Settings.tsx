@@ -20,6 +20,7 @@ import { newTotpSecret, otpauthUri, verifyTotp } from '../totp';
 import type { User } from '../types';
 import { download, uid, money } from '../utils';
 import { RentmanImportCard } from '../components/RentmanImport';
+import { AiConnectCard } from '../components/AiConnect';
 import { Icon } from '../components/Icon';
 import { deleteBaseOnServer, inviteUser, knownAccount, knownBases, openBase, refreshAccount, serverOn } from '../serverAuth';
 import { ServerAdmin } from '../components/ServerAdmin';
@@ -330,6 +331,8 @@ export default function SettingsPage() {
       </div>
 
       <RentmanImportCard />
+
+      <AiConnectCard />
 
       <div className="card">
         <h2>Base de démonstration</h2>
