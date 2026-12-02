@@ -201,7 +201,7 @@ export const DEFAULT_PROJECT_TYPES: { name: string; color: string; moments?: str
 export const defaultSettings: Settings = {
   id: 'main',
   company: { name: 'FabEvent' },
-  vatRate: 20,
+  vatRate: 21,
   factors: [1, 1.5, 2, 2.5, 3, 3.5, 4],
   factorExtraPerDay: 0.5,
   quoteValidityDays: 30,

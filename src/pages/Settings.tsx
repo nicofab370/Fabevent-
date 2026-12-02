@@ -188,7 +188,7 @@ export default function SettingsPage() {
         <CodesPanel letterOf={(id) => depotLetter(s, id)} />
 
         <h2 style={{ marginTop: 20 }}>Champs personnalisés</h2>
-        <p className="muted" style={{ marginTop: 0 }}>Informations en plus sur les projets, contacts ou articles (ex. « Repas fourni », « Accès PMR »). Utilisables dans les documents : {'{{champ.nom_du_champ}}'}.</p>
+        <p className="muted" style={{ marginTop: 0 }}>Informations en plus sur les projets, contacts ou articles (ex. « Repas fourni », « Accès PMR »). Un champ « Lieu » (ex. « Parking », « Entrée artistes ») prend une adresse, des coordonnées ou un lien Google Maps et devient un lien cliquable, repris dans les infos envoyées aux techniciens et sur la feuille de route. Utilisables dans les documents : {'{{champ.nom_du_champ}}'}.</p>
         {(s.customFields || []).map((f, i, all) => {
           const upd = (patch: Partial<typeof f>) => setS({ ...s, customFields: all.map((x, j) => (j === i ? { ...x, ...patch } : x)) });
           return (
@@ -198,7 +198,7 @@ export default function SettingsPage() {
                 <option value="projet">Projets</option><option value="contact">Contacts</option><option value="materiel">Matériel</option>
               </select>
               <select value={f.type} onChange={(e) => upd({ type: e.target.value as typeof f.type })} style={{ width: 'auto' }}>
-                <option value="texte">Texte</option><option value="oui_non">Oui / non</option><option value="nombre">Nombre</option><option value="date">Date</option><option value="liste">Liste déroulante</option>
+                <option value="texte">Texte</option><option value="oui_non">Oui / non</option><option value="nombre">Nombre</option><option value="date">Date</option><option value="liste">Liste déroulante</option><option value="lieu">Lieu (lien Google Maps)</option>
               </select>
               {f.type === 'liste' && <input defaultValue={(f.choices || []).join(', ')} onBlur={(e) => upd({ choices: e.target.value.split(',').map((x) => x.trim()).filter(Boolean) })} placeholder="Valeurs séparées par des virgules" style={{ flex: 3, minWidth: 200 }} />}
               {f.entity === 'projet' && <label className="check-row" title="Colonne et filtre dans la liste des projets"><input type="checkbox" checked={!!f.inList} onChange={(e) => upd({ inList: e.target.checked })} /> En liste</label>}

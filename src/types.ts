@@ -86,7 +86,8 @@ export interface CustomField {
   id: ID;
   label: string;
   entity: 'projet' | 'contact' | 'materiel';
-  type: 'texte' | 'oui_non' | 'nombre' | 'date' | 'liste';
+  /** lieu : adresse, coordonnées ou lien Google Maps (parking, entrée artistes…), affiché en lien cliquable */
+  type: 'texte' | 'oui_non' | 'nombre' | 'date' | 'liste' | 'lieu';
   /** valeurs proposées (type liste) */
   choices?: string[];
   /** affiché en colonne et en filtre dans la liste */
@@ -1122,7 +1123,8 @@ export interface DocSnapshot {
   /** rappel de paiement */
   reminder?: { level: number; invoiceNumber: string; invoiceDate: string; invoiceDue?: string; amount: number };
   /** lieu : informations pratiques et commentaires à imprimer (feuille de route, bon de sortie) */
-  venueNotes?: { label: string; text: string }[];
+  /** infos du lieu ; `url` : lien cliquable (plan Google Maps du lieu, du parking…) */
+  venueNotes?: { label: string; text: string; url?: string; note?: string }[];
   /** feuille de route / bon de sortie : contacts du client et du lieu */
   contacts?: { role: string; name: string; detail?: string; phone?: string; email?: string }[];
   /** notes du projet prévues pour ce type de document */
@@ -1274,6 +1276,8 @@ export interface Settings {
   id: 'main';
   company: CompanyInfo;
   vatRate: number;
+  /** l'ancien taux par défaut (20 %) a été remplacé par 21 % (une seule fois) */
+  vatDefaultFixed?: boolean;
   /** facteur par nombre de jours : index 0 = 1 jour */
   factors: number[];
   factorExtraPerDay: number;

@@ -14,6 +14,7 @@ import { PostRequests, useCrewDialogs } from '../crewRequests';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { perKmFor, tripKm, vehiclePrice } from '../../geo';
 import { Icon } from '../../components/Icon';
+import { placeLinks, placeLinksText, spotOf } from '../../places';
 
 /** Onglet Équipe & transport : postes et véhicules par salle et par créneau, puis affectation. */
 export default function CrewTab({ d }: { d: ProjectData }) {
@@ -25,6 +26,9 @@ export default function CrewTab({ d }: { d: ProjectData }) {
   const [mode, setModeState] = useState<CrewMode>(() => { try { return (localStorage.getItem('fab.crewMode') as CrewMode) || 'postes'; } catch { return 'postes'; } });
   const setMode = (m: CrewMode) => { setModeState(m); try { localStorage.setItem('fab.crewMode', m); } catch { /* sans stockage */ } };
   const requests = useLiveQuery(() => db.crewRequests.where({ projectId: project.id }).toArray(), [project.id]) || [];
+  const venue = useLiveQuery(() => (project.venueId ? db.contacts.get(project.venueId) : undefined), [project.venueId]);
+  /** plans d'accès (lieu, parking, entrée artistes…) envoyés avec le planning */
+  const plans = placeLinksText(placeLinks(project, venue, spotOf(venue, project.spotId), settings.customFields));
   const ctx: CrewContext = { people, allCrew: d.crew, subs: d.av.subs, unav: d.unav, catalogue: settings.crewFunctions || [], requests };
   const cd = useCrewDialogs();
   const pMap = new Map(people.map((p) => [p.id, p]));
@@ -70,6 +74,7 @@ export default function CrewTab({ d }: { d: ProjectData }) {
     const body = [
       `Bonjour ${p.name.split(' ')[0]},`, '', intro, '',
       ...items.map((i) => lineOf(i, wasSent)), '',
+      ...(plans ? [plans, ''] : []),
       'Le fichier agenda joint (.ics) ajoute ces horaires à ton calendrier.', '',
       ...(project.notes ? [project.notes, ''] : []),
       'Merci de me confirmer ta disponibilité.', settings.company.name,
@@ -162,7 +167,7 @@ export default function CrewTab({ d }: { d: ProjectData }) {
       {sendAll && <SendPlanningAll people={assigned} withProv={withProv} items={toSend} mail={planningMail} ics={(p) => ({ name: icsName(p), text: icsText(p) })} onSent={markSent} onClose={() => setSendAll(false)} />}
       {mailPerson && (
         <EmailModal initial={planningMail(mailPerson)} onClose={() => setMailPerson(null)} kind="planning" meta={{ projectId: project.id, personId: mailPerson.id }} onSent={() => markSent(mailPerson)}
-          vars={{ prenom: mailPerson.name.split(' ')[0], projet: project.name, lieu: project.venue, societe: settings.company.name, postes: (() => { const it = toSend(mailPerson); const w = it.some((i) => i.c.sent); return it.map((i) => lineOf(i, w)).join('\n'); })(), dates: fmtRange(project.start, project.end) }}
+          vars={{ prenom: mailPerson.name.split(' ')[0], projet: project.name, lieu: project.venue, societe: settings.company.name, plans, postes: (() => { const it = toSend(mailPerson); const w = it.some((i) => i.c.sent); return it.map((i) => lineOf(i, w)).join('\n'); })(), dates: fmtRange(project.start, project.end) }}
           prepare={async () => [{ name: icsName(mailPerson), type: 'text/calendar', blob: new Blob([icsText(mailPerson)], { type: 'text/calendar;charset=utf-8' }) }]} />
       )}
     </>

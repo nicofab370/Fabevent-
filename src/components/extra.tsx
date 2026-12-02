@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { CustomField, CustomValues } from '../types';
+import { mapsUrl, noteKey } from '../places';
 import { download } from '../utils';
 import { Field, useSettings } from './ui';
 
@@ -44,6 +45,14 @@ export function CustomFieldsEditor({ entity, value = {}, onChange }: { entity: C
               <option value="">—</option>
               {(f.choices || []).map((c) => <option key={c}>{c}</option>)}
             </select>
+          ) : f.type === 'lieu' ? (
+            <div className="place-field">
+              <input value={(value[f.id] as string) || ''} placeholder="Adresse, coordonnées ou lien Google Maps" aria-label={f.label}
+                onChange={(e) => set(f.id, e.target.value || undefined)} />
+              {mapsUrl(value[f.id]) && <a href={mapsUrl(value[f.id])} target="_blank" rel="noreferrer" className="small">Ouvrir dans Maps</a>}
+              <textarea rows={2} value={(value[noteKey(f.id)] as string) || ''} placeholder="Note (code de la barrière, hauteur maximale, à qui s'adresser…)" aria-label={`Note ${f.label}`}
+                onChange={(e) => set(noteKey(f.id), e.target.value || undefined)} />
+            </div>
           ) : f.type === 'date' ? (
             <input type="date" value={(value[f.id] as string) || ''} onChange={(e) => set(f.id, e.target.value || undefined)} />
           ) : (

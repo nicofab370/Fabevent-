@@ -148,6 +148,14 @@ export default function App() {
       await save(db.docs, { ...d, optionsApplied: true });
     })();
   }, [pendingOpts]);
+  // TVA par défaut : 21 % (Belgique). L'ancien défaut de 20 %, qui n'existe pas en Belgique, est corrigé une seule fois
+  useEffect(() => {
+    if (locked) return;
+    const t = setTimeout(() => void db.settings.get('main').then((s) => {
+      if (s && !s.vatDefaultFixed) return db.settings.update('main', s.vatRate === 20 ? { vatRate: 21, vatDefaultFixed: true } : { vatDefaultFixed: true });
+    }).catch(() => undefined), 4000);
+    return () => clearTimeout(t);
+  }, [locked]);
   useEffect(() => setMenu(false), [loc.pathname]);
   // notifications : vérifiées au démarrage puis toutes les heures (devis expirés, factures échues, devis en ligne…)
   useEffect(() => {

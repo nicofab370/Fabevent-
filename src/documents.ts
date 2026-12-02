@@ -1,13 +1,13 @@
 import { nextSeriesNumber } from './db';
 import { db, DEFAULT_DOC_STYLE, getSettings, nextNumber } from './db';
 import { newToken } from './mailer';
-import type { Contact, Doc, DocSnapshot, DocType, Lang, ProjectStatus, Settings, SnapshotSub, VatRegime } from './types';
+import type { Contact, CustomField, Project, Doc, DocSnapshot, DocType, Lang, ProjectStatus, Settings, SnapshotSub, VatRegime } from './types';
 import { VAT_MENTIONS_I18N } from './i18n';
 import { DEFAULT_VAT_MENTIONS, structuredCommunication } from './payment';
 import { DISCOUNT_PARTS, INVOICE_TYPES, VENUE_INFO_LABELS, type DiscountPart, type VenueInfo } from './types';
 import { contentsText } from './codes';
 import { categoryLabel, categoryTree } from './categories';
-import { deptOf, ownAddress, placeAddress, placeName, projectPerson, spotOf } from './places';
+import { deptOf, ownAddress, placeAddress, placeLinks, placeName, projectPerson, spotOf } from './places';
 import { crewAmount, crewCostProfile, crewWindow, factorFor, lineDays, lineTotal, round2, save, sortPeriods } from './utils';
 
 const PREFIX: Record<DocType, 'D' | 'F' | 'AV' | 'BS' | 'FR' | 'RP' | 'CT'> = {
@@ -236,7 +236,7 @@ async function buildSnapshot(projectId: string, type: DocType, only?: { include?
     issuedAt: issued.toISOString(),
     validUntil: isQuote ? new Date(issued.getTime() + s.quoteValidityDays * 86400000).toISOString() : undefined,
     dueDate: INVOICE_TYPES.includes(type) ? new Date(issued.getTime() + (client?.paymentDays ?? s.paymentDays) * 86400000).toISOString() : undefined,
-    venueNotes: isPacking ? await venueNotesFor(project.venueId, [project.spotId, ...subs.map((x) => x.spotId)].filter((x): x is string => !!x)) : undefined,
+    venueNotes: isPacking ? await venueNotesFor(project, [project.spotId, ...subs.map((x) => x.spotId)].filter((x): x is string => !!x), s.customFields) : undefined,
     contacts: isPacking ? await contactsFor(client, project) : undefined,
     // factures, acomptes, avoirs, rappels : adressés au service et au contact de facturation de la société s'ils sont définis
     ...(() => {
@@ -381,11 +381,13 @@ export async function setStatusDeep(projectId: string, status: ProjectStatus, on
 }
 
 /** Infos pratiques et commentaires « feuille de route » du lieu, pour les documents de terrain. */
-async function venueNotesFor(venueId: string | undefined, spotIds: string[]): Promise<{ label: string; text: string }[] | undefined> {
-  const v = venueId ? await db.contacts.get(venueId) : undefined;
-  if (!v) return undefined;
+async function venueNotesFor(project: Project, spotIds: string[], fields: CustomField[] = []): Promise<{ label: string; text: string; url?: string; note?: string }[] | undefined> {
+  const v = project.venueId ? await db.contacts.get(project.venueId) : undefined;
+  // plans cliquables : le lieu, puis les champs « Lieu » du projet et du lieu (parking, entrée artistes…)
+  const plans = placeLinks(project, v, spotOf(v, project.spotId), fields).map((l) => ({ label: l.label === 'Lieu' ? 'Plan du lieu' : l.label, text: l.text, url: l.url, note: l.note }));
+  if (!v) return plans.length ? plans : undefined;
   const keys = Object.keys(VENUE_INFO_LABELS) as (keyof VenueInfo)[];
-  const out = keys.filter((k) => v.venueInfo?.[k]).map((k) => ({ label: VENUE_INFO_LABELS[k], text: v.venueInfo![k]! }));
+  const out: { label: string; text: string; url?: string; note?: string }[] = [...plans, ...keys.filter((k) => v.venueInfo?.[k]).map((k) => ({ label: VENUE_INFO_LABELS[k], text: v.venueInfo![k]! }))];
   // infos propres aux endroits utilisés par le projet (endroit principal et endroits des salles)
   for (const sp of v.spots || []) {
     if (!spotIds.includes(sp.id)) continue;

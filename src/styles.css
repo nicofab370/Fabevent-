@@ -1219,3 +1219,9 @@ label.file-btn { display: inline-flex; align-items: center; gap: 6px; cursor: po
   .equip-body { grid-template-columns: 1fr; }
   .cat-browser { position: static; max-height: 260px; }
 }
+/* champs « Lieu » : saisie avec lien Maps, liste de plans d'un projet */
+.place-field { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.place-field input { flex: 1; min-width: 0; }
+.place-field textarea { flex: 1 1 100%; }
+.place-field a { white-space: nowrap; }
+.place-links { list-style: none; padding: 0; margin: 6px 0; display: flex; flex-direction: column; gap: 4px; }

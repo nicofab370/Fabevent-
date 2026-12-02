@@ -150,10 +150,12 @@ describe.skipIf(!hasPhp)('serveur FabEvent autonome (auth.php + sync.php)', () =
     const u = '2030-02-01T10:00:00Z';
     const put = (t: string, d: Record<string, unknown>) => ({ t, id: String(d.id), d: { ...d, updatedAt: u }, u });
     await collegue.sync('push', { ws: 'principal', changes: [
-      put('settings', { id: 'main', company: { name: 'FABRI' } }),
+      put('settings', { id: 'main', company: { name: 'FABRI' }, customFields: [
+        { id: 'cf-park', label: 'Parking', entity: 'projet', type: 'lieu' }, { id: 'cf-art', label: 'Entrée artistes', entity: 'contact', type: 'lieu' },
+        { id: 'cf-txt', label: 'Repas', entity: 'projet', type: 'texte' }] }),
       put('people', { id: 'tech1', name: 'Sam Agenda', calToken: 'AGENDAtoken12345678' }),
-      put('contacts', { id: 'lieu1', company: 'Parc de la Boverie', address: 'Parc de la Boverie 3', postalCode: '4020', city: 'Liège' }),
-      put('projects', { id: 'pr1', name: 'Festival', status: 'option', venueId: 'lieu1', travelMinutes: 30 }),
+      put('contacts', { id: 'lieu1', company: 'Parc de la Boverie', address: 'Parc de la Boverie 3', postalCode: '4020', city: 'Liège', custom: { 'cf-art': '50.63, 5.57' } }),
+      put('projects', { id: 'pr1', name: 'Festival', status: 'option', venueId: 'lieu1', travelMinutes: 30, custom: { 'cf-park': 'https://maps.app.goo.gl/abc', 'cf-park:note': 'Code 4321', 'cf-txt': 'oui' } }),
       put('subprojects', { id: 'sp1', projectId: 'pr1', name: 'Grande scène', status: 'option' }),
       put('subprojects', { id: 'sp2', projectId: 'pr1', name: 'Annulée', status: 'annule' }),
       put('crew', { id: 'cr1', projectId: 'pr1', subprojectId: 'sp1', personId: 'tech1', function: 'Régisseur son', start: '2030-07-10T08:00', end: '2030-07-10T23:00', travel: true }),
@@ -170,6 +172,10 @@ describe.skipIf(!hasPhp)('serveur FabEvent autonome (auth.php + sync.php)', () =
     expect(c.text).toContain('DTSTART;TZID=Europe/Brussels:20300710T073000'); // trajet de 30 min compris
     expect(c.text).toContain('LOCATION:Parc de la Boverie\\, Parc de la Boverie 3\\, 4020\\, Liège');
     expect(c.text.match(/BEGIN:VEVENT/g)).toHaveLength(1); // annulé, provisoire et poste d'un autre exclus
+    // plans d'accès : le lieu, le champ « Lieu » du projet (lien gardé) et celui de la fiche du lieu (coordonnées)
+    expect(c.text).toContain("Plans d'accès :\\n- Lieu : https://www.google.com/maps/search/?api=1&query=Parc%20de%20la%20Boverie%203%2C%204020%2C%20Li%C3%A8ge");
+    expect(c.text).toContain('\\n- Parking : https://maps.app.goo.gl/abc\\n  Code 4321\\n- Entrée artistes : https://www.google.com/maps/search/?api=1&query=50.63%2C%205.57');
+    expect(c.text).not.toContain('Repas');
     await collegue.sync('push', { ws: 'principal', changes: [put('subprojects', { id: 'sp1', projectId: 'pr1', name: 'Grande scène', status: 'confirme' })].map((x) => ({ ...x, u: '2030-02-02T10:00:00Z', d: { ...x.d, updatedAt: '2030-02-02T10:00:00Z' } })) });
     c = await get();
     expect(c.text).toContain('SUMMARY:Régisseur son — Festival');
