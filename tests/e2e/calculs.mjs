@@ -252,6 +252,28 @@ await step('Remise globale et remise sur le personnel : Finances = devis', async
   expect(near(f.ht, d.ht) && near(f.ttc, d.ttc), `Finances ${f.ht}/${f.ttc}, devis ${d.ht}/${d.ttc}`);
 });
 
+await step('Facture échue : paiement partiel, puis rappel du montant restant (même chiffre dans la liste des retards)', async () => {
+  await resetDemo();
+  await go('comptabilite');
+  const row = page.locator('.card:has(h2:has-text("Factures échues")) table.list tbody tr').first();
+  const due0 = num(await row.locator('td').nth(4).innerText());
+  await row.locator('td a').first().click();
+  await page.waitForSelector('.doc');
+  await page.fill('.card:has(h2:text-is("Paiements")) input[inputmode="decimal"]', '100');
+  await page.click('button:text-is("Enregistrer le paiement")');
+  await page.waitForTimeout(400);
+  const due1 = num(await page.locator('.card:has(h2:text-is("Paiements")) p strong').first().innerText());
+  expect(near(due1, due0 - 100), `reste ${due1} = ${due0} − 100`);
+  await go('comptabilite');
+  const row2 = page.locator('.card:has(h2:has-text("Factures échues")) table.list tbody tr').first();
+  expect(near(num(await row2.locator('td').nth(4).innerText()), due1), 'liste des retards : même reste dû');
+  await row2.locator('button:has-text("Rappel")').click();
+  await page.waitForSelector('.doc');
+  const t = await docTotals();
+  const amount = num(await page.locator('.doc .totals tr.grand td').last().innerText());
+  expect(near(amount, due1), `rappel du montant restant ${amount} (attendu ${due1}, ${JSON.stringify(t)})`);
+});
+
 const ok = results.filter((r) => r.ok).length;
 console.log(`\n${ok}/${results.length} scénarios de calcul réussis`);
 await browser.close(); server.kill();
