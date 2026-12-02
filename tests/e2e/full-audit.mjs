@@ -78,7 +78,7 @@ for (const v of viewports) {
   }, { tactile: v.tactile });
 
   const report = [];
-  let views = 0;
+  let views = 0, modals = 0;
   const print = (r) => {
     console.log(`\n### [${v.name}] ${r.name}${r.pageOverflow > 1 ? ` — LA PAGE DÉFILE DE CÔTÉ (+${r.pageOverflow} px)` : ''}`);
     for (const x of r.beyond.slice(0, 10)) console.log('  dépasse : ' + x);
@@ -117,11 +117,29 @@ for (const v of viewports) {
       const before = page.url();
       await b.click({ timeout: 1500 }).catch(() => {});
       await page.waitForTimeout(350);
-      if (await modalOpen()) { await check(`${name} › fenêtre « ${txt} »`); await closeModals(); }
+      if (await modalOpen()) { modals++; await check(`${name} › fenêtre « ${txt} »`); await closeModals(); }
       if (page.url() !== before || (await modalOpen())) { await closeModals(); await reopen(); }
     }
   };
   const go = async (r) => { await page.goto(U + '#/' + r); await page.waitForTimeout(600); };
+
+  // projet : chaque onglet, chaque bouton
+  // autotest : un élément trop large doit être détecté
+  await go('');
+  await page.evaluate(() => { const x = document.createElement('div'); x.id = 'autotest-large'; x.style.width = '3000px'; x.textContent = 'x'; document.querySelector('main').appendChild(x); });
+  const probe = await audit();
+  await page.evaluate(() => document.getElementById('autotest-large')?.remove());
+  if (!probe.beyond.some((b) => b.includes('3000') || b.includes('px'))) { console.log('AUTOTEST ÉCHOUÉ : le détecteur ne voit pas un élément trop large'); process.exit(2); }
+  console.log('  autotest du détecteur : ok');
+  // en premier, sur la démo intacte (l'exploration des boutons des autres pages modifie les données)
+  await go('projets'); await page.click('main >> text=Festival des Lumières >> visible=true'); await page.waitForSelector('.project-tabs');
+  const purl = page.url().split('#/')[1];
+  const ptabs = await page.locator('.project-tabs button').allInnerTexts();
+  for (const t of ptabs.map((x) => x.trim())) {
+    const open = async () => { await go(purl); await page.locator('.project-tabs button').filter({ hasText: t }).first().click(); await page.waitForTimeout(400); };
+    await open(); await check('projet › ' + t);
+    await crawlButtons('projet › ' + t, open);
+  }
 
   for (const r of routes) {
     console.log(`  … /${r}`);
@@ -161,18 +179,8 @@ for (const v of viewports) {
     await go(`${route}/${id}`); await check(`fiche /${route}/:id`);
     await crawlButtons(`fiche /${route}/:id`, () => go(`${route}/${id}`));
   }
-  // projet : chaque onglet, chaque bouton
-  const projectId = (ids.projects || []).find((p) => p.name === 'Festival des Lumières')?.id || (ids.projects || [])[0]?.id;
-  const purl = 'projets/' + projectId;
-  await go(purl); await page.waitForSelector('.project-tabs', { timeout: 15000 });
-  const ptabs = await page.locator('.project-tabs button').allInnerTexts();
-  for (const t of ptabs.map((x) => x.trim())) {
-    const open = async () => { await go(purl); await page.locator('.project-tabs button').filter({ hasText: t }).first().click(); await page.waitForTimeout(400); };
-    await open(); await check('projet › ' + t);
-    await crawlButtons('projet › ' + t, open);
-  }
 
-  console.log(`\n${report.length} vue(s) avec des problèmes sur ${views} — ${v.name}`);
+  console.log(`\n${report.length} vue(s) avec des problèmes sur ${views} (dont ${modals} fenêtres ouvertes) — ${v.name}`);
   totalProblems += report.length; totalViews += views;
   await ctx.close();
 }
