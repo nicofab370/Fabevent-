@@ -60,7 +60,8 @@ async function step(name, fn) {
   }
 }
 /** ouvre une page avec ses filtres par défaut (les filtres retenus d'une étape ne gênent pas la suivante) */
-const go = async (hash) => { await page.evaluate(() => { try { sessionStorage.removeItem('fab.filters'); } catch { /* page vide */ } }).catch(() => {}); await page.goto(U + '#/' + hash); await page.waitForTimeout(400); };
+// filtres oubliés à chaque page ; la liste des projets montre tous les projets (sa vue par défaut cache les passés)
+const go = async (hash) => { await page.evaluate(() => { try { sessionStorage.setItem('fab.filters', JSON.stringify({ 'projets.view': 'tous' })); } catch { /* page vide */ } }).catch(() => {}); await page.goto(U + '#/' + hash); await page.waitForTimeout(400); };
 /** dans la page (pas dans la barre des onglets ouverts) */
 const inPage = (sel) => page.locator('main > :not(.open-tabs)').locator(sel).first();
 const openProject = async (name) => {

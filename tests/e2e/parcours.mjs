@@ -47,7 +47,7 @@ const txt = async (loc) => (await loc.innerText()).replace(/\s+/g, ' ');
 const waitText = async (loc, s, msg) => {
   try { await loc.filter({ hasText: s }).first().waitFor({ timeout: 4000 }); } catch { throw new Error(`${msg} (${await txt(loc.first()).catch(() => 'absent')})`); }
 };
-const go = async (hash) => { await page.goto(U + '#/' + hash); await page.waitForTimeout(400); };
+const go = async (hash) => { await page.evaluate(() => { try { sessionStorage.setItem('fab.filters', JSON.stringify({ ...JSON.parse(sessionStorage.getItem('fab.filters') || '{}'), 'projets.view': 'tous' })); } catch { /* page vide */ } }).catch(() => {}); await page.goto(U + '#/' + hash); await page.waitForTimeout(400); };
 const inPage = (sel) => page.locator('main > :not(.open-tabs)').locator(sel).first();
 const openProject = async (name) => { await go('projets'); await inPage(`text=${name}`).click(); await page.waitForSelector('.project-tabs'); await page.waitForTimeout(300); };
 const tab = async (label) => { await page.click(`.project-tabs button:text-is("${label}")`); await page.waitForTimeout(300); };
