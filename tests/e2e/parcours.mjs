@@ -234,7 +234,8 @@ await step('Saisie rapide : « Filtres… » ouvre la fenêtre avec le texte tap
   await page.click('button:text-is("Filtres…")');
   const m = page.locator('.modal');
   expect(await m.locator('input[aria-label="Rechercher du matériel"], .picker-filters input').first().inputValue() === 'k12', 'texte repris');
-  expect(await m.locator('.pick-row').count() === 1, 'une seule correspondance');
+  const rowsK = await m.locator('.pick-row').allInnerTexts();
+  expect(rowsK.length === 1, `une seule correspondance (${rowsK.length} : ${rowsK.map((t) => t.split('\n')[0]).join(' / ')})`);
   await m.locator('.pick-row', { hasText: 'Enceinte K12' }).locator('input').first().fill('2');
   await m.locator('button:has-text("Ajouter (")').click();
   await page.waitForTimeout(400);

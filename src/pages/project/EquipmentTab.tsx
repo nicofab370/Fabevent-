@@ -537,6 +537,8 @@ function EquipmentPicker({ sp, groupId, initialQ = '', depot, depots = [], disco
   const [tag, setTag] = useFilter('ajout.tag', '');
   const [sort, setSort] = useFilter<'nom' | 'dispo' | 'prix'>('ajout.tri', 'nom');
   const [target, setTarget] = useState(groupId || '');
+  // ouverte depuis la saisie rapide avec un texte : on cherche dans tout le matériel (la catégorie et l'étiquette retenues sont levées)
+  useEffect(() => { if (initialQ.trim()) { setCat(''); setTag(''); } }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const [added, setAdded] = useState('');
   const [openUses, setOpenUses] = useState('');
   /** dépôt filtré : seulement le matériel qui s'y trouve, dispo calculée dans ce dépôt */
