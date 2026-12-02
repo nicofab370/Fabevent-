@@ -32,9 +32,12 @@ const viewports = [
 ].filter((v) => !only || v.name.startsWith(only));
 
 let totalProblems = 0, totalViews = 0;
-for (const v of viewports) {
+for (const v of viewports.filter((x) => !process.env.AUDIT_VP || x.name.startsWith(process.env.AUDIT_VP))) {
   const ctx = await browser.newContext(v.ctx);
   const page = await ctx.newPage();
+  let lastAction = '';
+  page.on('crash', () => console.log(`  PAGE PLANTÉE après : ${lastAction}`));
+  page.on('close', () => console.log(`  page fermée après : ${lastAction}`));
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => { if (m.type() === 'error' && !/favicon|Failed to load resource|net::/.test(m.text())) errors.push(m.text()); });
@@ -115,6 +118,7 @@ for (const v of viewports) {
       if (!txt || seen.has(txt) || SKIP.test(txt) || (await b.isDisabled().catch(() => true))) continue;
       seen.add(txt);
       const before = page.url();
+      lastAction = `${name} › « ${txt} »`;
       await b.click({ timeout: 1500 }).catch(() => {});
       await page.waitForTimeout(350);
       if (await modalOpen()) { modals++; await check(`${name} › fenêtre « ${txt} »`); await closeModals(); }

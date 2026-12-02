@@ -157,8 +157,8 @@ export function DocOptions({ doc }: { doc: Doc }) {
     <div className="card no-print">
       <h2>Options du document</h2>
       {!doc.snapshot.hidePrices && ['devis', 'facture', 'contrat'].includes(doc.type) && (
-        <label className="check-row">Prix du matériel
-          <select value={doc.priceMode || ''} onChange={(e) => save(db.docs, { ...doc, priceMode: (e.target.value || undefined) as Doc['priceMode'] })} aria-label="Prix du matériel" style={{ width: 'auto' }}>
+        <label className="check-row" style={{ flexWrap: 'wrap' }}>Prix du matériel
+          <select value={doc.priceMode || ''} onChange={(e) => save(db.docs, { ...doc, priceMode: (e.target.value || undefined) as Doc['priceMode'] })} aria-label="Prix du matériel" style={{ width: 'auto', maxWidth: '100%', minWidth: 0 }}>
             <option value="">détaillés par article</option>
             <option value="categories">uniquement le total de chaque catégorie</option>
           </select>
