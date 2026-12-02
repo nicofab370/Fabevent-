@@ -78,7 +78,7 @@ export function mapsUrl(value?: string | number | boolean): string {
 }
 
 /** Lien de plan : nom (Lieu, Parking…), ce qui a été saisi, lien Google Maps et note éventuelle (code de la barrière…). */
-export interface PlaceLink { label: string; text: string; url: string; note?: string }
+interface PlaceLink { label: string; text: string; url: string; note?: string }
 /** clé de la note d'un champ « Lieu » dans les valeurs personnalisées */
 export const noteKey = (fieldId: string) => `${fieldId}:note`;
 

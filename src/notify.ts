@@ -37,7 +37,7 @@ const day = (d = new Date()) => d.toISOString().slice(0, 10);
 const docName = (d: Doc) => `${DOC_LABELS[d.type]} ${d.number}${d.snapshot.project?.name ? ` (${d.snapshot.project.name})` : ''}`;
 
 /** Événements notés sur un document par la page publique (client) : une notification par événement. */
-export async function docEvents(d: Doc) {
+async function docEvents(d: Doc) {
   for (const h of d.history || []) {
     if (h.by !== 'client') continue;
     const link = '/documents/' + d.id;

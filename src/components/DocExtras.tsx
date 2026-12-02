@@ -16,7 +16,7 @@ const EVENTS: Record<string, string> = {
   cree: 'Créé', publie: 'Publié en ligne', envoye: 'Envoyé', ouvert: 'Ouvert par le client', accepte: 'Accepté par le client', refuse: 'Refusé par le client',
   remarque: 'Demande de modification', hors_ligne: 'Mis hors ligne', en_ligne: 'Remis en ligne', mot_de_passe: 'Mot de passe changé', paiement: 'Paiement enregistré', signe: 'Signé en ligne par le client',
 };
-export const eventLabel = (e: string) => EVENTS[e] || e;
+const eventLabel = (e: string) => EVENTS[e] || e;
 
 /** Ajoute un événement à l'historique du document. */
 export function withEvent(d: Doc, event: string, by?: string): Doc {
@@ -139,7 +139,7 @@ export function InternalNotes({ doc }: { doc: Doc }) {
 }
 
 /** Introduction rédigée à partir du projet : nom, dates, lieu, groupes de matériel et total (sans IA). */
-export function draftIntro(doc: Doc): string {
+function draftIntro(doc: Doc): string {
   const s = doc.snapshot;
   const groups = new Map<string, number>();
   for (const sp of s.subprojects) for (const l of sp.equipment) if (!l.kid && !l.optional) groups.set(l.group || 'Matériel', (groups.get(l.group || 'Matériel') || 0) + 1);

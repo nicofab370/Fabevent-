@@ -1,8 +1,8 @@
 /** Filtre de période prédéfini (semaine prochaine, ce mois, jusqu'à aujourd'hui…) pour les listes. */
+import { ymd } from '../utils';
 const DAY = 86400000;
-const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
-export const PERIOD_PRESETS: Record<string, string> = {
+const PERIOD_PRESETS: Record<string, string> = {
   '': 'Toutes les dates', today: 'Aujourd’hui', week: 'Cette semaine', nextweek: 'Semaine prochaine', lastweek: 'Semaine dernière',
   month: 'Ce mois-ci', nextmonth: 'Mois prochain', untiltoday: 'Jusqu’à aujourd’hui', untilnextmonth: 'Jusqu’au mois prochain', future: 'À venir',
 };

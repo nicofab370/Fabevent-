@@ -4,7 +4,7 @@ import type { Category } from '../types';
 
 /** niveau au-dessus des catégories : rien, le propriétaire ou le dépôt */
 export type MasterKind = 'aucun' | 'proprietaire' | 'depot';
-export interface Master { id: string; name: string }
+interface Master { id: string; name: string }
 
 /**
  * Arborescence du matériel : un niveau « maître » (propriétaire ou dépôt), puis les catégories, sous-catégories,

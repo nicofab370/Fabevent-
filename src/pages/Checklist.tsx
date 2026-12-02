@@ -10,7 +10,7 @@ import { useAvailability } from '../data';
 import { db, nextNumber } from '../db';
 import { importFile, rowsFromText, type ImportedList } from '../importList';
 import type { Equipment, EquipmentLine, FreeChecklist, FreeLine, Project, SerialUnit, Subproject } from '../types';
-import { fmtDate, isFixedKit, isVirtualKit, nowIso, patch, save, uid } from '../utils';
+import { fmtDate, fold, isFixedKit, isVirtualKit, nowIso, patch, save, uid } from '../utils';
 import { RepairModal } from './Maintenance';
 import { ItemSheet, beep } from './Inventory';
 import { addEquipmentToSub } from './project/EquipmentTab';
@@ -98,7 +98,7 @@ interface ChecklistSource {
 const target = (l: CLine, ph: Phase) => (ph === 'sortie' ? l.qty : l.out);
 const counted = (l: CLine, ph: Phase) => (ph === 'sortie' ? l.out : l.back);
 const inPhase = (l: CLine, ph: Phase) => ph === 'sortie' || l.out > 0;
-const norm = (s?: string) => (s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+const norm = (s?: string) => fold(s || '');
 const FOLD = 'fab.cl.fold';
 const loadFold = (): Record<string, boolean> => { try { return JSON.parse(localStorage.getItem(FOLD) || '{}'); } catch { return {}; } };
 type Filter = 'all' | 'todo' | 'done';

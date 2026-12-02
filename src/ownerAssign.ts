@@ -8,7 +8,7 @@ import { save } from './utils';
  * `from` : un propriétaire, `undefined` = moi, '*' = tout le stock de l'article (moi et les propriétaires).
  * `to` : un propriétaire, `undefined` = moi. Le lieu (dépôt) de chaque pièce ne change pas.
  */
-export type OwnerFrom = string | undefined | '*';
+type OwnerFrom = string | undefined | '*';
 
 const matches = (ownerId: string | undefined, from: OwnerFrom) => from === '*' || (ownerId || undefined) === (from || undefined);
 

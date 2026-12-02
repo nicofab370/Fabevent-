@@ -15,7 +15,7 @@ const ME = '';
 const key = (l: Pick<StockLot, 'depotId' | 'ownerId'>) => `${l.depotId}|${l.ownerId || ME}`;
 
 /** quantité par dépôt d'après `quantity` / `stock` (dépôt principal = le reste) */
-export function depotTargets(e: Pick<Equipment, 'quantity' | 'stock'>, depots: Depots): Map<string, number> {
+function depotTargets(e: Pick<Equipment, 'quantity' | 'stock'>, depots: Depots): Map<string, number> {
   const main = depots[0]?.id || 'main';
   const m = new Map<string, number>();
   let others = 0;

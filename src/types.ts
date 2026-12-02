@@ -1368,7 +1368,7 @@ export interface Settings {
 }
 
 export interface ImportantDay { id: ID; date: string; name: string; yearly?: boolean }
-export interface FactorGroup { id: ID; name: string; factors: number[]; extraPerDay: number }
+interface FactorGroup { id: ID; name: string; factors: number[]; extraPerDay: number }
 export interface Ledger { id: ID; name: string; code: string; side: 'credit' | 'debit' }
 export interface NumberSeries { id: ID; name: string; prefix: string; next: number; types: ('devis' | 'facture' | 'contrat' | 'bon_commande')[] }
 export type WebhookEvent = 'projet_confirme' | 'document_emis' | 'devis_accepte' | 'facture_payee';

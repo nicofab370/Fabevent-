@@ -10,7 +10,7 @@ import { newArticleCode, nextUnitCode } from '../codegen';
 import { useAvailability } from '../data';
 import { currentWorkspace, db } from '../db';
 import type { Equipment, SerialUnit } from '../types';
-import { fixedKitBlocked, fmtDate, fmtRange, isVirtualKit, money, patch, save, stockAt, toLocalInput } from '../utils';
+import { fixedKitBlocked, fmtDate, fold, fmtRange, isVirtualKit, money, patch, save, stockAt, toLocalInput } from '../utils';
 import { AssociateModal, stockMove } from './Checklist';
 import { Icon } from '../components/Icon';
 import { CategoryOptions } from '../components/CategoryOptions';
@@ -49,7 +49,7 @@ const UIKEY = 'fab.inv.ui';
 type View = 'all' | 'todo' | 'diff';
 const loadUi = (): { view: View; cat: string; burst: boolean; shelf?: string } => { try { return { view: 'all', cat: '', burst: true, ...JSON.parse(localStorage.getItem(UIKEY) || '{}') }; } catch { return { view: 'all', cat: '', burst: true }; } };
 const signed = (n: number) => (n > 0 ? `+${n}` : n < 0 ? `−${-n}` : '0');
-const norm = (s?: string) => (s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+const norm = (s?: string) => fold(s || '');
 const partsOf = (s: Session, id: string) => (s.parts?.[id]?.length ? s.parts[id] : s.counted[id] !== undefined ? [s.counted[id]] : []);
 
 /** Petit bip (et vibration) : aigu = bon, grave = refusé. */

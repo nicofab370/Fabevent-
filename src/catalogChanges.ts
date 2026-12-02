@@ -7,7 +7,7 @@ import { db } from './db';
 import type { Equipment, EquipmentLine } from './types';
 import { isFixedKit, isKitPart, isVirtualKit, money, nowIso, patch, uid } from './utils';
 
-export interface CatalogChange {
+interface CatalogChange {
   key: string;
   lineId: string;
   kind: 'prix' | 'nom' | 'contenu';

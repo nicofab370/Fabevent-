@@ -17,10 +17,10 @@ import { PURCHASE_LABELS } from '../types';
 import { download, fmtDate, money, round2, save, uid } from '../utils';
 import { useFilter } from '../filterMemory';
 
-export const poTotal = (po: Pick<PurchaseOrder, 'lines'>) => round2(po.lines.reduce((a, l) => a + l.qty * l.unitPrice, 0));
+const poTotal = (po: Pick<PurchaseOrder, 'lines'>) => round2(po.lines.reduce((a, l) => a + l.qty * l.unitPrice, 0));
 
 /** Numéro suivant : série « bon de commande » si elle existe, sinon BC-AAAA-NNN. */
-export async function nextPoNumber(): Promise<string> {
+async function nextPoNumber(): Promise<string> {
   const s = await getSettings();
   const sr = s.numberSeries?.find((x) => x.types.includes('bon_commande'));
   if (sr) { const n = await nextSeriesNumber(sr.id); if (n) return n; }

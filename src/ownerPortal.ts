@@ -11,13 +11,13 @@ import { effectiveEquipment, fmtRange } from './utils';
  * quand mes projets l'utilisent déjà ; ses blocages reviennent dans FabEvent comme les miens.
  */
 
-export interface OwnerUse { subprojectId: string; projectId: string; start: string; end: string; e: Equipment; qty: number; his: number; line: EquipmentLine }
+interface OwnerUse { subprojectId: string; projectId: string; start: string; end: string; e: Equipment; qty: number; his: number; line: EquipmentLine }
 
 /**
  * quand mes projets ont besoin du matériel d'un propriétaire : mon stock est pris d'abord, puis
  * celui des propriétaires dans l'ordre des Paramètres ; seul ce qui dépasse compte pour lui
  */
-export function ownerUses(owner: EquipmentOwner, owners: EquipmentOwner[], equipment: Equipment[], units: SerialUnit[], depots: { id: string }[], lines: EquipmentLine[], subs: Subproject[]): OwnerUse[] {
+function ownerUses(owner: EquipmentOwner, owners: EquipmentOwner[], equipment: Equipment[], units: SerialUnit[], depots: { id: string }[], lines: EquipmentLine[], subs: Subproject[]): OwnerUse[] {
   const idx = owners.findIndex((o) => o.id === owner.id);
   const subMap = new Map(subs.map((s) => [s.id, s]));
   const gear = new Map<string, { e: Equipment; his: number; before: number }>();

@@ -17,7 +17,7 @@ export interface ServerStatus { ok: boolean; session: boolean; user?: User | nul
 /** compte connecté au serveur (un compte = un email, pour toutes ses bases) */
 export interface Account { email: string; name: string; superAdmin: boolean }
 const ACCOUNT = 'fab.account';
-export function keepAccount(a: Account | null | undefined) { try { if (a) localStorage.setItem(ACCOUNT, JSON.stringify(a)); else localStorage.removeItem(ACCOUNT); } catch { /* sans stockage */ } }
+function keepAccount(a: Account | null | undefined) { try { if (a) localStorage.setItem(ACCOUNT, JSON.stringify(a)); else localStorage.removeItem(ACCOUNT); } catch { /* sans stockage */ } }
 export function knownAccount(): Account | null { try { return JSON.parse(localStorage.getItem(ACCOUNT) || 'null'); } catch { return null; } }
 export type AuthError = Error & { kind?: 'bad' | 'mfa' | 'mfa_bad' | 'too_many' | 'setup_code' | 'exists' | 'offline' | 'server' };
 

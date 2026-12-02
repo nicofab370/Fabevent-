@@ -42,6 +42,9 @@ export function toLocalInput(d: Date): string {
   const p = (n: number) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
 }
+/** Date locale « AAAA-MM-JJ ». */
+export const ymd = (d: Date) => toLocalInput(d).slice(0, 10);
+
 export function fmtDate(s?: string, withTime = true): string {
   if (!s) return '';
   const d = new Date(s);

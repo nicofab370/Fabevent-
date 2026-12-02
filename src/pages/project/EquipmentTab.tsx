@@ -464,8 +464,8 @@ function GroupModal({ sp, group, onClose }: { sp: Subproject; group: Partial<Equ
 
 /** Ajoute des articles (et leurs accessoires automatiques) à une salle, dans un groupe éventuel. */
 /** Accessoires facultatifs à proposer après un ajout (fenêtre « Accessoires proposés »). */
-export interface AccessoryAsk { lineId: string; equipmentId: string; qty: number }
-export const accessoryAsks = new EventTarget();
+interface AccessoryAsk { lineId: string; equipmentId: string; qty: number }
+const accessoryAsks = new EventTarget();
 
 export async function addEquipmentToSub(sp: Subproject, equipment: Equipment[], existing: EquipmentLine[], items: Record<string, number>, groupId?: string, discount = 0) {
   const asks: AccessoryAsk[] = [];
