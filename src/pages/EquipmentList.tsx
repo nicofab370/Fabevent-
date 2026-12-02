@@ -421,7 +421,7 @@ export default function EquipmentList() {
             </select>
           )}
           {owners.length > 0 && (
-            <select value={owner} onChange={(e) => setOwner(e.target.value)} aria-label="Filtrer par propriétaire">
+            <select value={owner} onChange={(e) => setOwner(e.target.value)} aria-label="Filtrer par propriétaire" title="Ton matériel ou celui d'un propriétaire">
               <option value="">Tous les propriétaires</option>
               <option value="moi">Mon matériel</option>
               {owners.map((o) => <option key={o.id} value={o.id}>Matériel de {o.name}</option>)}

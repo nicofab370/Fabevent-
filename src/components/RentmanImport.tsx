@@ -189,6 +189,10 @@ function RentmanPreview({ read, onClose }: { read: RentmanRead; onClose: () => v
     <div className="rentman-preview">
       <h3 style={{ margin: '4px 0' }}>3. Choisir et attribuer</h3>
       {!!read.skipped.length && <p className="muted">Non accessible avec cette clé : {read.skipped.join(', ')}.</p>}
+      {/* fichier d'export en plusieurs paquets : les paquets de fichiers (documents, photos) n'ont pas été choisis */}
+      {!!read.file.parts && !(read.file.data as { files?: unknown[] }).files?.length && (
+        <p className="avail ko">Les {read.file.parts} paquet(s) de fichiers (« -fichiers-1.json »…) n'ont pas été choisis : les documents et photos ne seront pas importés. Tu pourras les importer ensuite.</p>
+      )}
       {!!read.file.report?.warnings?.length && <details><summary className="muted">{read.file.report.warnings.length} remarque(s)</summary><ul className="muted">{read.file.report.warnings.map((w) => <li key={w}>{w}</li>)}</ul></details>}
       <div className="seg rm-tabs" style={{ flexWrap: 'wrap', margin: '8px 0' }}>
         {tables.map((t) => <button key={t} type="button" aria-pressed={t === tab} onClick={() => setTab(t)}>{PICK_LABELS[t]} ({picked[t]?.size || 0}/{(data[t] || []).length})</button>)}

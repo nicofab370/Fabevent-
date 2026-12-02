@@ -1,5 +1,5 @@
 import type { ReactElement } from 'react';
-import { NO_CATEGORY, ancestors, inCategory, mainCategories, subCategories } from '../categories';
+import { NO_CATEGORY, ancestors, categoryLabel, inCategory, mainCategories, subCategories } from '../categories';
 import type { Category } from '../types';
 
 /** niveau au-dessus des catégories : rien, le propriétaire ou le dépôt */
@@ -39,7 +39,7 @@ export function CategoryBrowser<T extends { categoryId?: string }>({ cats, items
       const hasKids = subCategories(cats, c.id, true).some((s) => count(list, s.id));
       const expanded = master === masterId && [...open].some((id) => same(id, c.id));
       rows.push(
-        <button key={masterId + c.id} type="button" className={'cb-node' + (on ? ' on' : '')} style={{ paddingLeft: 10 + depth * 16 }}
+        <button key={masterId + c.id} type="button" className={'cb-node' + (on ? ' on' : '')} style={{ paddingLeft: 10 + depth * 16 }} title={on ? `Remonter d'un niveau (${categoryLabel(cats, c.id)})` : `Afficher ${categoryLabel(cats, c.id)} et ses sous-catégories`}
           onClick={() => { setMaster(masterId); setCat(on ? (c.parentId && cats.some((x) => x.id === c.parentId) ? c.parentId : '') : c.id); }}>
           <span className="cb-arrow">{hasKids ? (expanded ? '▾' : '▸') : ''}</span>{c.name}<span className="cb-n">{n}</span>
         </button>,
@@ -49,7 +49,7 @@ export function CategoryBrowser<T extends { categoryId?: string }>({ cats, items
     for (const m of mainCategories(cats, true)) walk(m, kind === 'aucun' ? 0 : 1);
     const none = list.filter((e) => inCategory(cats, e.categoryId, NO_CATEGORY)).length;
     if (none) rows.push(
-      <button key={masterId + 'none'} type="button" className={'cb-node' + (master === masterId && cat === NO_CATEGORY ? ' on' : '')} style={{ paddingLeft: 10 + (kind === 'aucun' ? 0 : 16) }}
+      <button key={masterId + 'none'} type="button" title="Afficher le matériel sans catégorie" className={'cb-node' + (master === masterId && cat === NO_CATEGORY ? ' on' : '')} style={{ paddingLeft: 10 + (kind === 'aucun' ? 0 : 16) }}
         onClick={() => { setMaster(masterId); setCat(cat === NO_CATEGORY && master === masterId ? '' : NO_CATEGORY); }}>
         <span className="cb-arrow" />Sans catégorie<span className="cb-n">{none}</span>
       </button>,
@@ -61,14 +61,14 @@ export function CategoryBrowser<T extends { categoryId?: string }>({ cats, items
     <div className="cat-browser">
       <div className="cb-head">
         <strong>Parcourir</strong>
-        <select value={kind} onChange={(e) => { setKind(e.target.value as MasterKind); setMaster(''); }} aria-label="Niveau principal">
+        <select value={kind} onChange={(e) => { setKind(e.target.value as MasterKind); setMaster(''); }} aria-label="Niveau principal" title="Ranger d'abord par propriétaire ou par dépôt, puis par catégorie">
           <option value="aucun">Par catégorie</option>
           <option value="proprietaire">Par propriétaire, puis catégorie</option>
           <option value="depot">Par dépôt, puis catégorie</option>
         </select>
       </div>
       <div className="cb-tree">
-        <button type="button" className={'cb-node' + (!cat && !master ? ' on' : '')} onClick={() => { setMaster(''); setCat(''); }}>
+        <button type="button" className={'cb-node' + (!cat && !master ? ' on' : '')} title="Afficher tout le matériel" onClick={() => { setMaster(''); setCat(''); }}>
           <span className="cb-arrow" />Tout le matériel<span className="cb-n">{items.length}</span>
         </button>
         {kind === 'aucun' ? tree(items, '') : masters.map((m) => {
@@ -77,7 +77,7 @@ export function CategoryBrowser<T extends { categoryId?: string }>({ cats, items
           const on = master === m.id;
           return (
             <div key={m.id}>
-              <button type="button" className={'cb-node cb-master' + (on && !cat ? ' on' : '')} onClick={() => { setMaster(on && !cat ? '' : m.id); setCat(''); }}>
+              <button type="button" className={'cb-node cb-master' + (on && !cat ? ' on' : '')} title={`Matériel ${kind === 'depot' ? 'du dépôt' : 'de'} ${m.name}, par catégorie`} onClick={() => { setMaster(on && !cat ? '' : m.id); setCat(''); }}>
                 <span className="cb-arrow">{on ? '▾' : '▸'}</span>{m.name}<span className="cb-n">{list.length}</span>
               </button>
               {on && tree(list, m.id)}

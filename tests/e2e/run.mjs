@@ -69,7 +69,8 @@ const openProject = async (name) => {
   // la recherche persiste entre les pages (hash) : on la vide pour voir tous les projets
   const q = page.locator('main .toolbar input').first();
   if (await q.count()) { await q.fill(''); await page.waitForTimeout(250); }
-  await inPage(`text=${name}`).first().click({ force: true }); await page.waitForSelector('.project-tabs'); await page.waitForTimeout(300);
+  // `visible=true` : pas l'<option> homonyme d'un filtre (ex. le client qui porte le nom du projet)
+  await page.locator('main > :not(.open-tabs)').locator(`text=${name} >> visible=true`).first().click({ force: true }); await page.waitForSelector('.project-tabs'); await page.waitForTimeout(300);
 };
 const tab = async (label) => { await page.click(`.project-tabs button:text-is("${label}")`); await page.waitForTimeout(300); };
 /** glisser-déposer HTML5 à la souris (la cible est d'abord ramenée à l'écran) */
