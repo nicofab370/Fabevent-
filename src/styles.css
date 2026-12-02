@@ -1186,3 +1186,12 @@ label.file-btn { display: inline-flex; align-items: center; gap: 6px; cursor: po
 .seg .seg-n { font-weight: 400; opacity: .75; margin-left: 2px; }
 .project-count { margin: 4px 0 8px; font-size: 13px; }
 .project-todo .avail { display: block; white-space: nowrap; }
+
+/* Décaler le projet */
+.shift-subs { display: flex; flex-direction: column; gap: 6px; }
+.shift-sub { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: 10px; row-gap: 2px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; color: var(--text); font-size: 13px; cursor: pointer; }
+.shift-sub.on { border-color: var(--accent); }
+.shift-sub input { width: auto; margin: 0; grid-row: span 2; }
+.shift-sub-name { font-weight: 600; }
+.shift-sub-dates { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; }
+.shift-summary { margin: 0; }

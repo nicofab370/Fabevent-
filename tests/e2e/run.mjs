@@ -271,7 +271,7 @@ await step('Décaler un projet de 7 jours (créneaux et postes suivent)', async 
   await tab('Planning');
   const firstBefore = await page.locator('.card table.list tbody tr td').nth(2).innerText();
   await page.click('text=Décaler le projet…');
-  await page.locator('.modal input[type=radio]').nth(1).check();
+  await page.click('.modal .seg button:has-text("D\'une durée")');
   await field('Jours').locator('input').fill('7');
   await page.click('.modal button[type=submit]');
   await page.waitForTimeout(500);
