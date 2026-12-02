@@ -4,7 +4,9 @@
  * - paiements reçus (factures, acomptes) : partiels ou totaux, avec date et mode ; la facture passe « payée » d'elle-même ;
  * - notes internes (jamais montrées au client).
  */
+import { useLiveQuery } from 'dexie-react-hooks';
 import { useState } from 'react';
+import { balanceDue } from '../invoicing';
 import { db } from '../db';
 import { quotePasswordFor } from '../mailer';
 import type { Doc, Payment } from '../types';
@@ -72,22 +74,18 @@ export function OnlineQuotePanel({ doc }: { doc: Doc }) {
   );
 }
 
-/** Reste à payer : total TTC moins les acomptes déduits, moins les paiements reçus. */
-export function balanceDue(doc: Doc): number {
-  const total = doc.snapshot.totalTTC - (doc.snapshot.deposits || []).reduce((a, x) => a + x.ttc, 0);
-  return round2(total - (doc.payments || []).reduce((a, p) => a + p.amount, 0));
-}
 
 export function PaymentsPanel({ doc }: { doc: Doc }) {
   const settings = useSettings();
   const methods = settings.paymentMethods?.length ? settings.paymentMethods : ['Virement', 'Carte', 'Espèces', 'Domiciliation'];
-  const due = balanceDue(doc);
+  const credits = useLiveQuery(() => db.docs.where('type').equals('avoir').toArray(), []) || [];
+  const due = balanceDue(doc, credits);
   const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
   const [amount, setAmount] = useState('');
   const [method, setMethod] = useState(methods[0]);
   if (doc.type !== 'facture' && doc.type !== 'acompte') return null;
   const apply = async (payments: Payment[]) => {
-    const rest = balanceDue({ ...doc, payments });
+    const rest = balanceDue({ ...doc, payments }, credits);
     const status = payments.length && rest <= 0.005 ? 'paye' : doc.status === 'paye' ? 'envoye' : doc.status;
     await save(db.docs, withEvent({ ...doc, payments: payments.length ? payments : undefined, status }, 'paiement'));
     if (status === 'paye' && doc.status !== 'paye') {

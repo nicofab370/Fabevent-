@@ -238,7 +238,7 @@ function financeOf(d: ProjectData, subId: string) {
   const costs = subId ? [] : d.costs;
   const srCost = d.subrentals.filter((s) => s.status !== 'annule' && (!subId || s.subprojectId === subId)).reduce((a, s) => a + s.lines.reduce((b, l) => b + l.cost, 0), 0);
   const appt = subId ? 0 : d.projectAppts.reduce((a, x) => a + (x.cost || 0), 0);
-  const f = computeFinance(d.project, subs, lines, d.projectCrew.filter((c) => ids.has(c.subprojectId)), d.projectVas.filter((v) => ids.has(v.subprojectId)), costs, d.people, d.eqMap, d.settings, srCost, appt);
+  const f = computeFinance(d.project, subs, lines, d.projectCrew.filter((c) => ids.has(c.subprojectId)), d.projectVas.filter((v) => ids.has(v.subprojectId)), costs, d.people, d.eqMap, d.settings, srCost, appt, (d.project.vatRegime || d.client?.vatRegime || 'normal') === 'normal');
   // matériel : location / vente, avant et après les remises des lignes
   const eq = { locBrut: 0, loc: 0, venteBrut: 0, vente: 0, venteCost: 0, locCost: round2(srCost) };
   const active = new Map(subs.filter((s) => s.status !== 'annule').map((s) => [s.id, s]));
@@ -357,7 +357,7 @@ function FinanceOverview({ d, invoiced }: { d: ProjectData; invoiced: number }) 
                   ? <span className="fin-disc"><NumInput className="w-qty" value={project.discount} onChange={(n) => patch(db.projects, project.id, { discount: n })} aria-label="Remise globale %" /> %</span>
                   : `${project.discount || 0} %`}{f.discount ? <div className="muted">− {money(f.discount)}</div> : null}</td></tr>
               <tr className="fin-strong"><td>Total HT</td><td className="n">{money(f.totalHT)}</td></tr>
-              <tr><td>TVA {settings.vatRate} %</td><td className="n">{money(f.vat)}</td></tr>
+              <tr><td>{f.vat || !f.totalHT ? <>TVA {settings.vatRate} %{f.vat !== round2(f.totalHT * settings.vatRate / 100) ? ' (et taux particuliers)' : ''}</> : 'TVA (régime sans TVA)'}</td><td className="n">{money(f.vat)}</td></tr>
               <tr className="fin-strong"><td>Total TVA comprise</td><td className="n">{money(f.totalTTC)}</td></tr>
             </tbody>
           </table>

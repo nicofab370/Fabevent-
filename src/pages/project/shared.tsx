@@ -5,7 +5,7 @@ import { db, getSettings } from '../../db';
 import { invoicedTotal } from '../../invoicing';
 import type { CrewAssignment, DiscountPart, Equipment, EquipmentLine, Person, Project, ProjectCost, Settings, Subproject, Unavailability, VehicleAssignment } from '../../types';
 import { RESERVING } from '../../types';
-import { crewAmount, crewCostProfile, lineDays, lineTotal, overlaps, patch, round2, save } from '../../utils';
+import { crewAmount, crewCostProfile, lineDays, lineTotal, overlaps, patch, round2, save, vatOf } from '../../utils';
 import { tripKm, vehiclePrice } from '../../geo';
 
 /** Toutes les données d'un projet, en temps réel, partagées par les onglets. */
@@ -77,14 +77,22 @@ export function computeFinance(
   people: Person[], eqMap: Map<string, Equipment>, s: Settings, subrentCost: number,
   /** coûts internes des rendez-vous reliés au projet (non facturés) */
   apptCost = 0,
+  /** régime de TVA normal (sinon autoliquidation, export… : TVA 0, comme sur les documents) */
+  vatNormal = true,
 ): Finance {
   const active = new Map(subs.filter((x) => x.status !== 'annule').map((x) => [x.id, x]));
   const pMap = new Map(people.map((p) => [p.id, p]));
+  // projet offert : rien n'est facturé (comme sur les documents), les coûts restent
+  const free = !!project.free;
   let eqRev = 0, consCost = 0, rentalRev = 0;
+  // HT par taux de TVA particulier (article à 6 %…) ; le reste est au taux normal
+  const specialRates = new Map<number, number>();
   for (const l of lines) {
     const sp = active.get(l.subprojectId);
     if (!sp || l.optional) continue;
-    const t = lineTotal(l, lineDays(l, sp), s, isPerPiece(l, eqMap), l.equipmentId ? eqMap.get(l.equipmentId)?.factorGroupId : undefined);
+    const t = free ? 0 : lineTotal(l, lineDays(l, sp), s, isPerPiece(l, eqMap), l.equipmentId ? eqMap.get(l.equipmentId)?.factorGroupId : undefined);
+    const r = l.equipmentId ? eqMap.get(l.equipmentId)?.vatRate : undefined;
+    if (r !== undefined && r !== s.vatRate) specialRates.set(r, (specialRates.get(r) || 0) + t);
     eqRev += t;
     if (!isPerPiece(l, eqMap)) rentalRev += t;
     if (isPerPiece(l, eqMap)) consCost += l.qty * (eqMap.get(l.equipmentId!)?.costPrice || 0);
@@ -93,11 +101,11 @@ export function computeFinance(
   for (const c of crew) {
     if (!active.has(c.subprojectId)) continue;
     const a = crewAmount(c, s, project.travelMinutes, crewCostProfile(c, c.personId ? pMap.get(c.personId) : undefined));
-    if (c.billable) crewRev += a.billed;
+    if (c.billable && !free) crewRev += a.billed;
     crewCost += a.cost;
   }
-  const vehRev = vas.filter((v) => active.has(v.subprojectId) && v.billable).reduce((a, v) => a + v.price, 0);
-  const extraRev = costs.filter((c) => c.billable && c.price).reduce((a, c) => a + (c.qty || 1) * (c.price || 0), 0);
+  const vehRev = free ? 0 : vas.filter((v) => active.has(v.subprojectId) && v.billable).reduce((a, v) => a + v.price, 0);
+  const extraRev = free ? 0 : costs.filter((c) => c.billable && c.price).reduce((a, c) => a + round2((c.qty || 1) * (c.price || 0)), 0);
   const insurance = insuranceAmount(rentalRev, project, s);
   const extraCost = costs.reduce((a, c) => a + (c.amount || 0), 0);
   // remise sur une partie seulement (matériel, personnel…), avant la remise globale
@@ -116,7 +124,11 @@ export function computeFinance(
   const gross = round2(rows.reduce((a, r) => a + r.revenue, 0));
   const discount = round2(gross * (project.discount || 0) / 100);
   const totalHT = round2(gross - discount);
-  const vat = round2(totalHT * s.vatRate / 100);
+  // TVA : même calcul que les documents (remises réparties au prorata entre les taux)
+  const grossBefore = round2(rows.reduce((a, r) => a + (('before' in r) ? r.before : r.revenue), 0));
+  const byRate = new Map<number, number>([[s.vatRate, round2(grossBefore - [...specialRates.values()].reduce((a, x) => a + x, 0))]]);
+  for (const [r, ht] of specialRates) byRate.set(r, round2(ht));
+  const vat = vatNormal ? vatOf(byRate, grossBefore, totalHT, s.vatRate).vat : 0;
   const cost = round2(rows.reduce((a, r) => a + r.cost, 0));
   // coûts réels saisis après coup (sinon on reprend le coût prévu)
   const actual = project.actualCosts || {};
