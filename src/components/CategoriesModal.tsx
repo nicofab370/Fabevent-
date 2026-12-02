@@ -1,27 +1,30 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useState } from 'react';
-import { inCategory, mainCategories, subCategories } from '../categories';
-import { cleanLetter, suggestCategoryLetter } from '../codegen';
+import { categoryTree, descendants, inCategory, mainCategories, subCategories } from '../categories';
+import { categoryLetter, cleanLetter, suggestCategoryLetter } from '../codegen';
 import { db } from '../db';
 import type { Category } from '../types';
 import { patch, save } from '../utils';
+import { Icon } from './Icon';
 import { Modal } from './ui';
 
 /**
- * Catégories et sous-catégories du matériel : créer, renommer, déplacer, supprimer.
- * Supprimer une catégorie ne supprime pas son matériel : il passe dans la catégorie principale
- * (ou sans catégorie), et ses sous-catégories deviennent des catégories principales.
+ * Catégories du matériel en arbre, sans limite de niveaux (Son › Micro › Sans fil…) : créer à n'importe quel niveau,
+ * renommer, déplacer, supprimer. Supprimer une catégorie ne supprime pas son matériel : il passe dans la catégorie
+ * au-dessus (ou sans catégorie), et ses sous-catégories remontent d'un niveau.
  */
 export function CategoriesModal({ onClose }: { onClose: () => void }) {
   const cats = useLiveQuery(() => db.categories.toArray(), []) || [];
   const equipment = useLiveQuery(() => db.equipment.toArray(), []) || [];
   const [newMain, setNewMain] = useState('');
-  const [newSub, setNewSub] = useState<Record<string, string>>({});
-  /** articles de la catégorie (une catégorie principale compte aussi ses sous-catégories) */
+  const [adding, setAdding] = useState<string | null>(null);
+  const [newSub, setNewSub] = useState('');
+  const [closed, setClosed] = useState<Set<string>>(new Set());
+  /** articles de la catégorie, sous-catégories comprises */
   const count = (id: string) => equipment.filter((e) => inCategory(cats, e.categoryId, id, true) && !e.archived).length;
   const direct = (id: string) => equipment.filter((e) => e.categoryId === id).length;
   const taken = cats.map((c) => c.letter || '');
-  const mains = mainCategories(cats);
+  const tree = categoryTree(cats);
 
   const rename = (c: Category, name: string) => { if (name.trim() && name.trim() !== c.name) patch(db.categories, c.id, { name: name.trim() }); };
   const remove = async (c: Category) => {
@@ -30,62 +33,72 @@ export function CategoriesModal({ onClose }: { onClose: () => void }) {
     const parent = c.parentId ? cats.find((x) => x.id === c.parentId) : undefined;
     const msg = [`Supprimer la catégorie « ${c.name} » ?`,
       n ? `${n} article(s) passeront ${parent ? `dans « ${parent.name} »` : 'sans catégorie'}.` : '',
-      subs.length ? `Ses ${subs.length} sous-catégorie(s) deviendront des catégories principales.` : ''].filter(Boolean).join('\n');
+      subs.length ? `Ses ${subs.length} sous-catégorie(s) passeront ${parent ? `dans « ${parent.name} »` : 'en catégories principales'}.` : ''].filter(Boolean).join('\n');
     if (!confirm(msg)) return;
     await db.transaction('rw', db.categories, db.equipment, async () => {
       for (const e of equipment.filter((x) => x.categoryId === c.id)) await patch(db.equipment, e.id, { categoryId: parent?.id });
-      for (const s of subs) await patch(db.categories, s.id, { parentId: undefined, letter: s.letter || c.letter });
+      for (const s of subs) await patch(db.categories, s.id, { parentId: parent?.id, letter: s.letter || (parent ? undefined : c.letter) });
       await db.categories.delete(c.id);
     });
   };
   const addSub = async (parent: Category) => {
-    const name = (newSub[parent.id] || '').trim();
+    const name = newSub.trim();
     if (!name) return;
     await save(db.categories, { name, parentId: parent.id });
-    setNewSub({ ...newSub, [parent.id]: '' });
+    setNewSub(''); setAdding(null);
+    setClosed((s) => { const n = new Set(s); n.delete(parent.id); return n; });
   };
+  /** une ligne est masquée si une catégorie au-dessus est repliée */
+  const hidden = (c: Category) => { let p = c.parentId; const seen = new Set<string>(); while (p && !seen.has(p)) { if (closed.has(p)) return true; seen.add(p); p = cats.find((x) => x.id === p)?.parentId; } return false; };
 
   return (
     <Modal title="Catégories du matériel" onClose={onClose} wide>
       <p className="muted" style={{ marginTop: 0 }}>
-        Une catégorie (Son, Lumière, Vidéo…) peut contenir des sous-catégories (Micro, Console, Haut-parleurs…).
-        Filtrer sur une catégorie montre aussi le matériel de ses sous-catégories. La lettre sert dans les codes des articles
-        (F-S-0010) ; une sous-catégorie prend la lettre de sa catégorie.
+        Autant de niveaux que tu veux : Son › Micro › Sans fil… « + » ajoute une sous-catégorie à n'importe quel niveau, « Dans » la déplace.
+        Filtrer sur une catégorie montre aussi le matériel de toutes ses sous-catégories. La lettre sert dans les codes des articles
+        (F-S-0010) ; une sous-catégorie sans lettre prend celle de la catégorie au-dessus.
       </p>
       <div className="cat-tree">
-        {mains.map((m) => (
-          <div key={m.id} className="cat-node">
-            <div className="cat-row">
-              <input className="cat-name" defaultValue={m.name} aria-label={`Nom de la catégorie ${m.name}`} onBlur={(e) => rename(m, e.target.value)} />
-              <input className="cat-letter" value={m.letter || ''} maxLength={3} placeholder={suggestCategoryLetter(m.name, taken)} title="Lettre dans les codes"
-                aria-label={`Lettre de la catégorie ${m.name}`} onChange={(e) => patch(db.categories, m.id, { letter: cleanLetter(e.target.value) || undefined })} />
-              <span className="muted">{count(m.id) ? `${count(m.id)} article(s)` : ''}</span>
-              <button type="button" className="ghost small" aria-label={`Supprimer la catégorie ${m.name}`} onClick={() => remove(m)}>Supprimer</button>
-            </div>
-            {subCategories(cats, m.id).map((s) => (
-              <div key={s.id} className="cat-row sub">
-                <span className="muted">›</span>
-                <input className="cat-name" defaultValue={s.name} aria-label={`Nom de la sous-catégorie ${s.name}`} onBlur={(e) => rename(s, e.target.value)} />
-                <select value={s.parentId} aria-label={`Catégorie de ${s.name}`} title="Déplacer dans une autre catégorie"
-                  onChange={(e) => patch(db.categories, s.id, { parentId: e.target.value || undefined })}>
-                  {mains.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-                  <option value="">(catégorie principale)</option>
+        {tree.filter(({ cat }) => !hidden(cat)).map(({ cat: c, depth, label }) => {
+          const kids = subCategories(cats, c.id).length;
+          const isClosed = closed.has(c.id);
+          const no = new Set([c.id, ...descendants(cats, c.id).map((x) => x.id)]);
+          return (
+            <div key={c.id}>
+              <div className="cat-row" style={{ paddingLeft: depth * 22 }} data-path={label}>
+                <button type="button" className="ghost small cat-fold" disabled={!kids} aria-label={isClosed ? `Déplier ${label}` : `Replier ${label}`}
+                  onClick={() => setClosed((s) => { const n = new Set(s); if (n.has(c.id)) n.delete(c.id); else n.add(c.id); return n; })}>
+                  {kids ? <Icon name={isClosed ? 'chevron-right' : 'chevron-down'} /> : <span className="muted">·</span>}
+                </button>
+                <input className="cat-name" defaultValue={c.name} aria-label={`Nom de la catégorie ${label}`} onBlur={(e) => rename(c, e.target.value)} />
+                <input className="cat-letter" value={c.letter || ''} maxLength={3} placeholder={depth ? categoryLetter(c, cats) : suggestCategoryLetter(c.name, taken)} title="Lettre dans les codes"
+                  aria-label={`Lettre de la catégorie ${label}`} onChange={(e) => patch(db.categories, c.id, { letter: cleanLetter(e.target.value) || undefined })} />
+                <select className="cat-move" value={c.parentId || ''} aria-label={`Catégorie au-dessus de ${label}`} title="Déplacer dans une autre catégorie"
+                  onChange={(e) => patch(db.categories, c.id, { parentId: e.target.value || undefined })}>
+                  <option value="">Dans : (catégorie principale)</option>
+                  {tree.filter((x) => !no.has(x.cat.id)).map((x) => <option key={x.cat.id} value={x.cat.id}>Dans : {x.label}</option>)}
                 </select>
-                <span className="muted">{count(s.id) ? `${count(s.id)} article(s)` : ''}</span>
-                <button type="button" className="ghost small" aria-label={`Supprimer la sous-catégorie ${s.name}`} onClick={() => remove(s)}>Supprimer</button>
+                <span className="muted cat-count">{count(c.id) ? `${count(c.id)} article(s)` : ''}</span>
+                <button type="button" className="secondary small" aria-label={`Nouvelle sous-catégorie de ${label}`} title="Ajouter une sous-catégorie"
+                  onClick={() => { setAdding(adding === c.id ? null : c.id); setNewSub(''); }}>+</button>
+                <button type="button" className="ghost small" aria-label={`Supprimer la catégorie ${label}`} onClick={() => remove(c)}>Supprimer</button>
               </div>
-            ))}
-            <div className="cat-row sub">
-              <span className="muted">+</span>
-              <input className="cat-name" placeholder="Nouvelle sous-catégorie" value={newSub[m.id] || ''} aria-label={`Nouvelle sous-catégorie de ${m.name}`}
-                onChange={(e) => setNewSub({ ...newSub, [m.id]: e.target.value })} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addSub(m); } }} />
-              <button type="button" className="secondary small" disabled={!(newSub[m.id] || '').trim()} onClick={() => addSub(m)}>Ajouter</button>
+              {adding === c.id && (
+                <div className="cat-row" style={{ paddingLeft: (depth + 1) * 22 }}>
+                  <span className="muted">+</span>
+                  <input className="cat-name" autoFocus placeholder={`Nouvelle sous-catégorie de ${c.name}`} value={newSub} aria-label={`Nom de la nouvelle sous-catégorie de ${label}`}
+                    onChange={(e) => setNewSub(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addSub(c); } if (e.key === 'Escape') setAdding(null); }} />
+                  <button type="button" className="small" disabled={!newSub.trim()} onClick={() => addSub(c)}>Ajouter</button>
+                </div>
+              )}
             </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
+      {!mainCategories(cats).length && <p className="muted">Aucune catégorie.</p>}
       <div className="cat-row" style={{ marginTop: 12 }}>
-        <input className="cat-name" placeholder="Nouvelle catégorie (ex. Son)" value={newMain} onChange={(e) => setNewMain(e.target.value)} aria-label="Nouvelle catégorie" />
+        <input className="cat-name" placeholder="Nouvelle catégorie principale (ex. Son)" value={newMain} onChange={(e) => setNewMain(e.target.value)} aria-label="Nouvelle catégorie"
+          onKeyDown={async (e) => { if (e.key === 'Enter' && newMain.trim()) { e.preventDefault(); await save(db.categories, { name: newMain.trim(), letter: suggestCategoryLetter(newMain, taken) }); setNewMain(''); } }} />
         <button type="button" disabled={!newMain.trim()} onClick={async () => {
           await save(db.categories, { name: newMain.trim(), letter: suggestCategoryLetter(newMain, taken) });
           setNewMain('');

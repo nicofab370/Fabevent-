@@ -34,11 +34,11 @@ export function depotLetter(s: Pick<Settings, 'depots' | 'codeLetter'>, depotId?
   return d?.letter || s.codeLetter || 'F';
 }
 
-/** lettre d'une catégorie ; une sous-catégorie sans lettre propre prend celle de sa catégorie principale */
-export function categoryLetter(c?: Pick<Category, 'name' | 'letter' | 'parentId'>, cats: Pick<Category, 'id' | 'name' | 'letter'>[] = []): string {
-  if (c && !c.letter && c.parentId) {
+/** lettre d'une catégorie ; une sous-catégorie sans lettre propre prend celle de la plus proche au-dessus qui en a une */
+export function categoryLetter(c?: Pick<Category, 'name' | 'letter' | 'parentId'>, cats: Pick<Category, 'id' | 'name' | 'letter' | 'parentId'>[] = [], depth = 0): string {
+  if (c && !c.letter && c.parentId && depth < 20) {
     const p = cats.find((x) => x.id === c.parentId);
-    if (p) return categoryLetter(p);
+    if (p) return categoryLetter(p, cats, depth + 1);
   }
   return c?.letter || (c ? suggestCategoryLetter(c.name) : 'X');
 }

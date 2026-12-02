@@ -19,6 +19,11 @@ import { setProjectStatus } from './project/status';
 import type { ProjectData } from './project/shared';
 import { INVOICE_TYPES } from '../types';
 import { hashParam, useFilter } from '../filterMemory';
+import { useAvailability } from '../data';
+import { loadInvoicingQueue } from '../invoicing';
+import { loadProjectTotals } from './project/shared';
+import { endAfterStart, inView, NO_FLAGS, PROJECT_VIEWS, sortForView, STATUS_GROUPS, statusMatches, todo, type ProjectFlags } from '../projectViews';
+import { RESERVING } from '../types';
 
 type Draft = Omit<Project, 'id' | 'createdAt' | 'updatedAt' | 'number'> & Partial<Project>;
 
@@ -28,7 +33,7 @@ function ProjectForm({ initial, onDone }: { initial?: Draft; onDone: (p?: Projec
   const end = new Date(today);
   end.setHours(23, 0);
   const [p, setP] = useState<Draft>(initial || { name: '', status: 'brouillon', start: toLocalInput(today), end: toLocalInput(end), discount: 0 });
-  const [newClient, setNewClient] = useState(false);
+  const [newContact, setNewContact] = useState<'client' | 'lieu' | null>(null);
   const settings = useSettings();
   const types = settings.projectTypes?.length ? settings.projectTypes : DEFAULT_PROJECT_TYPES;
   const clients = useLiveQuery(() => db.contacts.orderBy('company').toArray(), []) || [];
@@ -58,8 +63,14 @@ function ProjectForm({ initial, onDone }: { initial?: Draft; onDone: (p?: Projec
     onDone(saved);
   };
 
-  if (newClient) {
-    return <ContactForm onDone={(c) => { setNewClient(false); if (c) set('clientId', c.id); }} />;
+  if (newContact) {
+    // nouveau client ou nouveau lieu, puis retour au projet avec ce contact choisi
+    return <ContactForm initial={{ type: newContact, company: '' }} onDone={(c) => {
+      setNewContact(null);
+      if (!c) return;
+      if (newContact === 'lieu') setP({ ...p, venueId: c.id, venue: c.company, spotId: undefined });
+      else setP({ ...p, clientId: c.id, contactPerson: undefined, contactPersonId: undefined, departmentId: undefined });
+    }} />;
   }
 
   return (
@@ -69,7 +80,7 @@ function ProjectForm({ initial, onDone }: { initial?: Draft; onDone: (p?: Projec
         <div style={{ display: 'flex', gap: 6 }}>
           <ContactField label="client" contacts={clients.filter((c) => c.type === 'client' || c.id === p.clientId)} value={p.clientId}
             onChange={(id) => setP({ ...p, clientId: id, contactPerson: undefined, contactPersonId: undefined, departmentId: undefined })} />
-          <button type="button" className="secondary small" onClick={() => setNewClient(true)}>+</button>
+          <button type="button" className="secondary small" title="Nouveau client" aria-label="Nouveau client" onClick={() => setNewContact('client')}>+</button>
         </div>
         {clients.find((c) => c.id === p.clientId)?.warning && <div className="warn-banner" role="alert" style={{ marginTop: 6 }}><strong>Avertissement : </strong>{clients.find((c) => c.id === p.clientId)!.warning}</div>}
       </Field>
@@ -92,9 +103,16 @@ function ProjectForm({ initial, onDone }: { initial?: Draft; onDone: (p?: Projec
           {Object.entries(STATUS_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
         </select>
       </Field>
-      <Field label="Début"><input type="datetime-local" required value={p.start} onChange={(e) => set('start', e.target.value)} /></Field>
+      <Field label="Début"><input type="datetime-local" required value={p.start} onChange={(e) => setP({ ...p, start: e.target.value, end: endAfterStart(p, e.target.value) })} /></Field>
       <Field label="Fin"><input type="datetime-local" required value={p.end} onChange={(e) => set('end', e.target.value)} /></Field>
-      <Field label="Lieu"><input value={p.venue || ''} onChange={(e) => set('venue', e.target.value)} /></Field>
+      <Field label="Lieu">
+        <div style={{ display: 'flex', gap: 6 }}>
+          <ContactField label="lieu" contacts={clients.filter((c) => c.type === 'lieu' || c.id === p.venueId)} value={p.venueId}
+            onChange={(id) => { const v = clients.find((c) => c.id === id); setP({ ...p, venueId: id, spotId: undefined, venue: v ? v.company : undefined }); }} />
+          <button type="button" className="secondary small" title="Nouveau lieu" aria-label="Nouveau lieu" onClick={() => setNewContact('lieu')}>+</button>
+        </div>
+        {!p.venueId && <input style={{ marginTop: 6 }} value={p.venue || ''} onChange={(e) => set('venue', e.target.value)} placeholder="ou un lieu en texte libre (non enregistré)" aria-label="Lieu en texte libre" />}
+      </Field>
       <Field label="Remise globale (%)"><NumInput value={p.discount} onChange={(n) => set('discount', n)} /></Field>
       <label className="check-row" style={{ margin: '2px 0 10px' }}>
         <input type="checkbox" checked={!!p.free} onChange={(e) => set('free', e.target.checked)} aria-label="Projet offert (gratuit)" />
@@ -115,6 +133,9 @@ export default function Projects() {
   const contacts = useLiveQuery(() => db.contacts.toArray(), []) || [];
   const [q, setQ] = useFilter('projets.q', '', hashParam('q'));
   const [status, setStatus] = useFilter('projets.status', '');
+  const [view, setView] = useFilter('projets.view', 'actifs');
+  const [clientF, setClientF] = useFilter('projets.client', '');
+  const [typeF, setTypeF] = useFilter('projets.type', '');
   const [period, setPeriod] = useFilter('projets.period', '');
   const [manager, setManager] = useFilter('projets.manager', '');
   const [searchParams, setSearchParams] = useSearchParams();
@@ -129,14 +150,38 @@ export default function Projects() {
   const listFields = (useSettings().customFields || []).filter((f) => f.entity === 'projet' && f.inList);
   const [fieldFilter, setFieldFilter] = useFilter<Record<string, string>>('projets.fields', {});
   const allTags = Array.from(new Set(projects.flatMap((p) => p.tags || []))).sort();
-  const filtered = projects.filter((p) =>
+  // indicateurs : postes à venir sans technicien, matériel qui manque (réservations fermes), facturation arrivée
+  const av = useAvailability();
+  const crew = useLiveQuery(() => db.crew.toArray(), []) || [];
+  const toInvoice = useLiveQuery(async () => new Set((await loadInvoicingQueue(await loadProjectTotals()))
+    .filter((q) => !q.project.externalInvoiced && q.total > 0 && (q.next?.state === 'a_facturer' || q.next?.state === 'en_retard')).map((q) => q.project.id)), []) || new Set<string>();
+  const now = toLocalInput(new Date());
+  const flags = new Map<string, ProjectFlags>();
+  const flag = (id: string) => { let f = flags.get(id); if (!f) flags.set(id, (f = { ...NO_FLAGS })); return f; };
+  const subStatus = new Map(av.subs.map((x) => [x.id, x.status]));
+  for (const c of crew) if (!c.personId && c.end >= now && RESERVING.includes(subStatus.get(c.subprojectId) || 'annule')) flag(c.projectId).openPosts++;
+  const short = new Map<string, Set<string>>();
+  for (const c of av.conflicts()) if (c.level === 'ferme' && c.end >= now) short.set(c.projectId, new Set([...(short.get(c.projectId) || []), c.equipment.id]));
+  for (const [id, eqs] of short) flag(id).shortage = eqs.size;
+  for (const id of toInvoice) flag(id).toInvoice = true;
+  const flagsOf = (id: string) => flags.get(id) || NO_FLAGS;
+  const usedClients = Array.from(new Set(projects.filter((p) => !p.isTemplate && p.clientId).map((p) => p.clientId!)))
+    .map((id) => [id, cMap.get(id) || '?'] as [string, string]).sort((a, b) => a[1].localeCompare(b[1]));
+  const usedTypes = Array.from(new Set(projects.filter((p) => !p.isTemplate).map((p) => p.typeName).filter((t): t is string => !!t))).sort();
+  const base = projects.filter((p) =>
     !!p.isTemplate === showTemplates &&
-    (!status || p.status === status) &&
+    statusMatches(status, p.status) &&
     (!manager || p.manager === manager) &&
+    (!clientF || p.clientId === clientF) &&
+    (!typeF || p.typeName === typeF) &&
     inPreset(period, p.start, p.end) &&
     (!tag || p.tags?.includes(tag)) &&
     listFields.every((f) => !fieldFilter[f.id] || customText(f, p.custom?.[f.id]) === fieldFilter[f.id]) &&
     [p.number, p.name, p.venue, p.clientId && cMap.get(p.clientId), ...(p.tags || [])].join(' ').toLowerCase().includes(q.toLowerCase()));
+  const viewCount = (v: string) => base.filter((p) => inView(v, p, flagsOf(p.id), now)).length;
+  const filtered = showTemplates ? base : sortForView(view, base.filter((p) => inView(view, p, flagsOf(p.id), now)));
+  const anyFilter = !!(q || status || period || manager || clientF || typeF || tag || Object.values(fieldFilter).some(Boolean));
+  const clearFilters = () => { setQ(''); setStatus(''); setPeriod(''); setManager(''); setClientF(''); setTypeF(''); setTag(''); setFieldFilter({}); };
   const sel = useSelection(filtered.map((p) => p.id));
   const types = useSettings().projectTypes || DEFAULT_PROJECT_TYPES;
   const csv = (list = filtered) => exportCsv('projets.csv', ['Numéro', 'Projet', 'Type', 'Client', 'Début', 'Fin', 'Lieu', 'Statut', 'Référence client', 'Étiquettes'],
@@ -152,12 +197,38 @@ export default function Projects() {
       </PageHead>
       {showTemplates && <div className="info">Un modèle se crée depuis un projet existant (« Enregistrer comme modèle ») : il garde sous-projets, horaires, matériel, postes et coûts, sans rien réserver.</div>}
       <div className="card">
+        {!showTemplates && (
+          <div className="toolbar project-views">
+            <div className="seg" role="group" aria-label="Vue des projets">
+              {PROJECT_VIEWS.map(([v, l, t]) => (
+                <button key={v} type="button" aria-pressed={view === v} title={t} onClick={() => setView(v)}>{l} <span className="seg-n">{viewCount(v)}</span></button>
+              ))}
+            </div>
+          </div>
+        )}
         <div className="toolbar">
           <input placeholder="Rechercher…" value={q} onChange={(e) => setQ(e.target.value)} />
-          <select value={status} onChange={(e) => setStatus(e.target.value)}>
+          <select value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Statut">
             <option value="">Tous statuts</option>
-            {Object.entries(STATUS_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+            <optgroup label="Groupes">
+              {Object.entries(STATUS_GROUPS).map(([k, g]) => <option key={k} value={k}>{g.label}</option>)}
+            </optgroup>
+            <optgroup label="Statut">
+              {Object.entries(STATUS_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+            </optgroup>
           </select>
+          {usedClients.length > 0 && (
+            <select value={clientF} onChange={(e) => setClientF(e.target.value)} aria-label="Client">
+              <option value="">Tous les clients</option>
+              {usedClients.map(([id, n]) => <option key={id} value={id}>{n}</option>)}
+            </select>
+          )}
+          {usedTypes.length > 0 && (
+            <select value={typeF} onChange={(e) => setTypeF(e.target.value)} aria-label="Type de projet">
+              <option value="">Tous les types</option>
+              {usedTypes.map((t) => <option key={t}>{t}</option>)}
+            </select>
+          )}
           <PeriodFilter value={period} onChange={setPeriod} />
           {projects.some((p) => p.manager) && (
             <select value={manager} onChange={(e) => setManager(e.target.value)} aria-label="Chargé de projet">
@@ -180,7 +251,9 @@ export default function Projects() {
               {allTags.map((t) => <option key={t} value={t}>{t}</option>)}
             </select>
           )}
+          {anyFilter && <button type="button" className="secondary small" onClick={clearFilters}>Effacer les filtres</button>}
         </div>
+        {!showTemplates && <p className="muted project-count">{filtered.length} projet(s){view !== 'tous' && base.length > filtered.length ? <> sur {base.length} : <button type="button" className="ghost small" onClick={() => setView('tous')}>tout afficher</button></> : ''}</p>}
         <BulkBar sel={sel} noun={showTemplates ? 'modèle(s)' : 'projet(s)'}>
           {!showTemplates && <BulkSet label="Changer le statut" options={Object.entries(STATUS_LABELS)} onApply={async (st) => {
             if (!confirm(`Passer ${sel.size} projet(s) en « ${STATUS_LABELS[st as ProjectStatus]} » ?`)) return;
@@ -207,10 +280,10 @@ export default function Projects() {
             sel.clear();
           }}>Supprimer</button>
         </BulkBar>
-        {filtered.length === 0 ? <Empty>{showTemplates ? 'Aucun modèle.' : 'Aucun projet.'}</Empty> : (
+        {filtered.length === 0 ? <Empty>{showTemplates ? 'Aucun modèle.' : view === 'a_traiter' ? 'Rien à traiter.' : 'Aucun projet.'}</Empty> : (
           <div className="table-wrap">
             <table className="list">
-              <thead><tr><SelectAllTh sel={sel} /><th>N°</th><th>Projet</th><th>Type</th><th>Client</th><th>Dates</th><th>Lieu</th>{listFields.map((f) => <th key={f.id}>{f.label}</th>)}<th>Statut</th></tr></thead>
+              <thead><tr><SelectAllTh sel={sel} /><th>N°</th><th>Projet</th><th>Type</th><th>Client</th><th>Dates</th><th>Lieu</th>{listFields.map((f) => <th key={f.id}>{f.label}</th>)}<th>Statut</th>{!showTemplates && <th className="no-sort">À faire</th>}</tr></thead>
               <tbody>
                 {filtered.map((p) => (
                   <tr key={p.id} className="click" onClick={() => nav('/projets/' + p.id)}>
@@ -223,6 +296,7 @@ export default function Projects() {
                     <td>{p.venue}</td>
                     {listFields.map((f) => <td key={f.id}>{customText(f, p.custom?.[f.id])}</td>)}
                     <td><StatusBadge status={p.status} /></td>
+                    {!showTemplates && <td className="project-todo">{todo(p, flagsOf(p.id), now).filter((r) => r !== 'à confirmer').map((r) => <span key={r} className={'avail ' + (r === 'à facturer' ? 'warn' : 'ko')}>{r}</span>)}</td>}
                   </tr>
                 ))}
               </tbody>

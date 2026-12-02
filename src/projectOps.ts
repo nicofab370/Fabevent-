@@ -109,7 +109,7 @@ export async function copyProject(projectId: string, o: CopyOptions = {}): Promi
     for (const l of own) {
       await db.lines.put({
         ...l, id: idMap.get(l.id)!, createdAt: nowIso(), updatedAt: nowIso(), projectId: np.id, subprojectId: ns.id, groupId: l.groupId ? idMap.get(l.groupId) : undefined,
-        parentLineId: l.parentLineId ? idMap.get(l.parentLineId) : undefined, outQty: undefined, inQty: undefined, outSerials: undefined, inSerials: undefined, consumed: undefined,
+        parentLineId: l.parentLineId ? idMap.get(l.parentLineId) : undefined, outQty: undefined, inQty: undefined, outSerials: undefined, inSerials: undefined, consumed: undefined, subrentalId: undefined,
       });
     }
     for (const c of crew.filter((x) => x.subprojectId === sp.id)) {

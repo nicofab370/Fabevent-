@@ -1,80 +1,99 @@
 import type { Category } from './types';
 
 /*
- * Catégories et sous-catégories (un niveau : Son › Micro, Son › Console…).
- * Un article est rangé dans une catégorie ou une sous-catégorie ; filtrer sur une catégorie
- * principale montre aussi le matériel de ses sous-catégories.
+ * Catégories en arbre, sans limite de profondeur : Son › Micro › Sans fil › Main…
+ * Un article est rangé dans n'importe quelle catégorie ; filtrer sur une catégorie montre aussi
+ * le matériel de toutes ses sous-catégories (à tous les niveaux).
+ * Les doublons de nom au même endroit de l'arbre (plusieurs imports ou appareils) filtrent ensemble.
  */
 
 type Cat = Pick<Category, 'id' | 'name' | 'parentId'>;
 
 const byName = (a: Cat, b: Cat) => a.name.localeCompare(b.name, 'fr', { sensitivity: 'base' });
-/**
- * catégorie principale d'une sous-catégorie : on remonte jusqu'en haut (un import peut créer plus de deux niveaux) ;
- * une sous-catégorie dont la catégorie principale a disparu redevient principale
- */
-const parentOf = <T extends Cat>(cats: T[], c: T): T | undefined => {
-  let p = c.parentId ? cats.find((x) => x.id === c.parentId) : undefined;
+const norm = (s: string) => s.trim().toLocaleLowerCase('fr').normalize('NFD').replace(/[̀-ͯ]/g, '');
+
+/** catégories au-dessus de `c`, de la plus haute à son parent direct (parent disparu ou boucle : la chaîne s'arrête) */
+export function ancestors<T extends Cat>(cats: T[], c: T): T[] {
+  const out: T[] = [];
   const seen = new Set([c.id]);
-  while (p?.parentId && !seen.has(p.id)) {
+  let p = c.parentId ? cats.find((x) => x.id === c.parentId) : undefined;
+  while (p && !seen.has(p.id)) {
+    out.unshift(p);
     seen.add(p.id);
-    const up = cats.find((x) => x.id === p!.parentId);
-    if (!up || seen.has(up.id)) break;
-    p = up;
-  }
-  return p && p.id !== c.id ? p : undefined;
-};
-/** catégorie principale de la catégorie `id` (elle-même si elle est principale) */
-export const topCategory = <T extends Cat>(cats: T[], id?: string): T | undefined => {
-  const c = id ? cats.find((x) => x.id === id) : undefined;
-  return c ? parentOf(cats, c) || c : undefined;
-};
-const norm = (s: string) => s.trim().toLocaleLowerCase('fr').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-/** garde une seule catégorie par nom (catégories en double après plusieurs imports ou appareils) */
-const uniqByName = <T extends Cat>(l: T[]): T[] => { const seen = new Set<string>(); return l.filter((c) => !seen.has(norm(c.name)) && !!seen.add(norm(c.name))); };
-
-export const mainCategories = <T extends Cat>(cats: T[], dedupe = false): T[] => { const l = cats.filter((c) => !parentOf(cats, c)).sort(byName); return dedupe ? uniqByName(l) : l; };
-export const subCategories = <T extends Cat>(cats: T[], parentId: string, dedupe = false): T[] => {
-  const top = cats.find((c) => c.id === parentId);
-  // avec dedupe : les sous-catégories de toutes les catégories principales du même nom
-  const l = cats.filter((c) => { const p = parentOf(cats, c); return !!p && (dedupe && top ? norm(p.name) === norm(top.name) : p.id === parentId); }).sort(byName);
-  return dedupe ? uniqByName(l) : l;
-};
-
-/** liste ordonnée : chaque catégorie principale suivie de ses sous-catégories */
-export function categoryTree<T extends Cat>(cats: T[], dedupe = false): { cat: T; sub: boolean; label: string }[] {
-  const out: { cat: T; sub: boolean; label: string }[] = [];
-  for (const m of mainCategories(cats, dedupe)) {
-    out.push({ cat: m, sub: false, label: m.name });
-    for (const s of subCategories(cats, m.id, dedupe)) out.push({ cat: s, sub: true, label: `${m.name} › ${s.name}` });
+    p = p.parentId ? cats.find((x) => x.id === p!.parentId) : undefined;
   }
   return out;
 }
+/** parent réel (une catégorie dont le parent a disparu, ou prise dans une boucle, est une catégorie principale) */
+const parentOf = <T extends Cat>(cats: T[], c: T): T | undefined => ancestors(cats, c).slice(-1)[0];
+/** chemin de noms normalisés : « son/micro » (sert à fusionner les doublons) */
+const pathKey = (cats: Cat[], c: Cat) => [...ancestors(cats, c), c].map((x) => norm(x.name)).join('/');
 
-/** « Son › Micro » (ou « Son ») */
+/** catégorie principale de la catégorie `id` (elle-même si elle est principale) */
+export const topCategory = <T extends Cat>(cats: T[], id?: string): T | undefined => {
+  const c = id ? cats.find((x) => x.id === id) : undefined;
+  return c ? ancestors(cats, c)[0] || c : undefined;
+};
+/** profondeur : 0 pour une catégorie principale */
+export const categoryDepth = (cats: Cat[], id?: string) => { const c = id ? cats.find((x) => x.id === id) : undefined; return c ? ancestors(cats, c).length : 0; };
+
+/** garde une seule catégorie par chemin (doublons après plusieurs imports ou appareils) */
+const uniqByPath = <T extends Cat>(cats: T[], l: T[]): T[] => { const seen = new Set<string>(); return l.filter((c) => { const k = pathKey(cats, c); return !seen.has(k) && !!seen.add(k); }); };
+
+export const mainCategories = <T extends Cat>(cats: T[], dedupe = false): T[] => { const l = cats.filter((c) => !parentOf(cats, c)).sort(byName); return dedupe ? uniqByPath(cats, l) : l; };
+
+/**
+ * Sous-catégories directes de `parentId`. Avec `dedupe` : celles de toutes les catégories au même chemin
+ * (deux « Son » importés montrent leurs sous-catégories ensemble, une seule par nom).
+ */
+export const subCategories = <T extends Cat>(cats: T[], parentId: string, dedupe = false): T[] => {
+  const par = cats.find((c) => c.id === parentId);
+  if (!par) return [];
+  const key = dedupe ? pathKey(cats, par) : '';
+  const l = cats.filter((c) => { const p = parentOf(cats, c); return !!p && (dedupe ? pathKey(cats, p) === key : p.id === parentId); }).sort(byName);
+  return dedupe ? uniqByPath(cats, l) : l;
+};
+
+/** toutes les catégories sous `id`, à tous les niveaux */
+export function descendants<T extends Cat>(cats: T[], id: string): T[] {
+  return cats.filter((c) => c.id !== id && ancestors(cats, c).some((a) => a.id === id));
+}
+
+/** liste ordonnée (parcours de l'arbre) : chaque catégorie suivie de ses sous-catégories, avec sa profondeur */
+export function categoryTree<T extends Cat>(cats: T[], dedupe = false): { cat: T; sub: boolean; depth: number; label: string }[] {
+  const out: { cat: T; sub: boolean; depth: number; label: string }[] = [];
+  const walk = (c: T, depth: number, label: string) => {
+    out.push({ cat: c, sub: depth > 0, depth, label });
+    for (const s of subCategories(cats, c.id, dedupe)) walk(s, depth + 1, `${label} › ${s.name}`);
+  };
+  for (const m of mainCategories(cats, dedupe)) walk(m, 0, m.name);
+  return out;
+}
+
+/** « Son › Micro › Sans fil » (ou « Son ») */
 export function categoryLabel(cats: Cat[], id?: string): string {
   const c = id ? cats.find((x) => x.id === id) : undefined;
   if (!c) return '';
-  const p = parentOf(cats, c);
-  return p ? `${p.name} › ${c.name}` : c.name;
+  return [...ancestors(cats, c), c].map((x) => x.name).join(' › ');
 }
 
-/** l'article (catégorie categoryId) entre-t-il dans le filtre ? une catégorie principale inclut ses sous-catégories */
+/**
+ * L'article (catégorie categoryId) entre-t-il dans le filtre ? Une catégorie inclut toutes ses sous-catégories.
+ * Sans `strict`, une catégorie au même chemin (doublon de nom) compte comme la même.
+ */
 export function inCategory(cats: Cat[], categoryId: string | undefined, filter: string, strict = false): boolean {
   if (!filter) return true;
   if (categoryId === filter) return true;
   const c = categoryId ? cats.find((x) => x.id === categoryId) : undefined;
   if (filter === NO_CATEGORY) return !c;
   if (!c) return false;
-  const p = parentOf(cats, c);
-  if (p?.id === filter) return true;
+  const chain = [...ancestors(cats, c), c];
+  if (chain.some((x) => x.id === filter)) return true;
   if (strict) return false;
-  // même nom = même catégorie (doublons créés par plusieurs imports ou appareils)
   const f = cats.find((x) => x.id === filter);
   if (!f) return false;
-  const fp = parentOf(cats, f);
-  if (!fp) return norm((p || c).name) === norm(f.name);
-  return !!p && norm(p.name) === norm(fp.name) && norm(c.name) === norm(f.name);
+  const fk = pathKey(cats, f);
+  return chain.some((x) => pathKey(cats, x) === fk);
 }
 
 /** filtre « sans catégorie » (ou catégorie supprimée) */

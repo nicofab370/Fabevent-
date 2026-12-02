@@ -18,9 +18,9 @@ describe('import Rentman → FabEvent', () => {
     expect(one('contacts', 'rm-c-10').persons[0]).toMatchObject({ id: 'rm-cp-100', name: 'Anne Dupont', role: 'Régie' });
     expect(one('contacts', 'rm-c-11').type).toBe('lieu');
   });
-  it('catégories : un seul niveau de sous-catégorie', () => {
+  it('catégories : l\'arborescence des dossiers est gardée (tous les niveaux)', () => {
     expect(one('categories', 'rm-f-2').parentId).toBe('rm-f-1');
-    expect(one('categories', 'rm-f-3').parentId).toBe('rm-f-1'); // Son › Micros › Sans fil → Son › Sans fil
+    expect(one('categories', 'rm-f-3').parentId).toBe('rm-f-2'); // Son › Micros › Sans fil
   });
   it('stock : un champ « quantity » à 0 ne masque pas le stock actuel ; sinon mouvements de stock', () => {
     expect(one('equipment', 'rm-e-500').quantity).toBe(12);
@@ -96,6 +96,7 @@ describe('import Rentman → FabEvent', () => {
   });
   it('rapport : comptes, rien d’inventé', () => {
     expect(report.counts).toMatchObject({ projects: 1, subprojects: 2, lines: 4, crew: 2, costs: 1, docs: 2, files: 2, photos: 1 });
-    expect(report.warnings).toEqual(['1 article(s) : stock calculé à partir des mouvements de stock', '1 article(s) sans aucune quantité dans Rentman (stock à 0)']);
+    expect(report.warnings).toEqual(['1 article(s) : stock calculé à partir des mouvements de stock', '1 article(s) sans aucune quantité dans Rentman (stock à 0)',
+      "2 poste(s) d'équipe sans coût dans Rentman : le coût du technicien (sa fiche) est utilisé"]);
   });
 });

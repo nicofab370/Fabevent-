@@ -1,5 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks';
-import { useMemo, useState } from 'react';
+import { reassignOwner } from '../ownerAssign';
+import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAvailability } from '../data';
 import { db, getSettings } from '../db';
@@ -27,6 +28,11 @@ export default function Owners() {
   const projects = useLiveQuery(() => db.projects.toArray(), []) || [];
   const [blocking, setBlocking] = useState<Partial<OwnerBlock> | null>(null);
   const [period, setPeriod] = useFilter<'avenir' | 'annee' | 'tout'>('proprietaires.period', 'avenir');
+  // changer de propriétaire en une fois
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [target, setTarget] = useState('');
+  const [done, setDone] = useState('');
+  useEffect(() => { setPicked(new Set()); setTarget(''); setDone(''); }, [owner?.id]);
 
   // son matériel : articles dont il possède des pièces / unités
   const gear = useMemo(() => {
@@ -86,14 +92,36 @@ export default function Owners() {
         <div className="card">
           <h2>Matériel de {owner.name}</h2>
           {!gear.length ? <Empty>Aucun article n'est encore à {owner.name}. Sur la fiche d'un article, ajoute un lot « à {owner.name} » (ou choisis le propriétaire de chaque unité).</Empty> : (
-            <table className="list">
-              <thead><tr><th>Article</th><th className="n">À lui</th><th>Où</th></tr></thead>
+            <>
+            <table className="list no-sort">
+              <thead><tr>
+                <th style={{ width: 28 }}><input type="checkbox" aria-label="Tout sélectionner" checked={picked.size > 0 && picked.size === gear.length} onChange={(e) => setPicked(e.target.checked ? new Set(gear.map((g) => g.e.id)) : new Set())} /></th>
+                <th>Article</th><th className="n">À lui</th><th>Où</th></tr></thead>
               <tbody>{gear.map((g) => (
-                <tr key={g.e.id}><td><Link to={'/materiel/' + g.e.id}>{g.e.name}</Link></td><td className="n">{g.his}</td>
+                <tr key={g.e.id}><td><input type="checkbox" aria-label={`Sélectionner ${g.e.name}`} checked={picked.has(g.e.id)} onChange={(e) => setPicked((x) => { const n = new Set(x); if (e.target.checked) n.add(g.e.id); else n.delete(g.e.id); return n; })} /></td>
+                  <td><Link to={'/materiel/' + g.e.id}>{g.e.name}</Link></td><td className="n">{g.his}</td>
                   <td className="muted">{lotsText(g.lots.filter((l) => l.ownerId === owner.id).map((l) => ({ ...l, ownerId: undefined })), av.depots)}</td></tr>
               ))}</tbody>
             </table>
+            {picked.size > 0 && (
+              <div className="toolbar owner-batch" style={{ marginTop: 8 }}>
+                <span>{picked.size} article(s) : tout ce qui est à {owner.name} passe à</span>
+                <select value={target} onChange={(e) => setTarget(e.target.value)} aria-label="Nouveau propriétaire">
+                  <option value="">— choisir —</option>
+                  <option value="moi">Moi (je le reprends)</option>
+                  {owners.filter((o) => o.id !== owner.id).map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+                </select>
+                <button disabled={!target} onClick={async () => {
+                  const to = target === 'moi' ? undefined : target;
+                  const n = await reassignOwner([...picked], owner.id, to);
+                  setDone(`${n} pièce(s) passée(s) à ${to ? owners.find((o) => o.id === to)?.name : 'toi'}.`);
+                  setPicked(new Set()); setTarget('');
+                }}>Changer de propriétaire</button>
+              </div>
+            )}
+            </>
           )}
+          {done && <p className="avail ok" role="status">{done}</p>}
           {gear.length > 0 && <p className="muted" style={{ marginBottom: 0 }}>Valeur de remplacement : {money(gear.reduce((a, g) => a + (g.e.replacementValue || 0) * g.his, 0))} (exclue de la valeur de ton parc).</p>}
         </div>
 

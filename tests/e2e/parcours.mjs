@@ -47,7 +47,7 @@ const txt = async (loc) => (await loc.innerText()).replace(/\s+/g, ' ');
 const waitText = async (loc, s, msg) => {
   try { await loc.filter({ hasText: s }).first().waitFor({ timeout: 4000 }); } catch { throw new Error(`${msg} (${await txt(loc.first()).catch(() => 'absent')})`); }
 };
-const go = async (hash) => { await page.goto(U + '#/' + hash); await page.waitForTimeout(400); };
+const go = async (hash) => { await page.evaluate(() => { try { sessionStorage.setItem('fab.filters', JSON.stringify({ ...JSON.parse(sessionStorage.getItem('fab.filters') || '{}'), 'projets.view': 'tous' })); } catch { /* page vide */ } }).catch(() => {}); await page.goto(U + '#/' + hash); await page.waitForTimeout(400); };
 const inPage = (sel) => page.locator('main > :not(.open-tabs)').locator(sel).first();
 const openProject = async (name) => { await go('projets'); await inPage(`text=${name}`).click(); await page.waitForSelector('.project-tabs'); await page.waitForTimeout(300); };
 const tab = async (label) => { await page.click(`.project-tabs button:text-is("${label}")`); await page.waitForTimeout(300); };
@@ -125,14 +125,20 @@ await step('Catégories : arbre créé par l’import, ajout d’une sous-catég
   await m.locator('input[aria-label="Nom de la catégorie Son"]').waitFor();
   const names = await m.locator('.cat-row:not(.sub) input.cat-name').evaluateAll((els) => els.map((e) => e.value).filter(Boolean));
   expect(names.includes('Son') && names.includes('Lumière') && !names.includes('Ma société'), `catégories principales (${names})`);
-  const son = m.locator('.cat-node', { has: page.locator('input[aria-label="Nom de la catégorie Son"]') });
-  const subs = await son.locator('.cat-row.sub input.cat-name').evaluateAll((els) => els.map((e) => e.value).filter(Boolean));
+  const subs = await m.locator('.cat-row[data-path^="Son › "] input.cat-name').evaluateAll((els) => els.map((e) => e.value).filter(Boolean));
   expect(['Micro', 'Console', 'Diffusion'].every((s) => subs.includes(s)), `sous-catégories de Son (${subs})`);
-  expect((await txt(son.locator('.cat-row').first())).includes('3 article(s)'), 'Son compte aussi ses sous-catégories');
-  await son.locator('input[aria-label="Nouvelle sous-catégorie de Son"]').fill('Retours');
-  await son.locator('input[aria-label="Nouvelle sous-catégorie de Son"]').press('Enter');
+  expect((await txt(m.locator('.cat-row[data-path="Son"]'))).includes('3 article(s)'), 'Son compte aussi ses sous-catégories');
+  await m.locator('button[aria-label="Nouvelle sous-catégorie de Son"]').click();
+  await m.locator('input[aria-label="Nom de la nouvelle sous-catégorie de Son"]').fill('Retours');
+  await m.locator('input[aria-label="Nom de la nouvelle sous-catégorie de Son"]').press('Enter');
   await page.waitForTimeout(300);
-  expect(await son.locator('input[aria-label="Nom de la sous-catégorie Retours"]').count() === 1, 'sous-catégorie ajoutée');
+  expect(await m.locator('.cat-row[data-path="Son › Retours"]').count() === 1, 'sous-catégorie ajoutée');
+  // un troisième niveau : sous « Retours »
+  await m.locator('button[aria-label="Nouvelle sous-catégorie de Son › Retours"]').click();
+  await m.locator('input[aria-label="Nom de la nouvelle sous-catégorie de Son › Retours"]').fill('Wedges');
+  await m.locator('input[aria-label="Nom de la nouvelle sous-catégorie de Son › Retours"]').press('Enter');
+  await page.waitForTimeout(300);
+  expect(await m.locator('.cat-row[data-path="Son › Retours › Wedges"]').count() === 1, 'troisième niveau ajouté');
   await page.keyboard.press('Escape');
 });
 
@@ -228,7 +234,8 @@ await step('Saisie rapide : « Filtres… » ouvre la fenêtre avec le texte tap
   await page.click('button:text-is("Filtres…")');
   const m = page.locator('.modal');
   expect(await m.locator('input[aria-label="Rechercher du matériel"], .picker-filters input').first().inputValue() === 'k12', 'texte repris');
-  expect(await m.locator('.pick-row').count() === 1, 'une seule correspondance');
+  const rowsK = await m.locator('.pick-row').allInnerTexts();
+  expect(rowsK.length === 1, `une seule correspondance (${rowsK.length} : ${rowsK.map((t) => t.split('\n')[0]).join(' / ')})`);
   await m.locator('.pick-row', { hasText: 'Enceinte K12' }).locator('input').first().fill('2');
   await m.locator('button:has-text("Ajouter (")').click();
   await page.waitForTimeout(400);

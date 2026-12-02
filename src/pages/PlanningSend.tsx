@@ -11,6 +11,7 @@ import { mailServer, replyAddress, sendMail } from '../mailer';
 import type { CrewAssignment, Person, Project, Subproject } from '../types';
 import { crewWindow, fmtRange, toLocalInput } from '../utils';
 import { Field, Modal, useSettings } from '../components/ui';
+import { placeLinks, placeLinksText, spotOf } from '../places';
 
 export interface PlanLine { key: string; text: string }
 
@@ -35,6 +36,7 @@ export function PlanningSend({ people, onClose }: { people: Person[]; onClose: (
   const crew = useLiveQuery(() => db.crew.toArray(), []) || [];
   const projects = useLiveQuery(() => db.projects.toArray(), []) || [];
   const subs = useLiveQuery(() => db.subprojects.toArray(), []) || [];
+  const venues = useLiveQuery(() => db.contacts.toArray(), []) || [];
   const pMap = new Map(projects.map((p) => [p.id, p]));
   const sMap = new Map(subs.map((s) => [s.id, s]));
   const [from, setFrom] = useState(toLocalInput(new Date()).slice(0, 10));
@@ -53,6 +55,17 @@ export function PlanningSend({ people, onClose }: { people: Person[]; onClose: (
     return { p, lines, changed: changedLines(lines, p.lastPlanning) };
   }).filter((r) => r.lines.length);
   const sel = chosen ?? rows.map((r) => r.p.id);
+  /** plans d'accès (lieu, parking, entrée artistes…) de chaque projet du planning */
+  const plansOf = (lines: PlanLine[]) => {
+    const ids = Array.from(new Set(lines.map((l) => crew.find((c) => c.id === l.key)?.projectId).filter((x): x is string => !!x)));
+    return ids.flatMap((id) => {
+      const p = pMap.get(id);
+      if (!p) return [];
+      const venue = venues.find((v) => v.id === p.venueId);
+      const txt = placeLinksText(placeLinks(p, venue, spotOf(venue, p.spotId), settings.customFields));
+      return txt ? [`${p.number ? p.number + ' ' : ''}${p.name} — ${txt.charAt(0).toLowerCase()}${txt.slice(1)}`, ''] : [];
+    });
+  };
   const bodyOf = (r: (typeof rows)[number]) => {
     const ch = new Set(r.changed.map((l) => l.key));
     const mark = !!r.p.lastPlanning;
@@ -61,6 +74,7 @@ export function PlanningSend({ people, onClose }: { people: Person[]; onClose: (
       `Voici ton planning du ${fmtRange(f, t).replace(/ \d\d:\d\d/g, '')} :`, '',
       ...r.lines.map((l) => `${mark && ch.has(l.key) ? '* ' : '- '}${l.text}`), '',
       ...(mark && ch.size ? ['* = nouveau ou modifié par rapport au précédent email', ''] : []),
+      ...plansOf(r.lines),
       ...(text.trim() ? [text.trim(), ''] : []),
       settings.company.name,
     ].join('\n');

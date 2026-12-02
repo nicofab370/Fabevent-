@@ -15,7 +15,7 @@ import { ContactForm } from '../Contacts';
 import { VenueComments } from '../Venues';
 import { ContactPicker } from '../../components/ContactPicker';
 import { FileViewer, type ViewFile } from '../../components/FileViewer';
-import { deptOf, ownAddress, placeAddress, placeName, projectPerson, spotOf } from '../../places';
+import { deptOf, ownAddress, placeAddress, placeLinks, placeName, projectPerson, spotOf } from '../../places';
 import { setProjectStatus } from './status';
 import { setProjectDistance, type ProjectData } from './shared';
 import { drivingRoute } from '../../geo';
@@ -193,6 +193,15 @@ export default function GeneralTab({ d, goTab }: { d: ProjectData; goTab: (t: st
           </div>
           {venueAddress && <p>{venueAddress}<br /><a href={route} target="_blank" rel="noreferrer">Voir l'itinéraire <Icon name="external" /></a></p>}
           <Distance d={d} from={origin} to={venueAddress} fromLabel={originLabel} />
+          {(() => {
+            // champs « Lieu » du projet et du lieu (parking, entrée artistes…) : liens Google Maps
+            const extra = placeLinks(project, venue, spot, settings.customFields).filter((l) => l.label !== 'Lieu' || !venueAddress);
+            return extra.length ? (
+              <ul className="place-links">
+                {extra.map((l) => <li key={l.label}><strong>{l.label}</strong> : <a href={l.url} target="_blank" rel="noreferrer">{/^https?:/i.test(l.text) ? 'ouvrir dans Maps' : l.text} <Icon name="external" /></a>{l.note && <div className="muted" style={{ whiteSpace: 'pre-wrap' }}>{l.note}</div>}</li>)}
+              </ul>
+            ) : null;
+          })()}
           {venue && (
             <>
               {venue.venueInfo && Object.keys(venue.venueInfo).length > 0 && (

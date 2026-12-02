@@ -112,12 +112,10 @@ export function mapRentman(rm, now = new Date().toISOString()) {
 
   /* ---------- catégories (dossiers) ---------- */
   const folders = byId(rm.folders);
-  const top = (f) => { let x = f; for (let i = 0; i < 10 && x && refId(x.parent) && folders.get(refId(x.parent)); i++) x = folders.get(refId(x.parent)); return x; };
+  // l'arborescence des dossiers Rentman est gardée telle quelle (autant de niveaux que dans Rentman)
   const categories = (rm.folders || []).map((f) => {
     const p = refId(f.parent) && folders.get(refId(f.parent));
-    // FabEvent : un seul niveau de sous-catégorie → rattachée à la catégorie principale
-    const root = p ? top(p) : undefined;
-    return { id: id('f', f.id), ...base(f), name: str(f.name) || `Dossier ${f.id}`, parentId: root ? id('f', root.id) : undefined };
+    return { id: id('f', f.id), ...base(f), name: str(f.name) || `Dossier ${f.id}`, parentId: p ? id('f', refId(f.parent)) : undefined };
   });
 
   /* ---------- matériel, kits, unités ---------- */
@@ -357,6 +355,33 @@ export function mapRentman(rm, now = new Date().toISOString()) {
   }).filter(Boolean);
 
   /* ---------- postes (fonctions) et techniciens ---------- */
+  // jours facturés d'un poste, comme FabEvent les compte : un service de 24 h maximum = 1 jour, sinon les jours du calendrier
+  const crewHours = (a, b) => (a && b ? Math.max(0, (new Date(b).getTime() - new Date(a).getTime()) / 3600000) : 0);
+  const crewDays = (a, b) => {
+    if (!a || !b || crewHours(a, b) <= 24) return 1;
+    return Math.max(1, Math.round((Date.parse(b.slice(0, 10)) - Date.parse(a.slice(0, 10))) / 86400000) + 1);
+  };
+  let noPrice = 0, noCost = 0;
+  /**
+   * coût d'un poste (ce que me coûte le technicien) : celui du technicien affecté, sinon celui du poste ;
+   * total, fixe et/ou à l'heure → coût par jour (ou par heure) comme FabEvent le compte
+   */
+  const crewCost = (a, f, n, start, end) => {
+    const days = crewDays(start, end);
+    for (const [o, share] of [[a, 1], [f, Math.max(1, n)]]) {
+      if (!o) continue;
+      const total = num(pick(o, 'cost_total', 'total_cost', 'costs_total'));
+      const fixed = num(pick(o, 'cost_fixed', 'fixed_cost'));
+      const hourly = num(pick(o, 'cost_variable', 'variable_cost', 'cost_per_hour', 'hourly_cost'));
+      const unit = num(pick(o, 'cost', 'purchase_cost', 'costs', 'cost_rate', 'cost_per_unit'));
+      if (total > 0) return { cost: round2(total / share / days), costUnit: 'jour' };
+      if (hourly > 0 && !fixed) return { cost: round2(hourly), costUnit: 'heure' };
+      if (fixed > 0 || hourly > 0) return { cost: round2((fixed / share + hourly * crewHours(start, end)) / days), costUnit: 'jour' };
+      if (unit > 0) return { cost: round2(unit), costUnit: 'jour' };
+    }
+    noCost++;
+    return {};
+  };
   const crewByFn = new Map();
   for (const c of rm.projectcrew || []) { const f = refId(c.function); if (f) crewByFn.set(f, [...(crewByFn.get(f) || []), c]); }
   const crew = [];
@@ -371,17 +396,33 @@ export function mapRentman(rm, now = new Date().toISOString()) {
     const start = localTime(pick(f, 'planperiod_start', 'usageperiod_start')) || gp?.start || sub?.start, end = localTime(pick(f, 'planperiod_end', 'usageperiod_end')) || gp?.end || sub?.end;
     const assigned = crewByFn.get(f.id) || [];
     const n = Math.max(1, num(f.quantity, 1), assigned.length);
-    const rate = num(pick(f, 'price', 'unit_price', 'price_per_unit'));
+    // prix client du poste (repris dans les devis) : Rentman le donne en total du poste, en prix fixe et/ou en prix à l'heure,
+    // ou en prix par personne ; FabEvent compte tarif × jours (ou × heures) par personne → même montant que dans Rentman
+    const days = crewDays(start, end);
+    const disc = pct(pick(f, 'discount')) / 100;
+    const total = num(pick(f, 'price_total', 'total_price', 'total', 'subtotal'));
+    const fixed = num(pick(f, 'price_fixed', 'fixed_price'));
+    const hourly = num(pick(f, 'price_variable', 'variable_price', 'price_per_hour', 'hourly_rate', 'hour_price'));
+    const unit = num(pick(f, 'price', 'unit_price', 'price_per_unit', 'rate'));
+    let rate = 0, rateUnit;
+    if (total > 0) rate = total / Math.max(1, num(f.quantity, 1)) / days; // total déjà remisé
+    else if (hourly > 0 && !fixed) { rate = hourly * (1 - disc); rateUnit = 'heure'; }
+    else if (fixed > 0 || hourly > 0) rate = (fixed + hourly * crewHours(start, end)) * (1 - disc) / days;
+    else rate = unit * (1 - disc);
+    rate = round2(rate);
+    if (!rate) noPrice++;
     for (let k = 0; k < n; k++) {
       const a = assigned[k];
       crew.push({
         id: id('cr', `${f.id}-${k}`), ...base(f), projectId, subprojectId, periodId: groupPeriod.get(refId(pick(f, 'group', 'functiongroup', 'function_group'))), personId: a && refId(pick(a, 'crewmember', 'crew', 'member')) ? id('p', refId(pick(a, 'crewmember', 'crew', 'member'))) : undefined,
         function: str(f.name) || 'Poste', start: localTime(pick(a || {}, 'planperiod_start', 'usageperiod_start')) || start, end: localTime(pick(a || {}, 'planperiod_end', 'usageperiod_end')) || end,
-        rate, billable: rate > 0, cost: num(pick(a || {}, 'cost', 'purchase_cost', 'costs', 'cost_rate')) || undefined,
+        rate, rateUnit, billable: rate > 0, ...crewCost(a, f, n, start, end),
         notes: str(pick(a || {}, 'remark')) || str(pick(f, 'remark')),
       });
     }
   }
+  if (noPrice) warn(`${noPrice} poste(s) d'équipe sans prix client dans Rentman : à 0 dans les devis (à compléter dans le projet)`);
+  if (noCost) warn(`${noCost} poste(s) d'équipe sans coût dans Rentman : le coût du technicien (sa fiche) est utilisé`);
   const vehicleAssignments = (rm.projectvehicles || []).map((v) => {
     const sp = refId(v.subproject), pid = refId(v.project);
     const subprojectId = sp ? id('s', sp) : pid ? firstSubOf.get(id('p', pid)) : undefined;

@@ -60,7 +60,8 @@ async function step(name, fn) {
   }
 }
 /** ouvre une page avec ses filtres par défaut (les filtres retenus d'une étape ne gênent pas la suivante) */
-const go = async (hash) => { await page.evaluate(() => { try { sessionStorage.removeItem('fab.filters'); } catch { /* page vide */ } }).catch(() => {}); await page.goto(U + '#/' + hash); await page.waitForTimeout(400); };
+// filtres oubliés à chaque page ; la liste des projets montre tous les projets (sa vue par défaut cache les passés)
+const go = async (hash) => { await page.evaluate(() => { try { sessionStorage.setItem('fab.filters', JSON.stringify({ 'projets.view': 'tous' })); } catch { /* page vide */ } }).catch(() => {}); await page.goto(U + '#/' + hash); await page.waitForTimeout(400); };
 /** dans la page (pas dans la barre des onglets ouverts) */
 const inPage = (sel) => page.locator('main > :not(.open-tabs)').locator(sel).first();
 const openProject = async (name) => {
@@ -68,7 +69,8 @@ const openProject = async (name) => {
   // la recherche persiste entre les pages (hash) : on la vide pour voir tous les projets
   const q = page.locator('main .toolbar input').first();
   if (await q.count()) { await q.fill(''); await page.waitForTimeout(250); }
-  await inPage(`text=${name}`).first().click({ force: true }); await page.waitForSelector('.project-tabs'); await page.waitForTimeout(300);
+  // `visible=true` : pas l'<option> homonyme d'un filtre (ex. le client qui porte le nom du projet)
+  await page.locator('main > :not(.open-tabs)').locator(`text=${name} >> visible=true`).first().click({ force: true }); await page.waitForSelector('.project-tabs'); await page.waitForTimeout(300);
 };
 const tab = async (label) => { await page.click(`.project-tabs button:text-is("${label}")`); await page.waitForTimeout(300); };
 /** glisser-déposer HTML5 à la souris (la cible est d'abord ramenée à l'écran) */
@@ -270,7 +272,7 @@ await step('Décaler un projet de 7 jours (créneaux et postes suivent)', async 
   await tab('Planning');
   const firstBefore = await page.locator('.card table.list tbody tr td').nth(2).innerText();
   await page.click('text=Décaler le projet…');
-  await page.locator('.modal input[type=radio]').nth(1).check();
+  await page.click('.modal .seg button:has-text("D\'une durée")');
   await field('Jours').locator('input').fill('7');
   await page.click('.modal button[type=submit]');
   await page.waitForTimeout(500);
@@ -3656,10 +3658,11 @@ await step('Import Rentman : fichier d’export importé dans une base (projets 
   await page.waitForSelector('.rentman-preview');
   expect((await page.locator('.rentman-preview').innerText()).includes('paquet(s) de fichiers'), 'aperçu : paquets de fichiers manquants signalés');
   await page.locator('input[aria-label="Fichier d\'export Rentman"]').setInputFiles([f, fp]);
-  await page.waitForSelector('.rentman-preview:has-text("photos du matériel")');
+  // aperçu par onglets : « Projets (cochés/total) »… ; les paquets de fichiers ajoutés depuis l'avertissement
+  await page.waitForSelector('.rentman-preview .rm-tabs button:has-text("Fichiers et photos")');
   const prev = await page.locator('.rentman-preview').innerText();
-  expect(prev.includes('1 projets') && prev.includes('2 devis et factures') && prev.includes('2 fichiers') && !prev.includes('paquet(s) de fichiers'), 'aperçu : projet, documents, fichiers');
-  await page.click('.rentman-import button:text-is("Importer")');
+  expect(prev.includes('Projets (1/1)') && prev.includes('Devis et factures (2/2)') && /Fichiers et photos \(\d+\/[2-9]\)/.test(prev) && !prev.includes('paquet(s) de fichiers'), 'aperçu : projet, documents, fichiers');
+  await page.click('.rentman-import button:has-text("Importer (")');
   await page.waitForSelector('.rentman-import .info:has-text("Import terminé")');
   await openProject('Fête de la musique');
   await tab('Équipement');
@@ -3681,7 +3684,8 @@ await step('Import Rentman : fichier d’export importé dans une base (projets 
   // réimport : rien en double
   await go('parametres');
   await page.locator('input[aria-label="Fichier d\'export Rentman"]').setInputFiles(f);
-  await page.click('.rentman-import button:text-is("Importer")');
+  await page.waitForSelector('.rentman-preview');
+  await page.click('.rentman-import button:has-text("Importer (")');
   await page.waitForSelector('.rentman-import .info:has-text("Import terminé")');
   expect((await page.locator('.rentman-import .info').innerText()).includes('déjà là'), 'réimport : fiches gardées, pas de doublon');
   await go('projets');

@@ -362,6 +362,22 @@ if (isset($_GET['cal']) || isset($_GET['agenda'])) {
         $addr = $spot && (!empty($spot['address']) || !empty($spot['city'])) ? $join($spot['address'] ?? '', $spot['postalCode'] ?? '', $spot['city'] ?? '')
             : ($venue ? $join($venue['address'] ?? '', $venue['postalCode'] ?? '', $venue['city'] ?? '') : '');
         $place = (string)($sp['venue'] ?? '') ?: implode(' — ', array_filter([(string)($venue['company'] ?? ''), (string)($spot['name'] ?? '')])) ?: (string)($pr['venue'] ?? '');
+        // plans d'accès : le lieu, puis les champs « Lieu » du projet et du lieu (parking, entrée artistes…)
+        $maps = fn(string $v) => preg_match('~^https?://~i', $v) ? $v : 'https://www.google.com/maps/search/?api=1&query=' . rawurlencode($v);
+        $plans = [];
+        if ($addr !== '' || ($pr['venue'] ?? '') !== '') $plans[] = '- Lieu : ' . $maps($addr !== '' ? $addr : (string)$pr['venue']);
+        $seen = [];
+        foreach ([['projet', $pr['custom'] ?? []], ['contact', $venue['custom'] ?? []]] as [$ent, $vals]) {
+            foreach ((array)($set['customFields'] ?? []) as $f) {
+                if (($f['type'] ?? '') !== 'lieu' || ($f['entity'] ?? '') !== $ent) continue;
+                $v = trim((string)(((array)$vals)[(string)($f['id'] ?? '')] ?? ''));
+                $k = mb_strtolower(trim((string)($f['label'] ?? '')));
+                if ($v === '' || isset($seen[$k])) continue;
+                $seen[$k] = true;
+                $note = trim((string)(((array)$vals)[(string)($f['id'] ?? '') . ':note'] ?? ''));
+                $plans[] = '- ' . ((string)($f['label'] ?? '') ?: 'Lieu') . ' : ' . $maps($v) . ($note !== '' ? "\n  " . str_replace("\n", "\n  ", $note) : '');
+            }
+        }
         $title = ($option ? '[Option] ' : '') . (string)($c['function'] ?? 'Poste') . ' — ' . (string)($pr['name'] ?? '');
         $desc = implode("\n", array_filter([
             $option ? 'En option : pas encore confirmé.' : 'Confirmé.',
@@ -369,6 +385,7 @@ if (isset($_GET['cal']) || isset($_GET['agenda'])) {
             'Poste : ' . (string)($c['function'] ?? ''),
             $travel ? "Trajet compris ($travel min avant et après)." : '',
             $company !== '' ? 'Organisé par ' . $company : '',
+            $plans !== [] ? "Plans d'accès :\n" . implode("\n", $plans) : '',
         ]));
         $ev .= "BEGIN:VEVENT\r\n" . cal_fold('UID:' . $r['id'] . '@fabevent') . "DTSTAMP:$stamp\r\n"
             . "DTSTART;TZID=$tz:$a\r\nDTEND;TZID=$tz:$b\r\n"

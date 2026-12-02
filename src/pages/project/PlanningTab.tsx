@@ -119,7 +119,7 @@ async function duplicateSub(d: ProjectData, sp: Subproject, onEdit: (sp: Subproj
   for (const l of own) {
     await db.lines.put({
       ...l, id: idMap.get(l.id)!, createdAt: nowIso(), updatedAt: nowIso(), subprojectId: ns.id, groupId: l.groupId ? idMap.get(l.groupId) : undefined,
-      parentLineId: l.parentLineId ? idMap.get(l.parentLineId) : undefined, outQty: undefined, inQty: undefined, outSerials: undefined, inSerials: undefined, consumed: undefined,
+      parentLineId: l.parentLineId ? idMap.get(l.parentLineId) : undefined, outQty: undefined, inQty: undefined, outSerials: undefined, inSerials: undefined, consumed: undefined, subrentalId: undefined,
     });
   }
   for (const c of d.projectCrew.filter((x) => x.subprojectId === sp.id)) await save(db.crew, { ...c, id: undefined, createdAt: undefined, subprojectId: ns.id, personId: undefined, periodId: c.periodId ? idMap.get(c.periodId) : undefined });
@@ -301,12 +301,13 @@ function ShiftModal({ d, onClose }: { d: ProjectData; onClose: () => void }) {
         await shiftProject(project.id, sh, { subIds: selected, withOrders });
         onClose();
       }}>
-        <Field label="Méthode" full>
-          <div style={{ display: 'flex', gap: 16 }}>
-            <label className="check-row"><input type="radio" checked={mode === 'date'} onChange={() => setMode('date')} /> Nouvelle date de début</label>
-            <label className="check-row"><input type="radio" checked={mode === 'duree'} onChange={() => setMode('duree')} /> D'une durée</label>
+        <div className="field full">
+          <span>Méthode</span>
+          <div className="seg" role="group" aria-label="Méthode de décalage">
+            <button type="button" aria-pressed={mode === 'date'} onClick={() => setMode('date')}>Nouvelle date de début</button>
+            <button type="button" aria-pressed={mode === 'duree'} onClick={() => setMode('duree')}>D'une durée</button>
           </div>
-        </Field>
+        </div>
         {mode === 'date' ? (
           <Field label="Le projet commencera le" full><input type="datetime-local" value={newStart} onChange={(e) => setNewStart(e.target.value)} /></Field>
         ) : (
@@ -317,15 +318,29 @@ function ShiftModal({ d, onClose }: { d: ProjectData; onClose: () => void }) {
         )}
         <div className="field full">
           <span>Sous-projets à décaler</span>
-          {subs.map((s) => (
-            <label key={s.id} className="check-row">
-              <input type="checkbox" checked={selected.includes(s.id)} onChange={(e) => setSelected(e.target.checked ? [...selected, s.id] : selected.filter((x) => x !== s.id))} />
-              {s.name} <span className="muted">{fmtRange(s.start, s.end)} → {fmtRange(shiftDate(s.start, sh), shiftDate(s.end, sh))}</span>
-            </label>
-          ))}
+          <div className="shift-subs">
+            {subs.map((s) => {
+              const on = selected.includes(s.id);
+              return (
+                <label key={s.id} className={'shift-sub' + (on ? ' on' : '')}>
+                  <input type="checkbox" checked={on} onChange={(e) => setSelected(e.target.checked ? [...selected, s.id] : selected.filter((x) => x !== s.id))} />
+                  <span className="shift-sub-name">{s.name}</span>
+                  <span className="shift-sub-dates">
+                    <span className="muted">{fmtRange(s.start, s.end)}</span>
+                    {on && (sh.days || sh.minutes) ? <><Icon name="arrow-right" /><strong>{fmtRange(shiftDate(s.start, sh), shiftDate(s.end, sh))}</strong></> : null}
+                  </span>
+                </label>
+              );
+            })}
+          </div>
         </div>
-        <Field label=" " full><label className="check-row"><input type="checkbox" checked={withOrders} onChange={(e) => setWithOrders(e.target.checked)} /> Décaler aussi les sous-locations et transferts planifiés du projet</label></Field>
-        <p className="muted field full" style={{ margin: 0 }}>Décalage : <strong>{label}</strong>. Créneaux, postes et véhicules suivent. Les documents déjà émis ne changent pas : régénère le devis si besoin.</p>
+        <label className="check-row" style={{ gridColumn: '1 / -1' }}>
+          <input type="checkbox" checked={withOrders} onChange={(e) => setWithOrders(e.target.checked)} />
+          Décaler aussi les sous-locations et transferts planifiés du projet
+        </label>
+        <div className="info shift-summary" style={{ gridColumn: '1 / -1' }}>
+          Décalage : <strong>{label}</strong>. Créneaux, postes et véhicules suivent. Les documents déjà émis ne changent pas : régénère le devis si besoin.
+        </div>
         <div className="form-actions">
           <button type="button" className="secondary" onClick={onClose}>Annuler</button>
           <button type="submit" disabled={!selected.length || (!sh.days && !sh.minutes)}>Décaler</button>

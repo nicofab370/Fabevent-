@@ -12,7 +12,7 @@ import { uid } from './utils';
  */
 
 /** Adresse d'un script serveur à côté de sync.php (vide sans serveur). */
-export function serverScript(name: 'mail.php' | 'public.php' | 'oauth.php' | 'auth.php' | 'lookup.php'): string {
+export function serverScript(name: 'mail.php' | 'public.php' | 'oauth.php' | 'auth.php' | 'lookup.php' | 'rentman.php' | 'mcp.php'): string {
   const s = syncUrl();
   if (!s) return '';
   try { const u = new URL(s, location.href); u.pathname = u.pathname.replace(/[^/]*$/, name); u.search = ''; return u.href; } catch { return ''; }
@@ -153,10 +153,10 @@ export const MAIL_KINDS: Record<MailKind, string> = {
   annulation: 'Annulation de poste', sous_location: 'Commande de sous-location', autre: 'Autre',
 };
 
-/** Variables utilisables dans les modèles : {prenom} {client} {projet} {numero} {lieu} {dates} {montant} {echeance} {societe} {lien} {postes} {adresse} {contact} */
+/** Variables utilisables dans les modèles : {prenom} {client} {projet} {numero} {lieu} {dates} {montant} {echeance} {societe} {lien} {postes} {adresse} {contact} {plans} */
 export const MAIL_VARS: Record<string, string> = {
   prenom: 'prénom du destinataire', client: 'client', projet: 'nom du projet', numero: 'n° du document', lieu: 'lieu', adresse: 'adresse du lieu', dates: 'dates du projet',
-  montant: 'montant TTC', echeance: 'échéance', societe: 'ta société', lien: 'lien de réponse', postes: 'liste des postes', contact: 'contact sur place',
+  montant: 'montant TTC', echeance: 'échéance', societe: 'ta société', lien: 'lien de réponse', postes: 'liste des postes', contact: 'contact sur place', plans: 'liens Google Maps du lieu et des champs « Lieu » (parking, entrée artistes…)',
   acces_devis: 'lien du devis en ligne et son mot de passe (devis)', lien_devis: 'lien du devis en ligne', mot_de_passe: 'mot de passe du devis en ligne', formule: 'formule d\'appel (Madame, Monsieur…)',
   salutation: 'salutation polie : « Bonjour Madame Dupont », ou « Madame, Monsieur » sans formule d\'appel',
 };

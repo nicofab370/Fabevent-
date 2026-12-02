@@ -72,7 +72,7 @@ for (const v of viewports) {
   for (const r of routes) { await page.goto(U + '#/' + r); await page.waitForTimeout(700); await check('/' + r); }
   // pages détaillées
   await page.goto(U + '#/projets'); await page.waitForTimeout(600);
-  await page.click('text=Festival des Lumières'); await page.waitForSelector('.project-tabs');
+  await page.click('main >> text=Festival des Lumières >> visible=true'); await page.waitForSelector('.project-tabs');
   for (const t of projectTabs) {
     const b = page.locator(`.project-tabs button:text-is("${t}")`);
     if (!(await b.count())) continue;
@@ -100,7 +100,7 @@ for (const v of viewports) {
   await openModal('equipe', 'button:has-text("+ Nouvelle personne")', 'modale nouvelle personne');
   // modale sous-projet (horaires) depuis le planning du projet
   await page.goto(U + '#/projets'); await page.waitForTimeout(600);
-  await page.click('text=Festival des Lumières'); await page.waitForSelector('.project-tabs');
+  await page.click('main >> text=Festival des Lumières >> visible=true'); await page.waitForSelector('.project-tabs');
   await page.locator('.project-tabs button:text-is("Planning")').click(); await page.waitForTimeout(400);
   await page.locator('main button:has-text("+ Ajouter un sous-projet")').first().click(); await page.waitForTimeout(500);
   await check('modale sous-projet (horaires)', true);

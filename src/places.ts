@@ -65,3 +65,52 @@ export function contactValue(client: Contact | undefined, p: Pick<Project, 'cont
 }
 
 export const personValue = (p: ContactPerson) => (p.id ? 'p:' + p.id : 'n:' + p.name);
+
+/**
+ * Lien Google Maps d'un lieu saisi librement : un lien (Google Maps ou autre) est gardé tel quel,
+ * des coordonnées (50.63, 5.57) ou une adresse deviennent une recherche Google Maps.
+ */
+export function mapsUrl(value?: string | number | boolean): string {
+  const v = typeof value === 'string' ? value.trim() : '';
+  if (!v) return '';
+  if (/^https?:\/\//i.test(v)) return v;
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(v)}`;
+}
+
+/** Lien de plan : nom (Lieu, Parking…), ce qui a été saisi, lien Google Maps et note éventuelle (code de la barrière…). */
+export interface PlaceLink { label: string; text: string; url: string; note?: string }
+/** clé de la note d'un champ « Lieu » dans les valeurs personnalisées */
+export const noteKey = (fieldId: string) => `${fieldId}:note`;
+
+/**
+ * Liens de plan d'un projet pour les techniciens : le lieu (adresse de l'endroit ou du lieu), puis chaque champ
+ * personnalisé de type « Lieu » rempli sur le projet ou sur la fiche du lieu (parking, entrée artistes…).
+ * Le champ du projet passe avant celui du lieu quand les deux ont le même nom.
+ */
+export function placeLinks(
+  project: Pick<Project, 'venue' | 'custom'>, venue: Contact | undefined, spot: VenueSpot | undefined,
+  fields: { id: string; label: string; entity: string; type: string }[] = [],
+): PlaceLink[] {
+  const out: PlaceLink[] = [];
+  const addr = venue ? placeAddress(venue, spot) : '';
+  const main = addr || (venue ? '' : project.venue || '');
+  if (main) out.push({ label: 'Lieu', text: [placeName(venue, spot), addr].filter(Boolean).join(', ') || main, url: mapsUrl(main) });
+  const seen = new Set<string>();
+  for (const [entity, values] of [['projet', project.custom], ['contact', venue?.custom]] as const) {
+    for (const f of fields.filter((x) => x.type === 'lieu' && x.entity === entity)) {
+      const v = values?.[f.id];
+      const note = values?.[noteKey(f.id)];
+      const key = f.label.trim().toLowerCase();
+      if (typeof v !== 'string' || !v.trim() || seen.has(key)) continue;
+      seen.add(key);
+      out.push({ label: f.label || 'Lieu', text: v.trim(), url: mapsUrl(v), ...(typeof note === 'string' && note.trim() ? { note: note.trim() } : {}) });
+    }
+  }
+  return out;
+}
+
+/** Liens de plan en texte pour un mail : une ligne par lien (les messageries les rendent cliquables). */
+export function placeLinksText(links: PlaceLink[]): string {
+  if (!links.length) return '';
+  return 'Plans d\'accès :\n' + links.map((l) => `- ${l.label}${l.text !== l.url && !/^https?:/i.test(l.text) ? ` (${l.text})` : ''} : ${l.url}${l.note ? `\n  ${l.note.replace(/\n/g, '\n  ')}` : ''}`).join('\n');
+}

@@ -25,7 +25,9 @@ export function useAlerts(): Alerts {
   const penuries = toBuy + upcomingShortages(av.conflicts(), now).filter((c) => c.level === 'ferme' && !projects.find((p) => p.id === c.projectId)?.isTemplate).length;
   const enRetard = useOverdue().length;
   const subOk = new Set(av.subs.filter((s) => RESERVING.includes(s.status)).map((s) => s.id));
-  const postes = crew.filter((c) => !c.personId && subOk.has(c.subprojectId)).length;
+  // mêmes postes que la page Attribution : à venir (pas fini), hors modèles de projet
+  const templates = new Set(projects.filter((p) => p.isTemplate).map((p) => p.id));
+  const postes = crew.filter((c) => !c.personId && subOk.has(c.subprojectId) && c.end >= now && !templates.has(c.projectId)).length;
   const controles = inspectionsDue(av.equipment, av.units, inspections).filter((d) => d.due <= in30).length;
   const freeTasks = useLiveQuery(() => db.tasks.toArray(), []) || [];
   const today = now.slice(0, 10);

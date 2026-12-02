@@ -19,7 +19,8 @@ import { DEFAULT_VAT_MENTIONS, qrSvg } from '../payment';
 import { newTotpSecret, otpauthUri, verifyTotp } from '../totp';
 import type { User } from '../types';
 import { download, uid, money } from '../utils';
-import { importRentman, mergeRentmanFiles, readRentmanFile, RENTMAN_LABELS, type ImportResult, type RentmanFile } from '../rentmanImport';
+import { RentmanImportCard } from '../components/RentmanImport';
+import { AiConnectCard } from '../components/AiConnect';
 import { Icon } from '../components/Icon';
 import { deleteBaseOnServer, inviteUser, knownAccount, knownBases, openBase, refreshAccount, serverOn } from '../serverAuth';
 import { ServerAdmin } from '../components/ServerAdmin';
@@ -187,7 +188,7 @@ export default function SettingsPage() {
         <CodesPanel letterOf={(id) => depotLetter(s, id)} />
 
         <h2 style={{ marginTop: 20 }}>Champs personnalisés</h2>
-        <p className="muted" style={{ marginTop: 0 }}>Informations en plus sur les projets, contacts ou articles (ex. « Repas fourni », « Accès PMR »). Utilisables dans les documents : {'{{champ.nom_du_champ}}'}.</p>
+        <p className="muted" style={{ marginTop: 0 }}>Informations en plus sur les projets, contacts ou articles (ex. « Repas fourni », « Accès PMR »). Un champ « Lieu » (ex. « Parking », « Entrée artistes ») prend une adresse, des coordonnées ou un lien Google Maps et devient un lien cliquable, repris dans les infos envoyées aux techniciens et sur la feuille de route. Utilisables dans les documents : {'{{champ.nom_du_champ}}'}.</p>
         {(s.customFields || []).map((f, i, all) => {
           const upd = (patch: Partial<typeof f>) => setS({ ...s, customFields: all.map((x, j) => (j === i ? { ...x, ...patch } : x)) });
           return (
@@ -197,7 +198,7 @@ export default function SettingsPage() {
                 <option value="projet">Projets</option><option value="contact">Contacts</option><option value="materiel">Matériel</option>
               </select>
               <select value={f.type} onChange={(e) => upd({ type: e.target.value as typeof f.type })} style={{ width: 'auto' }}>
-                <option value="texte">Texte</option><option value="oui_non">Oui / non</option><option value="nombre">Nombre</option><option value="date">Date</option><option value="liste">Liste déroulante</option>
+                <option value="texte">Texte</option><option value="oui_non">Oui / non</option><option value="nombre">Nombre</option><option value="date">Date</option><option value="liste">Liste déroulante</option><option value="lieu">Lieu (lien Google Maps)</option>
               </select>
               {f.type === 'liste' && <input defaultValue={(f.choices || []).join(', ')} onBlur={(e) => upd({ choices: e.target.value.split(',').map((x) => x.trim()).filter(Boolean) })} placeholder="Valeurs séparées par des virgules" style={{ flex: 3, minWidth: 200 }} />}
               {f.entity === 'projet' && <label className="check-row" title="Colonne et filtre dans la liste des projets"><input type="checkbox" checked={!!f.inList} onChange={(e) => upd({ inList: e.target.checked })} /> En liste</label>}
@@ -330,6 +331,8 @@ export default function SettingsPage() {
       </div>
 
       <RentmanImportCard />
+
+      <AiConnectCard />
 
       <div className="card">
         <h2>Base de démonstration</h2>
@@ -580,71 +583,6 @@ function dataUrlToBlob(url: string): Blob {
   const bytes = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
   return new Blob([bytes], { type });
-}
-
-/** Importer depuis Rentman : fichier produit par l'export (GitHub « Export Rentman pour FabEvent » ou tools/rentman-import). */
-function RentmanImportCard() {
-  const [file, setFile] = useState<RentmanFile | null>(null);
-  const [err, setErr] = useState('');
-  const [update, setUpdate] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [done, setDone] = useState<ImportResult[] | null>(null);
-  const counts = file ? Object.entries(file.data).flatMap(([k, v]): [string, number][] => {
-    const list = (v || []) as { photoOf?: string; projectTypes?: unknown[]; depots?: unknown[] }[];
-    if (k === 'files') return [['files', list.filter((f) => !f.photoOf).length], ['photos', list.filter((f) => f.photoOf).length]];
-    if (k === 'settings') return [[k, list.reduce((n, x) => n + (x.projectTypes?.length || 0) + (x.depots?.length || 0), 0)]];
-    return [[k, list.length]];
-  }).filter(([, n]) => n) : [];
-  const missingParts = file?.parts && !file.data.files?.length ? file.parts : 0;
-  return (
-    <div className="card rentman-import">
-      <h2>Importer depuis Rentman</h2>
-      <p className="muted" style={{ marginTop: 0 }}>
-        Ajoute à cette base ({currentWorkspace()}) tout ton Rentman : clients, lieux et fournisseurs (avec leurs contacts), catégories, matériel (kits, accessoires,
-        unités numérotées, photos), équipe et indisponibilités, véhicules, projets au complet (sous-projets, groupes, lignes de matériel, postes, véhicules,
-        coûts, sous-locations, remises), réparations, rendez-vous, devis et factures, fichiers, types de projet et dépôts. Rien n'est effacé. Les fichiers viennent
-        de l'export Rentman (GitHub → Actions → « Export Rentman pour FabEvent ») : choisis-les tous ensemble (le fichier principal et les « -fichiers-N »).
-      </p>
-      <label className="btn secondary" style={{ background: 'var(--soft)', color: 'var(--text)', border: '1px solid var(--border)' }}>
-        Choisir les fichiers d'export (.json)
-        <input type="file" accept="application/json,.json" multiple hidden aria-label="Fichier d'export Rentman" onChange={async (e) => {
-          const fs = [...(e.target.files || [])]; e.target.value = '';
-          if (!fs.length) return;
-          setErr(''); setDone(null);
-          try {
-            const list: RentmanFile[] = [];
-            for (const f of fs) list.push(readRentmanFile(await f.text()));
-            setFile(mergeRentmanFiles(list));
-          } catch (x) { setFile(null); setErr((x as Error).message); }
-        }} />
-      </label>
-      {err && <p className="avail ko">{err}</p>}
-      {file && !done && (
-        <div className="rentman-preview">
-          <p style={{ marginBottom: 4 }}>Export du {new Date(file.exportedAt).toLocaleString('fr-FR')} :</p>
-          <ul>{counts.map(([k, n]) => <li key={k}>{n} {RENTMAN_LABELS[k as keyof typeof RENTMAN_LABELS] || k}</li>)}</ul>
-          {!!missingParts && <p className="avail ko">Les {missingParts} paquet(s) de fichiers (« -fichiers-1.json »…) n'ont pas été choisis : les documents et photos ne seront pas importés. Tu pourras les importer ensuite.</p>}
-          {!!file.report?.skipped?.length && <p className="muted">Non accessible avec la clé utilisée : {file.report.skipped.join(', ')}.</p>}
-          {!!file.report?.warnings?.length && <details><summary className="muted">{file.report.warnings.length} remarque(s)</summary><ul className="muted">{file.report.warnings.map((w) => <li key={w}>{w}</li>)}</ul></details>}
-          <label className="check-row"><input type="checkbox" checked={update} onChange={(e) => setUpdate(e.target.checked)} /> Mettre à jour les fiches déjà importées (sinon elles sont gardées : seuls leurs champs vides ou à 0, comme une quantité, sont remplis)</label>
-          <div className="form-actions" style={{ justifyContent: 'flex-start' }}>
-            <button type="button" disabled={busy} onClick={async () => {
-              if (!confirm(`Importer ces données Rentman dans la base « ${currentWorkspace()} » ?`)) return;
-              setBusy(true);
-              try { setDone(await importRentman(file, { update })); } catch (x) { setErr((x as Error).message); } finally { setBusy(false); }
-            }}>{busy ? 'Import en cours…' : 'Importer'}</button>
-            <button type="button" className="secondary" onClick={() => setFile(null)}>Annuler</button>
-          </div>
-        </div>
-      )}
-      {done && (
-        <div className="info">
-          <strong>Import terminé.</strong>
-          <ul style={{ margin: '4px 0 0' }}>{done.map((r) => <li key={r.table}>{RENTMAN_LABELS[r.table]} : {r.added} ajouté(s){r.updated ? `, ${r.updated} mis à jour` : ''}{r.kept ? `, ${r.kept} déjà là (gardé(s)${r.filled ? `, dont ${r.filled} complété(s) là où c'était vide` : ''})` : ''}</li>)}</ul>
-        </div>
-      )}
-    </div>
-  );
 }
 
 /**

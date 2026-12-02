@@ -8,13 +8,15 @@ import type { Category, Equipment, EquipmentOwner, SerialUnit, StockLot } from '
 import { useAvailability } from '../data';
 import { resizeImage } from '../image';
 import { CsvButton, CustomFieldsEditor, exportCsv, TagInput, Tags } from '../components/extra';
+import { reassignOwner } from '../ownerAssign';
 import { availableQty, inDepot, isFixedKit, isVirtualKit, kitBreakdown, money, save, stockAt, toLocalInput } from '../utils';
 import PrintLabelModal from '../components/PrintLabelModal';
 import { Icon } from '../components/Icon';
 import { CategoryOptions } from '../components/CategoryOptions';
+import { CategoryBrowser, type MasterKind } from '../components/CategoryBrowser';
 import { CategoriesModal } from '../components/CategoriesModal';
 import { EquipmentChooser } from '../components/EquipmentChooser';
-import { categoryLabel, inCategory, mainCategories } from '../categories';
+import { categoryLabel, inCategory } from '../categories';
 import { composeName, splitName } from '../equipmentName';
 import { useUser } from '../auth';
 import { dimsLabel, fillFromSimilar, searchSpecs, similarEquipment, specChoices, specImageUrl, specQuery, specSearchUrl, volumeL, type SpecChoice, type SpecField, type SpecHit } from '../lookup';
@@ -22,7 +24,7 @@ import { canEditEquipment, canEditPrices } from '../roles';
 import { hashParam, useFilter } from '../filterMemory';
 import { unitsFromBulk } from '../serialize';
 import { PlaceChooser } from '../components/ArticlePlace';
-import { fromLots, lotsOf } from '../lots';
+import { fromLots, lotsOf, ownedQty, stockLots } from '../lots';
 
 type Draft = Omit<Equipment, 'id' | 'createdAt' | 'updatedAt'> & Partial<Equipment>;
 const blank = (): Draft => ({ name: '', quantity: 1, dailyPrice: 0, isKit: false, kitItems: [] });
@@ -109,9 +111,9 @@ export function EquipmentForm({ initial, onDone, onPrint }: { initial?: Draft; o
       <Field label="…ou nouvelle catégorie"><input value={newCat} onChange={(x) => setNewCat(x.target.value)} placeholder="ex. Son, Lumière, Micro" /></Field>
       {newCat.trim() && (
         <Field label="Sous-catégorie de">
-          <select value={newParent} onChange={(x) => setNewParent(x.target.value)} aria-label="Catégorie principale de la nouvelle catégorie">
+          <select value={newParent} onChange={(x) => setNewParent(x.target.value)} aria-label="Catégorie au-dessus de la nouvelle catégorie">
             <option value="">— aucune (catégorie principale) —</option>
-            {mainCategories(cats).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            <CategoryOptions cats={cats} />
           </select>
         </Field>
       )}
@@ -173,7 +175,7 @@ export function EquipmentForm({ initial, onDone, onPrint }: { initial?: Draft; o
         <datalist id="units-list">{['pièce', 'kg', 'm', 'm²', 'litre', 'rouleau', 'boîte', 'set'].map((u) => <option key={u} value={u} />)}</datalist></Field>
       <Field label="Rangé par (nombre par caisse, pour le transport)"><NumInput step="1" min={0} value={e.packedPer || 0} onChange={(n) => set('packedPer', n > 1 ? Math.round(n) : undefined)} aria-label="Rangé par" /></Field>
       <Field label="Pays d'origine (carnet ATA)"><input value={e.originCountry || ''} maxLength={2} onChange={(x) => set('originCountry', x.target.value.toUpperCase() || undefined)} placeholder="CN, US, DE…" /></Field>
-      <Field label="Groupe par défaut dans un projet"><input value={e.defaultGroup || ''} onChange={(x) => set('defaultGroup', x.target.value || undefined)} placeholder="Son, Lumière, Vidéo…" /></Field>
+      <Field label="Groupe par défaut dans un projet"><input value={e.defaultGroup || ''} onChange={(x) => set('defaultGroup', x.target.value || undefined)} placeholder="vide = sa catégorie principale (Son, Lumière…)" /></Field>
       {!lockPrices && <Field label="Prix cible interne (€, informatif)"><NumInput value={e.targetPrice || 0} onChange={(n) => set('targetPrice', n || undefined)} aria-label="Prix cible" /></Field>}
       {e.kind === 'vente' && <Field label="Stock critique (seuil de réapprovisionnement)"><NumInput step="1" min={0} value={e.criticalStock || 0} onChange={(n) => set('criticalStock', n || undefined)} aria-label="Stock critique" /></Field>}
       {(settings.factorGroups || []).length > 0 && e.kind !== 'vente' && (
@@ -353,8 +355,15 @@ export function EquipmentForm({ initial, onDone, onPrint }: { initial?: Draft; o
 export default function EquipmentList() {
   const nav = useNavigate();
   const me = useUser();
-  const { equipment, res, depots } = useAvailability();
+  const { equipment, res, depots, units } = useAvailability();
   const [depot, setDepot] = useFilter('materiel.depot', '');
+  const owners = useSettings().owners || [];
+  const [owner, setOwner] = useFilter('materiel.owner', '');
+  // niveau principal choisi ; sinon automatique : par propriétaire s'il y en a, sinon par dépôt s'il y en a plusieurs
+  const [masterPick, setMasterKind] = useFilter<MasterKind | ''>('materiel.master', '');
+  const masterKind: MasterKind = masterPick || (owners.length ? 'proprietaire' : depots.length > 1 ? 'depot' : 'aucun');
+  /** l'article a-t-il des pièces de ce propriétaire (« moi » = les miennes) ? */
+  const ownedBy = (e: Equipment, o: string) => !o || (!isVirtualKit(e) && !e.accessoryOnly && ownedQty(stockLots(e, units, depots), o === 'moi' ? undefined : o) > 0);
   const cats = useLiveQuery(() => db.categories.toArray(), []) || [];
   const [q, setQ] = useFilter('materiel.q', '', hashParam('q'));
   const [cat, setCat] = useFilter('materiel.cat', '');
@@ -382,6 +391,7 @@ export default function EquipmentList() {
     inCategory(cats, e.categoryId, cat) &&
     (!tag || e.tags?.includes(tag)) &&
     inDepot(e, depot, depots, res) &&
+    ownedBy(e, owner) &&
     [e.name, e.brand, e.model, e.summary, e.code, e.barcode, ...(e.tags || [])].join(' ').toLowerCase().includes(q.toLowerCase()));
   const toggle = (id: string) => { const n = new Set(selected); if (n.has(id)) n.delete(id); else n.add(id); setSelected(n); };
 
@@ -408,6 +418,13 @@ export default function EquipmentList() {
             <select value={depot} onChange={(e) => setDepot(e.target.value)} aria-label="Filtrer par dépôt">
               <option value="">Tous les dépôts</option>
               {depots.map((dp) => <option key={dp.id} value={dp.id}>{dp.name}</option>)}
+            </select>
+          )}
+          {owners.length > 0 && (
+            <select value={owner} onChange={(e) => setOwner(e.target.value)} aria-label="Filtrer par propriétaire" title="Ton matériel ou celui d'un propriétaire">
+              <option value="">Tous les propriétaires</option>
+              <option value="moi">Mon matériel</option>
+              {owners.map((o) => <option key={o.id} value={o.id}>Matériel de {o.name}</option>)}
             </select>
           )}
           {allTags.length > 0 && (
@@ -451,6 +468,15 @@ export default function EquipmentList() {
             <button className="secondary small" onClick={() => setSelected(new Set())}>Désélectionner</button>
           </div>
         )}
+        <div className="equip-body">
+        <CategoryBrowser cats={cats} kind={masterKind} setKind={(k) => { setMasterKind(k); setOwner(''); setDepot(''); }}
+          items={equipment.filter((e) => !!e.archived === showArchived && !!e.accessoryOnly === showAcc)}
+          masters={masterKind === 'proprietaire' ? [{ id: 'moi', name: 'Mon matériel' }, ...owners.map((o) => ({ id: o.id, name: o.name }))] : masterKind === 'depot' ? depots.map((d) => ({ id: d.id, name: d.name })) : []}
+          inMaster={(e, m) => (masterKind === 'proprietaire' ? ownedBy(e, m) : inDepot(e, m, depots, res))}
+          master={masterKind === 'proprietaire' ? owner : masterKind === 'depot' ? depot : ''}
+          setMaster={(m) => { if (masterKind === 'proprietaire') setOwner(m); else if (masterKind === 'depot') setDepot(m); }}
+          cat={cat} setCat={setCat} />
+        <div className="equip-main">
         {filtered.length === 0 ? <Empty>Aucun article. Crée-en un ou importe ton catalogue (menu Import).</Empty> : (
           <div className="table-wrap">
             <table className="list">
@@ -496,6 +522,8 @@ export default function EquipmentList() {
             </table>
           </div>
         )}
+        </div>
+        </div>
       </div>
       {creating && <Modal title="Nouvel article" onClose={() => setCreating(false)} wide><EquipmentForm onDone={() => setCreating(false)} onPrint={setPrintId} /></Modal>}
       {printId && <PrintLabelModal equipmentId={printId} onClose={() => setPrintId(null)} />}
@@ -540,6 +568,10 @@ function BulkEdit({ ids, onClose }: { ids: string[]; onClose: (done: boolean) =>
   const [addTags, setAddTags] = useState<string[]>([]);
   const [removeTags, setRemoveTags] = useState<string[]>([]);
   const [msg, setMsg] = useState('');
+  // propriétaire : les pièces de « from » passent à « to » (lieu inchangé)
+  const owners = useSettings().owners || [];
+  const [ownFrom, setOwnFrom] = useState('*');
+  const [ownTo, setOwnTo] = useState('');
   const norm = (k: BulkKey, e: Equipment): unknown => {
     const v = (e as unknown as Record<string, unknown>)[k];
     if (k === 'kind') return v || 'location';
@@ -563,7 +595,7 @@ function BulkEdit({ ids, onClose }: { ids: string[]; onClose: (done: boolean) =>
   const str = (k: BulkKey) => { const g = get(k); return g.mixed ? '' : String(g.value ?? ''); };
 
   const rowProps = (k: BulkKey) => ({ changed: on.has(k), mixed: !on.has(k) && common(k).mixed, onToggle: (c: boolean) => (c ? set(k, get(k).mixed ? norm(k, items[0]) : get(k).value) : reset(k)) });
-  const changes = on.size + customOn.size + (pct ? 1 : 0) + addTags.length + removeTags.length;
+  const changes = on.size + customOn.size + (pct ? 1 : 0) + addTags.length + removeTags.length + (ownTo ? 1 : 0);
 
   return (
     <Modal title={`Modifier ${ids.length} article(s)`} onClose={() => onClose(false)} wide>
@@ -591,7 +623,9 @@ function BulkEdit({ ids, onClose }: { ids: string[]; onClose: (done: boolean) =>
           await save(db.equipment, next);
           n++;
         }
-        setMsg(`${n} article(s) mis à jour.`);
+        let moved = 0;
+        if (ownTo) moved = await reassignOwner(ids, ownFrom === '*' ? '*' : ownFrom === 'moi' ? undefined : ownFrom, ownTo === 'moi' ? undefined : ownTo);
+        setMsg(`${n} article(s) mis à jour.${ownTo ? ` ${moved} pièce(s) ont changé de propriétaire.` : ''}`);
         setTimeout(() => onClose(true), 700);
       }}>
         <p className="muted field full" style={{ margin: 0 }}>Les informations identiques pour les {ids.length} articles sont pré-remplies. Seules les informations cochées (modifiées) sont appliquées ; le reste ne change pas.</p>
@@ -633,6 +667,24 @@ function BulkEdit({ ids, onClose }: { ids: string[]; onClose: (done: boolean) =>
             <option value="non">Non (proposé dans les projets)</option><option value="oui">Oui (archivé)</option>
           </select>
         </BulkRow>
+        {owners.length > 0 && (
+          <div className="field full bulk-owner">
+            <span>Propriétaire (le lieu de chaque pièce ne change pas)</span>
+            <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+              <select value={ownFrom} onChange={(e) => setOwnFrom(e.target.value)} aria-label="Pièces de">
+                <option value="*">Tout le stock</option>
+                <option value="moi">Mes pièces</option>
+                {owners.map((o) => <option key={o.id} value={o.id}>Les pièces de {o.name}</option>)}
+              </select>
+              <span>passent à</span>
+              <select value={ownTo} onChange={(e) => setOwnTo(e.target.value)} aria-label="Nouveau propriétaire">
+                <option value="">— inchangé —</option>
+                <option value="moi">Moi</option>
+                {owners.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+              </select>
+            </div>
+          </div>
+        )}
         <Field label="Ajouter des étiquettes"><TagInput value={addTags} onChange={setAddTags} suggestions={tagsInSel} /></Field>
         {tagsInSel.length > 0 && (
           <div className="field">

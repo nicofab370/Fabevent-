@@ -6,7 +6,7 @@ import { appBaseUrl, db } from '../db';
 import { mailtoUrl } from '../email';
 import { fillVars, mailServer, newToken, replyAddress, requestLink, sendMail, templatesFor, type MailServer } from '../mailer';
 import { requestLogin } from '../serverAuth';
-import { placeAddress, placeName, projectPerson, spotOf } from '../places';
+import { placeAddress, placeLinks, placeLinksText, placeName, projectPerson, spotOf } from '../places';
 import type { Contact, CrewAssignment, CrewRequest, Person, Project, Settings, Subproject } from '../types';
 import { RESERVING } from '../types';
 import { buildIcs, crewCostProfile, crewCostShown, crewWindow, fmtRange, money, nowIso, patch, save } from '../utils';
@@ -47,6 +47,16 @@ function placeOf(project: Project, sp: Subproject | undefined, contacts: Contact
   const spot = spotOf(venue, sp?.spotId || project.spotId);
   return { lieu: sp?.venue || placeName(venue, spot) || project.venue || '', adresse: placeAddress(venue, spot) };
 }
+
+/** Plans d'accès (lieu, parking, entrée artistes…) en texte, pour les mails aux techniciens. */
+function plansOf(project: Project, sp: Subproject | undefined, contacts: Contact[], settings: Settings) {
+  const venue = contacts.find((c) => c.id === project.venueId);
+  return placeLinksText(placeLinks(project, venue, spotOf(venue, sp?.spotId || project.spotId), settings.customFields));
+}
+/** ajoute les plans à la liste des postes si le modèle de mail n'a pas la variable {plans} */
+const withPlans = (postes: string, plans: string, body: string) => (plans && !body.includes('{plans}') ? `${postes}
+
+${plans}` : postes);
 
 const postLine = (p: { function: string; start: string; end: string; place?: string }) => `- ${p.function} : ${fmtRange(p.start, p.end)}${p.place ? ` (${p.place})` : ''}`;
 const first = (name: string) => name.split(' ')[0];
@@ -128,7 +138,8 @@ function AskModal({ projectId, crewIds, onClose }: { projectId: string; crewIds:
   const varsFor = (p: Person, link: string) => {
     const pl = chosen.map((c) => ({ function: c.function, start: c.start, end: c.end, place: subMap.get(c.subprojectId)?.name }));
     const pr = placeFor(chosen[0]);
-    return { prenom: first(p.name), projet: project.name, lieu: pr.lieu, adresse: pr.adresse, dates: fmtRange(project.start, project.end), societe: settings.company.name, postes: pl.map(postLine).join('\n'), lien: link };
+    const plans = plansOf(project, subMap.get(chosen[0]?.subprojectId || ''), d.contacts, settings);
+    return { prenom: first(p.name), projet: project.name, lieu: pr.lieu, adresse: pr.adresse, dates: fmtRange(project.start, project.end), societe: settings.company.name, postes: withPlans(pl.map(postLine).join('\n'), plans, body), plans, lien: link };
   };
 
   const send = async () => {
@@ -233,8 +244,10 @@ function DetailsMail({ projectId, personId, onClose }: { projectId: string; pers
   const vars = {
     prenom: first(person.name), projet: project.name, lieu: pr.lieu, adresse: pr.adresse, dates: fmtRange(project.start, project.end), societe: settings.company.name,
     postes: lines.join('\n') + (project.notes ? `\n\nInfos : ${project.notes}` : ''), contact: onSite ? `${onSite.name}${onSite.phone ? ' — ' + onSite.phone : ''}` : '',
+    plans: plansOf(project, subMap.get(mine[0]?.subprojectId || ''), d.contacts, settings),
   };
   const t = templatesFor(settings, 'confirmation')[0];
+  vars.postes = withPlans(vars.postes, vars.plans, t.body);
   const ics = () => {
     const base = appBaseUrl(settings);
     return buildIcs(`${project.name} — ${person.name}`, mine.map((c) => {

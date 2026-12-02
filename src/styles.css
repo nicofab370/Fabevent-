@@ -781,7 +781,6 @@ tr.post-open td:first-child { box-shadow: inset 4px 0 0 #d97706; }
 .cat-node { border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; }
 .cat-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .cat-row + .cat-row { margin-top: 6px; }
-.cat-row.sub { padding-left: 18px; }
 .cat-row .cat-name { flex: 1 1 160px; min-width: 0; }
 .cat-row .cat-letter { width: 56px; }
 .cat-row select { width: auto; }
@@ -1170,3 +1169,66 @@ label.file-btn { display: inline-flex; align-items: center; gap: 6px; cursor: po
 .server-admin .toolbar input { flex: 1; min-width: 180px; }
 .server-admin .sa-member { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 4px 0; }
 .server-admin .sa-member > span:first-child { min-width: 240px; flex: 1; }
+/* import Rentman : listes de choix compactes */
+.rentman-preview .toolbar select, .rentman-preview .toolbar input[type=date] { width: auto; }
+.rentman-preview .rm-assigned { font-size: 12px; color: var(--accent); }
+.owner-batch select { width: auto; }
+
+/* Connecter une IA (jetons MCP) */
+.ai-connect .ai-copy { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 6px 0 10px; }
+.ai-connect .ai-copy code { flex: 1 1 260px; min-width: 0; overflow-wrap: anywhere; padding: 6px 8px; background: var(--soft); border: 1px solid var(--border); border-radius: 6px; font-size: 12px; }
+.ai-connect .ai-fresh { margin-bottom: 12px; }
+
+/* Liste des projets : vues rapides et « à faire » */
+.project-views { margin-bottom: 4px; }
+.project-views .seg { flex-wrap: wrap; }
+.seg .seg-n { font-weight: 400; opacity: .75; margin-left: 2px; }
+.project-count { margin: 4px 0 8px; font-size: 13px; }
+.project-todo .avail { display: block; white-space: nowrap; }
+
+/* Décaler le projet */
+.shift-subs { display: flex; flex-direction: column; gap: 6px; }
+.shift-sub { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: 10px; row-gap: 2px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; color: var(--text); font-size: 13px; cursor: pointer; }
+.shift-sub.on { border-color: var(--accent); }
+.shift-sub input { width: auto; margin: 0; grid-row: span 2; }
+.shift-sub-name { font-weight: 600; }
+.shift-sub-dates { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; }
+.shift-summary { margin: 0; }
+/* catégories en arbre (tous niveaux) */
+.cat-tree { gap: 4px; }
+.cat-tree .cat-row + .cat-row { margin-top: 0; }
+.cat-tree .cat-row { padding-top: 4px; padding-bottom: 4px; border-bottom: 1px solid var(--border); }
+.cat-row .cat-fold { width: 28px; padding: 2px; justify-content: center; }
+.cat-row .cat-move { max-width: 220px; }
+.cat-row .cat-count { min-width: 80px; font-size: 12px; }
+
+/* Matériel : panneau « Parcourir » (niveau principal propriétaire / dépôt, puis catégories à tous les niveaux) */
+.equip-body { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 14px; align-items: start; }
+.equip-main { min-width: 0; }
+.cat-browser { border: 1px solid var(--border); border-radius: 10px; padding: 8px; position: sticky; top: 8px; max-height: calc(100vh - 32px); overflow: auto; }
+.cb-head { display: flex; flex-direction: column; gap: 6px; margin-bottom: 6px; }
+.cb-head select { width: 100%; font-size: 13px; }
+.cb-tree { display: flex; flex-direction: column; }
+.cb-node { display: flex; align-items: center; gap: 4px; width: 100%; text-align: left; background: none; border: 0; border-radius: 6px; padding: 5px 8px; color: var(--text); font-weight: 400; font-size: 13px; min-height: 0; }
+.cb-node:hover { background: var(--soft); }
+.cb-node.on { background: var(--accent); color: var(--accent-ink); }
+.cb-node.cb-master { font-weight: 700; }
+.cb-arrow { width: 12px; flex: none; opacity: .7; }
+.cb-n { margin-left: auto; font-size: 12px; opacity: .7; padding-left: 6px; }
+@media (max-width: 900px) {
+  .equip-body { grid-template-columns: 1fr; }
+  .cat-browser { position: static; max-height: 260px; }
+}
+/* champs « Lieu » : saisie avec lien Maps, liste de plans d'un projet */
+.place-field { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.place-field input { flex: 1; min-width: 0; }
+.place-field textarea { flex: 1 1 100%; }
+.place-field a { white-space: nowrap; }
+.place-links { list-style: none; padding: 0; margin: 6px 0; display: flex; flex-direction: column; gap: 4px; }
+.subrent-tag .badge { font-size: 10px; }
+.subrent-calc td { padding: 4px 8px; }
+.subrent-tag .ko, .subrent-calc .ko { color: var(--danger); }
+/* Parcourir : cibles assez grandes au doigt (la règle .cb-node plus haut remet min-height à 0) */
+@media screen and (pointer: coarse), screen and (max-width: 820px) {
+  .cb-node { min-height: 44px; }
+}

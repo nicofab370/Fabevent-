@@ -63,6 +63,7 @@ async function seedAll() {
     customFields: [
       { id: 'cf-repas', label: 'Repas fourni', entity: 'projet', type: 'oui_non' }, { id: 'cf-acces', label: 'Accès livraison', entity: 'projet', type: 'texte' },
       { id: 'cf-proba', label: 'Probabilité', entity: 'projet', type: 'liste', choices: ['Faible', 'Moyenne', 'Forte'], inList: true },
+      { id: 'cf-parking', label: 'Parking', entity: 'projet', type: 'lieu' }, { id: 'cf-artistes', label: 'Entrée artistes', entity: 'contact', type: 'lieu' },
     ],
     invoiceMoments: DEFAULT_MOMENTS,
     insurancePct: 0,
@@ -470,7 +471,8 @@ async function seedAll() {
     tags: ['Corporate'], insurancePct: 3,
     noteList: [{ id: uid(), title: 'Accès et parking', text: 'Déchargement par la cour arrière, badge à retirer à l\'accueil.', on: ['devis', 'bon_sortie', 'feuille_route'] }],
   });
-  await db.projects.update(pFest, { deposit: { amount: 1500, status: 'demandee' }, custom: { 'cf-repas': true, 'cf-acces': 'Entrée nord, quai 2', 'cf-proba': 'Forte' } });
+  await db.contacts.update(cBoverie, { custom: { 'cf-artistes': 'https://www.google.com/maps/search/?api=1&query=Quai+de+la+Boverie+Li%C3%A8ge' } });
+  await db.projects.update(pFest, { deposit: { amount: 1500, status: 'demandee' }, custom: { 'cf-repas': true, 'cf-acces': 'Entrée nord, quai 2', 'cf-proba': 'Forte', 'cf-parking': '50.6347, 5.5807', 'cf-parking:note': 'Barrière : code 2580. Hauteur maximale 2,10 m, camion sur le quai.' } });
   // Services du client : le Marché de Noël est suivi par Julie (Événements), le Salon par Marc
   for (const p of await db.projects.where({ clientId: cNamur }).toArray()) {
     const pid = p.contactPerson === 'Julie Martin' ? 'pers-julie' : p.contactPerson === 'Marc Lambert' ? 'pers-marc' : undefined;

@@ -1,6 +1,6 @@
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { createHash, createHmac } from 'node:crypto';
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -13,6 +13,19 @@ const hasPhp = spawnSync('php', ['-v']).status === 0;
 const port = 5600 + Math.floor(Math.random() * 300);
 const root = `http://127.0.0.1:${port}`;
 let php: ChildProcess;
+let fakeRentman: ChildProcess;
+/** faux Rentman (API v3) pour api/rentman.php : jeton « bon-jeton » */
+const rmPort = port + 400;
+const FAKE_RENTMAN = `<?php
+$p = parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH);
+if ($p === '/files/1.pdf') { header('Content-Type: application/pdf'); echo '%PDF-test'; exit; }
+header('Content-Type: application/json');
+if (($_SERVER['HTTP_AUTHORIZATION'] ?? '') !== 'Bearer bon-jeton') { http_response_code(401); echo '{}'; exit; }
+$off = (int)($_GET['offset'] ?? 0);
+if ($p === '/contacts') echo json_encode(['data' => $off ? [] : [['id' => 1, 'displayname' => 'Client A', 'limit' => (int)$_GET['limit']]]]);
+elseif ($p === '/crew') { http_response_code(403); echo '{}'; }
+else echo json_encode(['data' => []]);
+`;
 let data = '';
 
 /** Petit navigateur : garde les cookies reçus (session FabEvent). */
@@ -56,10 +69,13 @@ describe.skipIf(!hasPhp)('serveur FabEvent autonome (auth.php + sync.php)', () =
 
   beforeAll(async () => {
     data = mkdtempSync(join(tmpdir(), 'fabsync-'));
-    php = spawn('php', ['-S', `127.0.0.1:${port}`, '-t', resolve('server')], { env: { ...process.env, FABEVENT_DATA: data }, stdio: 'ignore' });
+    const fake = join(data, 'faux-rentman.php');
+    writeFileSync(fake, FAKE_RENTMAN);
+    fakeRentman = spawn('php', ['-S', `127.0.0.1:${rmPort}`, fake], { stdio: 'ignore' });
+    php = spawn('php', ['-S', `127.0.0.1:${port}`, '-t', resolve('server')], { env: { ...process.env, FABEVENT_DATA: data, FABEVENT_RENTMAN_API: `http://127.0.0.1:${rmPort}` }, stdio: 'ignore' });
     for (let i = 0; i < 50; i++) { try { await fetch(`${root}/diag.php`); break; } catch { await new Promise((r) => setTimeout(r, 100)); } }
   });
-  afterAll(() => { php?.kill(); });
+  afterAll(() => { php?.kill(); fakeRentman?.kill(); });
 
   it('refuse sans connexion', async () => {
     expect((await new Agent().sync('ping', undefined, '&ws=principal')).status).toBe(401);
@@ -134,10 +150,12 @@ describe.skipIf(!hasPhp)('serveur FabEvent autonome (auth.php + sync.php)', () =
     const u = '2030-02-01T10:00:00Z';
     const put = (t: string, d: Record<string, unknown>) => ({ t, id: String(d.id), d: { ...d, updatedAt: u }, u });
     await collegue.sync('push', { ws: 'principal', changes: [
-      put('settings', { id: 'main', company: { name: 'FABRI' } }),
+      put('settings', { id: 'main', company: { name: 'FABRI' }, customFields: [
+        { id: 'cf-park', label: 'Parking', entity: 'projet', type: 'lieu' }, { id: 'cf-art', label: 'Entrée artistes', entity: 'contact', type: 'lieu' },
+        { id: 'cf-txt', label: 'Repas', entity: 'projet', type: 'texte' }] }),
       put('people', { id: 'tech1', name: 'Sam Agenda', calToken: 'AGENDAtoken12345678' }),
-      put('contacts', { id: 'lieu1', company: 'Parc de la Boverie', address: 'Parc de la Boverie 3', postalCode: '4020', city: 'Liège' }),
-      put('projects', { id: 'pr1', name: 'Festival', status: 'option', venueId: 'lieu1', travelMinutes: 30 }),
+      put('contacts', { id: 'lieu1', company: 'Parc de la Boverie', address: 'Parc de la Boverie 3', postalCode: '4020', city: 'Liège', custom: { 'cf-art': '50.63, 5.57' } }),
+      put('projects', { id: 'pr1', name: 'Festival', status: 'option', venueId: 'lieu1', travelMinutes: 30, custom: { 'cf-park': 'https://maps.app.goo.gl/abc', 'cf-park:note': 'Code 4321', 'cf-txt': 'oui' } }),
       put('subprojects', { id: 'sp1', projectId: 'pr1', name: 'Grande scène', status: 'option' }),
       put('subprojects', { id: 'sp2', projectId: 'pr1', name: 'Annulée', status: 'annule' }),
       put('crew', { id: 'cr1', projectId: 'pr1', subprojectId: 'sp1', personId: 'tech1', function: 'Régisseur son', start: '2030-07-10T08:00', end: '2030-07-10T23:00', travel: true }),
@@ -154,6 +172,10 @@ describe.skipIf(!hasPhp)('serveur FabEvent autonome (auth.php + sync.php)', () =
     expect(c.text).toContain('DTSTART;TZID=Europe/Brussels:20300710T073000'); // trajet de 30 min compris
     expect(c.text).toContain('LOCATION:Parc de la Boverie\\, Parc de la Boverie 3\\, 4020\\, Liège');
     expect(c.text.match(/BEGIN:VEVENT/g)).toHaveLength(1); // annulé, provisoire et poste d'un autre exclus
+    // plans d'accès : le lieu, le champ « Lieu » du projet (lien gardé) et celui de la fiche du lieu (coordonnées)
+    expect(c.text).toContain("Plans d'accès :\\n- Lieu : https://www.google.com/maps/search/?api=1&query=Parc%20de%20la%20Boverie%203%2C%204020%2C%20Li%C3%A8ge");
+    expect(c.text).toContain('\\n- Parking : https://maps.app.goo.gl/abc\\n  Code 4321\\n- Entrée artistes : https://www.google.com/maps/search/?api=1&query=50.63%2C%205.57');
+    expect(c.text).not.toContain('Repas');
     await collegue.sync('push', { ws: 'principal', changes: [put('subprojects', { id: 'sp1', projectId: 'pr1', name: 'Grande scène', status: 'confirme' })].map((x) => ({ ...x, u: '2030-02-02T10:00:00Z', d: { ...x.d, updatedAt: '2030-02-02T10:00:00Z' } })) });
     c = await get();
     expect(c.text).toContain('SUMMARY:Régisseur son — Festival');
@@ -261,10 +283,105 @@ describe.skipIf(!hasPhp)('serveur FabEvent autonome (auth.php + sync.php)', () =
     expect(after.json.bases).toEqual([]);
     expect((await boss.auth('admin_bases')).json.bases.some((b: { ws: string }) => b.ws === 'paul')).toBe(false);
   });
+  it('import Rentman (rentman.php) : clé vérifiée puis gardée sur le serveur, jamais renvoyée ; lecture page par page', async () => {
+    const boss = await nico2();
+    const rm = (action: string, body?: unknown, params = '') => boss.req('rentman.php', action, body, '&ws=principal' + params);
+    expect((await new Agent().req('rentman.php', 'status', undefined, '&ws=principal')).status).toBe(401);
+    expect((await rm('status')).json).toMatchObject({ ok: true, configured: false });
+    expect((await rm('get', undefined, '&path=contacts')).json.error).toBe('no_key');
+    expect((await rm('key', { ws: 'principal', key: 'mauvais' })).json.error).toBe('refused');
+    expect((await rm('key', { ws: 'principal', key: 'bon-jeton' })).status).toBe(200);
+    const st = await rm('status');
+    expect(st.json.configured).toBe(true);
+    expect(JSON.stringify(st.json)).not.toContain('bon-jeton');
+    const page = await rm('get', undefined, '&path=contacts&offset=0');
+    expect(page.json).toMatchObject({ status: 200, data: [{ id: 1, displayname: 'Client A', limit: 300 }] });
+    expect((await rm('get', undefined, '&path=crew')).json.status).toBe(403); // droits de la clé : collection ignorée
+    expect((await rm('get', undefined, '&path=../users')).status).toBe(400); // seulement les collections Rentman connues
+    const f = await fetch(`${root}/rentman.php?action=file&ws=principal&url=${encodeURIComponent(`http://127.0.0.1:${rmPort}/files/1.pdf`)}`, { headers: { Cookie: [...boss.jar].map(([k, v]) => `${k}=${v}`).join('; ') } });
+    expect(await f.text()).toBe('%PDF-test');
+    expect((await rm('file', undefined, '&url=' + encodeURIComponent('https://exemple.org/x'))).status).toBe(400); // pas un autre site
+    expect((await rm('forget', { ws: 'principal' })).status).toBe(200);
+    expect((await rm('status')).json.configured).toBe(false);
+  });
   it('recherche par n° de TVA (lookup.php) : réservée aux comptes connectés, n° vérifié', async () => {
     expect((await new Agent().req('lookup.php', 'x', undefined, '&vat=BE0417497106')).status).toBe(401);
     const r = await collegue.req('lookup.php', 'x', undefined, '&ws=principal&vat=abc');
     expect(r.status).toBe(400);
+  });
+  it('serveur MCP (mcp.php) : jeton par base, lecture, écriture synchronisée, lecture seule respectée, secrets jamais lus', async () => {
+    const boss = await nico2();
+    const mg = (action: string, body?: unknown) => boss.req('mcp.php', action, body, '&ws=principal');
+    expect((await new Agent().req('mcp.php', 'tokens', undefined, '&ws=principal')).status).toBe(401);
+    const rw = (await mg('create', { ws: 'principal', label: 'Claude', write: true })).json.token as string;
+    const ro = (await mg('create', { ws: 'principal', label: 'Lecture', write: false })).json.token as string;
+    expect(rw).toMatch(/^fem_[a-f0-9]{48}$/);
+    const list = await mg('tokens');
+    expect(list.json.tokens.map((t: { label: string }) => t.label)).toEqual(['Claude', 'Lecture']);
+    expect(JSON.stringify(list.json)).not.toContain(rw);
+
+    // données de la base, envoyées comme par un appareil
+    const u = '2031-01-01T00:00:00.000Z'; // après les fiches des tests précédents
+    const sync = await nico2();
+    await sync.sync('push', { ws: 'principal', changes: [
+      { t: 'categories', id: 'cat-lum', d: { id: 'cat-lum', name: 'Lumière' }, u },
+      { t: 'categories', id: 'cat-par', d: { id: 'cat-par', name: 'Projecteurs', parentId: 'cat-lum' }, u },
+      { t: 'equipment', id: 'eq-par', d: { id: 'eq-par', name: 'PAR LED', quantity: 10, dailyPrice: 12, isKit: false, kitItems: [], categoryId: 'cat-par' }, u },
+      { t: 'contacts', id: 'c-1', d: { id: 'c-1', type: 'client', company: 'Mairie de Namur', city: 'Namur' }, u },
+      { t: 'people', id: 'pe-1', d: { id: 'pe-1', name: 'Emma', dailyRate: 300, external: false, sheetToken: 'secret-fiche' }, u },
+      { t: 'projects', id: 'p-1', d: { id: 'p-1', number: 'P-2030-001', name: 'Festival', status: 'confirme', start: '2030-06-10T08:00', end: '2030-06-12T23:00', discount: 0, clientId: 'c-1' }, u },
+      { t: 'subprojects', id: 'sp-1', d: { id: 'sp-1', projectId: 'p-1', name: 'Principal', status: 'confirme', start: '2030-06-10T08:00', end: '2030-06-12T23:00', order: 0 }, u },
+      { t: 'lines', id: 'l-1', d: { id: 'l-1', projectId: 'p-1', subprojectId: 'sp-1', equipmentId: 'eq-par', name: 'PAR LED', qty: 6, unitPrice: 12, discount: 0, order: 0 }, u },
+      { t: 'settings', id: 'main', d: { id: 'main', crewFunctions: [{ name: 'Technicien son', dayRate: 350 }], counters: {} }, u },
+    ] });
+
+    const call = async (tok: string, body: unknown, viaUrl = false) => {
+      const r = await fetch(`${root}/mcp.php${viaUrl ? `?key=${tok}` : ''}`, { method: 'POST', body: JSON.stringify(body), headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', ...(viaUrl ? {} : { Authorization: `Bearer ${tok}` }) } });
+      return { status: r.status, json: r.status === 202 ? null : await r.json() };
+    };
+    let n = 0;
+    const tool = async (tok: string, name: string, args: Record<string, unknown> = {}) => {
+      const r = await call(tok, { jsonrpc: '2.0', id: ++n, method: 'tools/call', params: { name, arguments: args } });
+      const res = r.json.result;
+      return { error: res.isError as boolean, text: res.content[0].text as string, data: res.isError ? null : JSON.parse(res.content[0].text) };
+    };
+
+    expect((await call('fem_' + '0'.repeat(48), { jsonrpc: '2.0', id: 1, method: 'initialize' })).status).toBe(401);
+    const init = await call(rw, { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '1' } } });
+    expect(init.json.result).toMatchObject({ protocolVersion: '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'fabevent' } });
+    expect((await call(rw, { jsonrpc: '2.0', method: 'notifications/initialized' })).status).toBe(202);
+    const names = (await call(rw, { jsonrpc: '2.0', id: 2, method: 'tools/list' })).json.result.tools.map((t: { name: string }) => t.name);
+    expect(names).toEqual(expect.arrayContaining(['chercher', 'projet', 'disponibilite', 'creer_projet', 'ajouter_materiel', 'ajouter_poste']));
+    const roNames = (await call(ro, { jsonrpc: '2.0', id: 3, method: 'tools/list' }, true)).json.result.tools.map((t: { name: string }) => t.name);
+    expect(roNames).not.toContain('creer_projet');
+
+    const found = await tool(ro, 'chercher', { texte: 'namur' });
+    expect(found.data.contacts.resultats[0]).toMatchObject({ id: 'c-1', societe: 'Mairie de Namur' });
+    expect(found.data.projets.resultats[0]).toMatchObject({ numero: 'P-2030-001', client: 'Mairie de Namur' });
+    expect((await tool(ro, 'disponibilite', { materiel: 'eq-par', du: '2030-06-11', au: '2030-06-11' })).data).toMatchObject({ stock: 10, disponible: 4 });
+    expect((await tool(ro, 'fiche', { type: 'equipe', id: 'pe-1' })).text).not.toContain('secret-fiche');
+    expect((await tool(ro, 'creer_projet', { nom: 'X', debut: '2030-01-01', fin: '2030-01-02' })).error).toBe(true);
+
+    const np = await tool(rw, 'creer_projet', { nom: 'Mariage Dupont', debut: '2030-06-11', fin: '2030-06-11', client_id: 'c-1', statut: 'option' });
+    expect(np.data.projet).toMatchObject({ numero: expect.stringMatching(/^P-\d{4}-\d{3}$/), debut: '2030-06-11T08:00', fin: '2030-06-11T23:00', client: 'Mairie de Namur' });
+    const add = await tool(rw, 'ajouter_materiel', { projet: np.data.projet.numero, materiel: 'eq-par', quantite: 6 });
+    expect(add.data).toMatchObject({ ajoute: true, prix_jour: 12, disponible_apres_ajout: -2, groupe: 'Lumière' }); // groupe du devis = catégorie principale
+    expect(add.data.attention).toContain('manque 2');
+    const post = await tool(rw, 'ajouter_poste', { projet: np.data.projet.id, fonction: 'technicien son', nombre: 2, technicien_id: 'pe-1' });
+    expect(post.data).toMatchObject({ ajoute: 2, fonction: 'Technicien son', tarif: 350 });
+    const detail = await tool(ro, 'projet', { projet: np.data.projet.id });
+    expect(detail.data.sous_projets[0].materiel[0]).toMatchObject({ nom: 'PAR LED', quantite: 6 });
+    expect(detail.data.sous_projets[0].postes.map((p: { technicien: string }) => p.technicien).sort()).toEqual(['Emma', 'À POURVOIR'].sort());
+
+    // ce que l'IA a créé arrive sur les appareils par la synchro
+    const pulled = (await sync.sync('pull', undefined, '&ws=principal&since=0')).json.changes as { t: string; d: { name?: string; status?: string; projectId?: string } }[];
+    expect(pulled.some((c) => c.t === 'projects' && c.d?.name === 'Mariage Dupont' && c.d.status === 'option')).toBe(true);
+    expect(pulled.filter((c) => c.t === 'crew' && c.d?.projectId === np.data.projet.id)).toHaveLength(2);
+
+    // jeton supprimé : plus d'accès
+    const id = list.json.tokens[0].id;
+    expect((await mg('revoke', { ws: 'principal', id })).status).toBe(200);
+    expect((await call(rw, { jsonrpc: '2.0', id: 9, method: 'tools/list' })).status).toBe(401);
   });
   it('déconnexion', async () => {
     await collegue.auth('logout', { ws: 'principal' });
