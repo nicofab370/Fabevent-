@@ -79,12 +79,20 @@ for (const v of viewports) {
 
   const report = [];
   let views = 0;
+  const print = (r) => {
+    console.log(`\n### [${v.name}] ${r.name}${r.pageOverflow > 1 ? ` — LA PAGE DÉFILE DE CÔTÉ (+${r.pageOverflow} px)` : ''}`);
+    for (const x of r.beyond.slice(0, 10)) console.log('  dépasse : ' + x);
+    for (const x of r.cut.slice(0, 6)) console.log('  texte coupé : ' + x);
+    for (const x of r.small.slice(0, 10)) console.log('  trop petit : ' + x);
+    for (const x of r.narrow.slice(0, 6)) console.log('  trop étroit : ' + x);
+    for (const x of r.err.slice(0, 5)) console.log('  ERREUR JS : ' + x.slice(0, 300));
+  };
   const check = async (name) => {
     views++;
     await page.waitForTimeout(350);
     const a = await audit();
     const err = errors.splice(0);
-    if (a.pageOverflow > 1 || a.beyond.length || a.small.length || a.narrow.length || a.cut.length || err.length) report.push({ name, ...a, err });
+    if (a.pageOverflow > 1 || a.beyond.length || a.small.length || a.narrow.length || a.cut.length || err.length) { report.push({ name, ...a, err }); print({ name, ...a, err }); }
   };
   const modalOpen = () => page.locator('.modal-bg, .fv-bg').count();
   const closeModals = async () => {
@@ -95,7 +103,8 @@ for (const v of viewports) {
     }
   };
   /** clique chaque bouton (sans risque) de la vue et audite la fenêtre qu'il ouvre */
-  const crawlButtons = async (name, reopen) => {
+  const crawlButtons = async (name, reopen) => { try { await crawl(name, reopen); } catch (e) { console.log(`  (exploration interrompue sur ${name} : ${e.message.split('\n')[0]})`); } };
+  const crawl = async (name, reopen) => {
     const seen = new Set();
     for (let i = 0; i < 60; i++) {
       const btns = page.locator('main button:visible, header button:visible');
@@ -115,6 +124,7 @@ for (const v of viewports) {
   const go = async (r) => { await page.goto(U + '#/' + r); await page.waitForTimeout(600); };
 
   for (const r of routes) {
+    console.log(`  … /${r}`);
     await go(r); await check('/' + r);
     // onglets internes de la page (boutons d'onglets)
     const tabs = page.locator('main .tabs button:visible, main [role=tab]:visible');
@@ -137,7 +147,7 @@ for (const v of viewports) {
     for (const [t] of details) {
       out[t] = await new Promise((res) => { const all = idb.transaction(t).objectStore(t).getAll(); all.onsuccess = () => res(all.result); });
     }
-    return Object.fromEntries(Object.entries(out).map(([t, rows]) => [t, rows.filter((x) => !x.deletedAt).slice(0, 40).map((x) => ({ id: x.id, type: x.type, kind: x.kind }))]));
+    return Object.fromEntries(Object.entries(out).map(([t, rows]) => [t, rows.filter((x) => !x.deletedAt).slice(0, 40).map((x) => ({ id: x.id, type: x.type, kind: x.kind, name: x.name }))]));
   }, details);
   const firstId = (table, route) => {
     const rows = ids[table] || [];
@@ -152,26 +162,16 @@ for (const v of viewports) {
     await crawlButtons(`fiche /${route}/:id`, () => go(`${route}/${id}`));
   }
   // projet : chaque onglet, chaque bouton
-  const projectId = (ids.projects || [])[0]?.id;
-  await go('projets'); await page.click('main >> text=Festival des Lumières >> visible=true'); await page.waitForSelector('.project-tabs');
-  const purl = page.url().split('#/')[1];
+  const projectId = (ids.projects || []).find((p) => p.name === 'Festival des Lumières')?.id || (ids.projects || [])[0]?.id;
+  const purl = 'projets/' + projectId;
+  await go(purl); await page.waitForSelector('.project-tabs', { timeout: 15000 });
   const ptabs = await page.locator('.project-tabs button').allInnerTexts();
   for (const t of ptabs.map((x) => x.trim())) {
     const open = async () => { await go(purl); await page.locator('.project-tabs button').filter({ hasText: t }).first().click(); await page.waitForTimeout(400); };
     await open(); await check('projet › ' + t);
     await crawlButtons('projet › ' + t, open);
   }
-  void projectId;
 
-  console.log(`\n== ${v.name} ==`);
-  for (const r of report) {
-    console.log(`\n### ${r.name}${r.pageOverflow > 1 ? ` — LA PAGE DÉFILE DE CÔTÉ (+${r.pageOverflow} px)` : ''}`);
-    for (const x of r.beyond.slice(0, 10)) console.log('  dépasse : ' + x);
-    for (const x of r.cut.slice(0, 6)) console.log('  texte coupé : ' + x);
-    for (const x of r.small.slice(0, 10)) console.log('  trop petit : ' + x);
-    for (const x of r.narrow.slice(0, 6)) console.log('  trop étroit : ' + x);
-    for (const x of r.err.slice(0, 5)) console.log('  ERREUR JS : ' + x.slice(0, 300));
-  }
   console.log(`\n${report.length} vue(s) avec des problèmes sur ${views} — ${v.name}`);
   totalProblems += report.length; totalViews += views;
   await ctx.close();
