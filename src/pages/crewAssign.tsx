@@ -113,7 +113,9 @@ export default function CrewAssignmentPage() {
   const days = new Map<string, CrewAssignment[]>();
   for (const c of posts) days.set(c.start.slice(0, 10), [...(days.get(c.start.slice(0, 10)) || []), c]);
   const functions = Array.from(new Set(ctx.allCrew.map((c) => c.function))).sort();
-  const openCount = ctx.allCrew.filter((c) => !c.personId && c.end >= now && RESERVING.includes(sMap.get(c.subprojectId)?.status || 'annule') && !pMap.get(c.projectId)?.isTemplate).length;
+  const openAll = ctx.allCrew.filter((c) => !c.personId && c.end >= now && RESERVING.includes(sMap.get(c.subprojectId)?.status || 'annule') && !pMap.get(c.projectId)?.isTemplate);
+  const openCount = openAll.length;
+  const laterOpen = openAll.filter((c) => c.start > until).length;
 
   return (
     <>
@@ -124,7 +126,8 @@ export default function CrewAssignmentPage() {
       </PageHead>
       <div className="info">
         Les postes se prévoient dans chaque projet (onglet <em>Équipe & transport → Postes à prévoir</em>). Ici, tu attribues les techniciens :
-        les disponibles d'abord, du moins cher au plus cher. {openCount} poste(s) à pourvoir au total.
+        les disponibles d'abord, du moins cher au plus cher. {openCount} poste(s) à venir à pourvoir au total
+        {laterOpen > 0 && <>, dont {laterOpen} après les {weeks} semaines affichées (choisis une période plus longue en haut)</>}.
       </div>
       <div className="toolbar">
         <label className="check-row"><input type="checkbox" checked={onlyOpen} onChange={(e) => setOnlyOpen(e.target.checked)} /> Seulement les postes à pourvoir <span className="muted">(décoche pour voir les postes pourvus et remplacer quelqu'un)</span></label>

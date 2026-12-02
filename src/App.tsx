@@ -136,8 +136,7 @@ export default function App() {
     '/penuries': [alerts.penuries, 'manques réels de matériel à venir'],
     '/comptabilite': [alerts.enRetard, 'factures en retard de paiement'],
     '/maintenance': [alerts.controles, 'contrôles périodiques à faire dans les 30 jours'],
-    '/equipe': [alerts.postes, 'postes prévus sans technicien'],
-    '/attribution': [alerts.postes, 'postes prévus sans technicien'],
+    '/attribution': [alerts.postes, 'postes à venir sans technicien'],
     '/taches': [alerts.taches, 'tâches en retard'],
     '/bons-de-commande': [alerts.bons, 'bons de commande à approuver'],
   };
