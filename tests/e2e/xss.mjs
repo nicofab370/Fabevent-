@@ -161,6 +161,18 @@ await step('le code injecté reste visible comme du texte (rien n’est avalé)'
   expect(/<img src=x onerror|<svg\/onload|<script>/.test(t), 'le texte piégé n’apparaît pas en clair');
 });
 
+await step('intégré dans un cadre d’un autre site (clickjacking) : FabEvent refuse de s’afficher', async () => {
+  const p2 = await ctx.newPage();
+  await p2.route('http://autre-site.invalid/', (r) => r.fulfill({ contentType: 'text/html', body: `<iframe src="${U}" width="800" height="600"></iframe>` }));
+  await p2.goto('http://autre-site.invalid/');
+  const f = p2.frames().find((x) => x.url().startsWith(U));
+  expect(f, 'cadre non chargé');
+  await f.waitForLoadState('load'); await p2.waitForTimeout(1500);
+  expect(await f.locator('.layout').count() === 0, 'l’application s’affiche dans le cadre');
+  expect((await f.locator('body').innerText()).includes('ne s\'affiche pas'), 'message absent');
+  await p2.close();
+});
+
 console.log(`\n${pass} réussi(s), ${fail} échec(s)`);
 if (hits.length) console.log('Codes exécutés :\n  ' + [...new Set(hits)].join('\n  '));
 await browser.close();

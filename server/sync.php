@@ -70,6 +70,10 @@ function base_gen(string $w): string {
 $GEN = base_gen($WSR);
 
 /** secrets d'un compte : jamais envoyés aux autres appareils, jamais modifiés par quelqu'un d'autre que son titulaire */
+/** tables réservées à l'administrateur (le magasinier les lit mais ne les écrit pas) */
+const ADMIN_ONLY = ['docs', 'costs', 'purchaseOrders', 'ownerPortals', 'people', 'crewRequests'];
+/** réglages que le magasinier peut changer (numérotation, étiquettes) ; tout le reste garde la version enregistrée */
+const STAFF_SETTINGS = ['counters', 'labelTemplates', 'labelDefault', 'labelHidden', 'qrLink'];
 const USER_SECRETS = ['passHash', 'salt', 'totpSecret', 'totpOn'];
 /**
  * Fiche « users » envoyée par un appareil, contrôlée avant d'être enregistrée (false = refusée) :
@@ -132,6 +136,17 @@ if ($action === 'push' && $_SERVER['REQUEST_METHOD'] === 'POST') {
             // la version la plus récente l'emporte
             if ($old !== false && strcmp((string)$old, $u) > 0) { $skipped++; continue; }
             $d = array_key_exists('d', $c) ? $c['d'] : null;
+            // ce que chaque rôle peut écrire : le sous-traitant ne modifie que sa propre fiche ; le magasinier ni les
+            // documents (factures…), ni les coûts, ni l'équipe, ni les réglages de la société (IBAN, gabarits, mails…)
+            if (!$ADMIN && ($t !== 'users' && (($U['role'] ?? '') !== 'warehouse' || in_array($t, ADMIN_ONLY, true)))) { $skipped++; continue; }
+            if ($t === 'settings' && !$ADMIN) {
+                $oldSet = $prev && $prev['data'] !== null ? json_decode((string)$prev['data'], true) : null;
+                if (!is_array($oldSet) || !is_array($d)) { $skipped++; continue; }
+                $keep = $oldSet;
+                foreach (STAFF_SETTINGS as $k) { if (array_key_exists($k, $d)) $keep[$k] = $d[$k]; else unset($keep[$k]); }
+                $keep['updatedAt'] = $d['updatedAt'] ?? ($oldSet['updatedAt'] ?? null);
+                $d = $keep;
+            }
             if ($t === 'users') {
                 $oldData = $prev && $prev['data'] !== null ? json_decode((string)$prev['data'], true) : null;
                 $d = user_push($id, $d, is_array($oldData) ? $oldData : null, $U, $ADMIN);

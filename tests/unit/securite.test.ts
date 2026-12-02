@@ -152,6 +152,31 @@ describe.skipIf(!hasPhp)('sécurité : tentatives d’attaque sur le serveur', (
     resetLimits();
   });
 
+  it('un magasinier ne change ni l’IBAN de la société, ni les gabarits, ni une facture, ni l’équipe', async () => {
+    const t1 = '2031-05-01T00:00:00.000Z', t2 = '2031-05-02T00:00:00.000Z';
+    await boss.sync('push', { ws: 'principal', changes: [
+      { t: 'settings', id: 'main', d: { id: 'main', company: { name: 'Fab', iban: 'BE68539007547034' }, counters: { 'F-2031': 3 }, updatedAt: t1 }, u: t1 },
+      { t: 'docs', id: 'fact-1', d: { id: 'fact-1', type: 'facture', number: 'F-1', total: 100, updatedAt: t1 }, u: t1 },
+      { t: 'people', id: 'tech-1', d: { id: 'tech-1', name: 'Tech', rate: 30, updatedAt: t1 }, u: t1 },
+    ] });
+    await mag.sync('push', { ws: 'principal', changes: [
+      { t: 'settings', id: 'main', d: { id: 'main', company: { name: 'Fab', iban: 'BE00 PIRATE' }, templates: { html: { layout: '<img src=x onerror=alert(1)>' } }, counters: { 'F-2031': 4 }, updatedAt: t2 }, u: t2 },
+      { t: 'docs', id: 'fact-1', d: { id: 'fact-1', type: 'facture', number: 'F-1', total: 1, updatedAt: t2 }, u: t2 },
+      { t: 'docs', id: 'fact-pirate', d: { id: 'fact-pirate', type: 'facture', number: 'F-999', updatedAt: t2 }, u: t2 },
+      { t: 'people', id: 'tech-1', d: { id: 'tech-1', name: 'Tech', rate: 300, updatedAt: t2 }, u: t2 },
+      { t: 'equipment', id: 'eq-mag', d: { id: 'eq-mag', name: 'Projecteur ajouté par le magasin', updatedAt: t2 }, u: t2 },
+    ] });
+    const all = await pull(boss);
+    const set = all.find((c) => c.t === 'settings')!.d;
+    expect(set.company.iban).toBe('BE68539007547034');
+    expect(set.templates).toBeUndefined();
+    expect(set.counters['F-2031']).toBe(4);          // la numérotation, elle, suit
+    expect(all.find((c) => c.id === 'fact-1')!.d.total).toBe(100);
+    expect(all.some((c) => c.id === 'fact-pirate')).toBe(false);
+    expect(all.find((c) => c.id === 'tech-1')!.d.rate).toBe(30);
+    expect(all.some((c) => c.id === 'eq-mag')).toBe(true); // son travail (matériel) passe
+  });
+
   it('mots de passe et secrets MFA des autres jamais envoyés aux appareils', async () => {
     const users = (await pull(mag)).filter((c) => c.t === 'users' && c.id !== 'mag-0001');
     expect(users.length).toBeGreaterThan(0);

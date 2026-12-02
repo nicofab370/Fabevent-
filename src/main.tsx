@@ -17,6 +17,13 @@ import { startAutoTooltips } from './tooltips';
 import { installTableSort } from './tableSort';
 import { installTableColumns } from './tableColumns';
 
+// Jamais affiché dans un cadre d'un autre site (on ferait cliquer l'utilisateur sur FabEvent à son insu)
+const framedByOther = (() => { if (window.top === window.self) return false; try { return window.top!.location.origin !== location.origin; } catch { return true; } })();
+if (framedByOther) {
+  document.body.textContent = 'FabEvent ne s\'affiche pas dans une autre page : ouvre-le directement.';
+  throw new Error('FabEvent intégré dans un autre site : affichage refusé');
+}
+
 installUndo();
 installTableSort();
 installTableColumns();
