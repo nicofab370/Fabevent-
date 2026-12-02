@@ -26,8 +26,10 @@ jobs:
       - run: |
           mkdir -p paquet/fabevent/api
           cp -r dist/. paquet/fabevent/
-          cp server/sync.php paquet/fabevent/api/sync.php
-          cp server/_fabevent.php server/auth.php server/mail.php server/public.php server/oauth.php server/lookup.php server/_specs.php server/diag.php server/mail-config.example.php server/fabevent-config.example.php server/api-htaccess.example paquet/fabevent/api/
+          # tous les fichiers de server/ (un nouveau .php ne peut plus être oublié) ; mail-config.php,
+          # fabevent-config.php et _donnees/ ne sont pas dans Git, donc jamais dans le paquet
+          cp server/*.php server/*.example paquet/fabevent/api/
+          ls paquet/fabevent/api/
           cp docs/deploiement-fabri.md paquet/LISEZMOI.md
       - uses: actions/upload-artifact@v4
         with:

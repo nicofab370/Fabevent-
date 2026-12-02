@@ -30,6 +30,10 @@ Le dossier `fabevent/` peut être déposé seul sur n'importe quel hébergement 
    /fabevent/api/mail.php      (envoi des mails depuis FabEvent)
    /fabevent/api/public.php    (liens des techniciens : réponse de disponibilité, formulaire d'inscription, mot de passe oublié)
    /fabevent/api/oauth.php     (connexion Google / Microsoft / Apple — optionnel, variables d'env, voir README)
+   /fabevent/api/lookup.php    (recherche d'entreprise par numéro de TVA)
+   /fabevent/api/rentman.php   (import direct depuis Rentman par la clé API)
+   /fabevent/api/mcp.php       (connecter une IA : Claude, ChatGPT… voir Paramètres › Connecter une IA)
+   /fabevent/api/_specs.php    (bibliothèque des fiches techniques — ne s'ouvre pas dans un navigateur)
    /fabevent/api/diag.php      (diagnostic : ouvre-le dans un navigateur, il doit répondre en JSON)
    /fabevent/api/mail-config.php   (à créer, voir ci-dessous — jamais dans Git)
    ```
