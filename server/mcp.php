@@ -41,6 +41,7 @@ $action = (string)($_GET['action'] ?? '');
 /* ---------------- gestion des jetons (depuis l'application) ---------------- */
 
 if ($action !== '') {
+    fe_json_post();   // gestion des jetons : POST en JSON seulement (pas de formulaire envoyé par un autre site)
     $b = $method === 'POST' ? (json_decode((string)file_get_contents('php://input'), true) ?: []) : [];
     $ws = fe_ws($_GET['ws'] ?? ($b['ws'] ?? ''));
     if (!$ws) fe_json(400, ['error' => 'bad_ws']);

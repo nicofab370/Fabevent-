@@ -601,7 +601,7 @@ function editorHtml(t: LabelTemplate, l: SheetLabel, company: string, qrPayload:
   // ruban : les positions partent du haut de la zone imprimable
   const my = (t.h - printableHeight(t)) / 2;
   const els = (t.elements || []).map((e) => {
-    const box = `left:${e.x.toFixed(2)}mm;top:${(e.y + my).toFixed(2)}mm;width:${e.w.toFixed(2)}mm;height:${e.h.toFixed(2)}mm${e.rot ? `;transform:rotate(${e.rot}deg)` : ''}`;
+    const box = `left:${e.x.toFixed(2)}mm;top:${(e.y + my).toFixed(2)}mm;width:${e.w.toFixed(2)}mm;height:${e.h.toFixed(2)}mm${Number(e.rot) ? `;transform:rotate(${Number(e.rot)}deg)` : ''}`;
     if (e.type === 'texte') {
       const s = fillVars(e.text || '', v);
       if (!s.trim()) return '';
@@ -614,7 +614,7 @@ function editorHtml(t: LabelTemplate, l: SheetLabel, company: string, qrPayload:
     if (e.type === 'qr') return `<div class="el el-qr" style="${box}">${qrSvg(e.text?.trim() ? fillVars(e.text, v) : qrPayload(l.code), 100, 0)}</div>`;
     if (e.type === 'code-barres') return `<div class="el el-bc" style="${box}">${code128Svg(e.text?.trim() ? fillVars(e.text, v) : l.code)}</div>`;
     if (e.type === 'logo') return logo ? `<div class="el el-logo" style="${box}"><img src="${esc(logo)}" alt=""></div>` : '';
-    return `<div class="el el-cadre" style="${box};border:${e.fill ? 0 : (e.stroke ?? 0.3)}mm solid #000;${e.fill ? 'background:#000;' : ''}${e.radius ? `border-radius:${e.radius}mm` : ''}"></div>`;
+    return `<div class="el el-cadre" style="${box};border:${e.fill ? 0 : Number(e.stroke ?? 0.3) || 0}mm solid #000;${e.fill ? 'background:#000;' : ''}${Number(e.radius) ? `border-radius:${Number(e.radius)}mm` : ''}"></div>`;
   });
   return `<div class="lab editeur">${els.join('')}</div>`;
 }
@@ -687,7 +687,7 @@ export function labelSheetHtml(t: LabelTemplate, labels: SheetLabel[], company: 
 .sheet:last-child{break-after:auto}
 ${labelCss(t)}
 @media screen{.lab,.labz{outline:1px dashed #ccc}.labz .lab{outline:0}.sheet{margin-bottom:6mm}}`;
-  return `<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Étiquettes</title><style>${css}</style></head><body>${pages.map((p) => `<div class="sheet">${p.join('')}</div>`).join('')}<script>(${fitLabels.toString()})(document)</script></body></html>`;
+  return `<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Étiquettes</title><style>${css.replace(/<\/?(style|script)/gi, '')}</style></head><body>${pages.map((p) => `<div class="sheet">${p.join('')}</div>`).join('')}<script>(${fitLabels.toString()})(document)</script></body></html>`;
 }
 
 /** la planche tient-elle sur une feuille A4 (210 × 297 mm) ? */

@@ -31,11 +31,11 @@ export default function CostsTab({ d }: { d: ProjectData }) {
     const sup = name ? contacts.find((x) => x.company.trim().toLowerCase() === name.toLowerCase()) || { company: name, address: '', postalCode: '', city: '' } : undefined;
     const co = settings.company;
     printHtml(`Bon de commande — ${c.label}`, `<div class="doc">
-      <div class="head"><div>${co.logo ? `<img src="${co.logo}">` : ''}<div><strong>${esc(co.name)}</strong></div><div style="white-space:pre-line">${esc(co.address)}</div></div>
+      <div class="head"><div>${co.logo ? `<img src="${esc(co.logo)}">` : ''}<div><strong>${esc(co.name)}</strong></div><div style="white-space:pre-line">${esc(co.address)}</div></div>
       <div class="box"><h1>Bon de commande</h1><div>Date : ${fmtDate(new Date().toISOString(), false)}</div><div>Projet : ${esc(project.number)} ${esc(project.name)}</div>
       ${sup ? `<div style="margin-top:8px"><strong>${esc(sup.company)}</strong><div>${esc(sup.address)}</div><div>${esc([sup.postalCode, sup.city].filter(Boolean).join(' '))}</div></div>` : ''}</div></div>
       <table><thead><tr><th class="n">Qté</th><th>Désignation</th><th class="n">Montant HT</th></tr></thead>
-      <tbody><tr><td class="n">${c.qty || 1}</td><td>${esc(c.label)}${c.category ? ` (${esc(c.category)})` : ''}</td><td class="n">${money(c.amount)}</td></tr></tbody></table>${c.vatIncl ? `<p>Soit ${money(round2(c.amount * (1 + rateOf(c) / 100)))} TVA comprise (${rateOf(c)} %).</p>` : ''}
+      <tbody><tr><td class="n">${Number(c.qty) || 1}</td><td>${esc(c.label)}${c.category ? ` (${esc(c.category)})` : ''}</td><td class="n">${money(c.amount)}</td></tr></tbody></table>${c.vatIncl ? `<p>Soit ${money(round2(c.amount * (1 + rateOf(c) / 100)))} TVA comprise (${rateOf(c)} %).</p>` : ''}
       <p>Période : ${fmtDate(project.start)} → ${fmtDate(project.end)}${project.venue ? ` · ${esc(project.venue)}` : ''}</p></div>`, DOC_CSS);
   };
 

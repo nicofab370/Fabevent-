@@ -67,7 +67,8 @@ function http_get_json(string $url, array $headers = []): ?array {
 
 /* ---------- fournisseurs ---------- */
 function providers(): array {
-    $self = (isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off' ? 'https' : 'http') . '://' . ($_SERVER['HTTP_HOST'] ?? 'localhost') . strtok($_SERVER['REQUEST_URI'] ?? '/oauth.php', '?');
+    // adresse de retour construite sur l'adresse du serveur, jamais sur l'en-tête Host de la requête
+    $self = fe_api_base() . '/' . basename((string)($_SERVER['SCRIPT_NAME'] ?? 'oauth.php'));
     $cb = fn(string $p) => $self . '?action=callback&provider=' . $p;
     $cfg = [];
     if (getenv('FABEVENT_OAUTH_GOOGLE_CLIENT_ID')) {
@@ -136,7 +137,7 @@ function pem_from_jwk(string $n, string $e): string {
     $spki = "\x30" . $der(strlen($bit) + strlen($alg)) . $alg . $bit;
     return "-----BEGIN PUBLIC KEY-----\n" . chunk_split(base64_encode($spki), 64) . "-----END PUBLIC KEY-----\n";
 }
-function verify_jwt_rs256(string $jwt, string $jwksUrl): ?array {
+function verify_jwt_rs256(string $jwt, string $jwksUrl, string $iss = '', string $aud = ''): ?array {
     $parts = explode('.', $jwt);
     if (count($parts) !== 3) return null;
     $head = json_decode(b64url_dec($parts[0]), true);
@@ -145,9 +146,16 @@ function verify_jwt_rs256(string $jwt, string $jwksUrl): ?array {
     if (!$jwks) return null;
     foreach ($jwks['keys'] ?? [] as $k) {
         if (($k['kid'] ?? '') !== ($head['kid'] ?? '')) continue;
-        $ok = 0;
-        openssl_verify($parts[0] . '.' . $parts[1], b64url_dec($parts[2]), pem_from_jwk($k['n'], $k['e']), OPENSSL_ALGO_SHA256);
-        if ($ok === 1) return json_decode(b64url_dec($parts[1]), true);
+        $ok = openssl_verify($parts[0] . '.' . $parts[1], b64url_dec($parts[2]), pem_from_jwk($k['n'], $k['e']), OPENSSL_ALGO_SHA256);
+        if ($ok !== 1) continue;
+        $c = json_decode(b64url_dec($parts[1]), true);
+        if (!is_array($c)) return null;
+        // émetteur, destinataire et date d'expiration vérifiés : un jeton signé pour une autre appli ou périmé est refusé
+        if ($iss !== '' && ($c['iss'] ?? '') !== $iss) return null;
+        $auds = is_array($c['aud'] ?? null) ? $c['aud'] : [(string)($c['aud'] ?? '')];
+        if ($aud !== '' && !in_array($aud, $auds, true)) return null;
+        if ((int)($c['exp'] ?? 0) < time() - 60) return null;
+        return $c;
     }
     return null;
 }
@@ -164,8 +172,13 @@ if ($action === 'authorize') {
     $provider = (string)($_GET['provider'] ?? '');
     if (!isset($cfg[$provider])) out(400, ['error' => 'provider_not_configured', 'provider' => $provider]);
     $app = (string)($_GET['app'] ?? '');
-    $allow = getenv('FABEVENT_APP_ORIGIN') ?: '';
-    if ($app === '' || !preg_match('#^https?://#', $app) || ($allow !== '' && strcasecmp($app, $allow) !== 0)) {
+    // origines autorisées : FABEVENT_APP_ORIGIN (plusieurs séparées par des virgules), sinon l'adresse de l'appli
+    // dans fabevent-config.php ('app_url'), sinon l'origine du serveur. Jamais n'importe quelle origine :
+    // le code de connexion serait envoyé au site qui a ouvert la fenêtre.
+    $origin = fn(string $u) => preg_match('#^(https?://[^/?\#]+)#i', $u, $m) ? strtolower($m[1]) : '';
+    $allow = array_filter(array_map($origin, explode(',', (string)(getenv('FABEVENT_APP_ORIGIN') ?: ''))));
+    if (!$allow) $allow = array_filter([$origin((string)(fe_config()['app_url'] ?? '')), $origin(fe_api_base())]);
+    if ($app === '' || $origin($app) === '' || $origin($app) !== strtolower(rtrim($app, '/')) || !in_array($origin($app), $allow, true)) {
         out(400, ['error' => 'bad_app_origin']);
     }
     $c = $cfg[$provider];
@@ -217,12 +230,12 @@ if ($action === 'callback') {
 
     $sub = ''; $email = ''; $name = ''; $emailVerified = false;
     if ($provider === 'apple') {
-        $claims = $idToken !== '' ? verify_jwt_rs256($idToken, 'https://appleid.apple.com/auth/keys') : null;
+        $claims = $idToken !== '' ? verify_jwt_rs256($idToken, 'https://appleid.apple.com/auth/keys', 'https://appleid.apple.com', (string)$c['client_id']) : null;
         if (!$claims) { html('Connexion échouée', '<p>id_token Apple invalide. <a href="javascript:close()">Ferme cette fenêtre</a>.</p>'); }
         if (($claims['nonce'] ?? '') !== $row['nonce']) { html('Connexion échouée', '<p>Nonce invalide. <a href="javascript:close()">Ferme cette fenêtre</a>.</p>'); }
         $sub = (string)($claims['sub'] ?? '');
         $email = (string)($claims['email'] ?? '');
-        $emailVerified = (bool)($claims['email_verified'] ?? false);
+        $emailVerified = in_array($claims['email_verified'] ?? false, [true, 'true'], true);
         $u = json_decode((string)($_POST['user'] ?? ''), true); // présent au premier consentement uniquement
         if (is_array($u)) {
             $name = trim((string)($u['name']['firstName'] ?? '') . ' ' . (string)($u['name']['lastName'] ?? ''));
@@ -232,7 +245,14 @@ if ($action === 'callback') {
         if (!$ui) { html('Connexion échouée', '<p>Profil illisible chez ' . htmlspecialchars($provider) . '. <a href="javascript:close()">Ferme cette fenêtre</a>.</p>'); }
         $sub = (string)($ui['sub'] ?? '');
         $email = (string)($ui['email'] ?? '');
-        $emailVerified = (bool)($ui['email_verified'] ?? true);
+        // email vérifié exigé (sinon n'importe qui crée un compte chez le fournisseur avec l'email d'un autre).
+        // Microsoft ne renvoie pas ce champ : accepté seulement avec un annuaire précis (FABEVENT_OAUTH_MICROSOFT_TENANT),
+        // pas avec « common », où l'email d'un compte n'est pas forcément vérifié.
+        $emailVerified = in_array($ui['email_verified'] ?? false, [true, 'true'], true);
+        if ($provider === 'microsoft' && !isset($ui['email_verified'])) {
+            $tenant = strtolower((string)(getenv('FABEVENT_OAUTH_MICROSOFT_TENANT') ?: 'common'));
+            $emailVerified = !in_array($tenant, ['common', 'organizations', 'consumers'], true);
+        }
         $name = (string)($ui['name'] ?? '');
         // si un id_token est présent, on vérifie le nonce quand il y est
         if ($idToken !== '') {
@@ -241,6 +261,9 @@ if ($action === 'callback') {
                 html('Connexion échouée', '<p>Nonce invalide. <a href="javascript:close()">Ferme cette fenêtre</a>.</p>');
             }
         }
+    }
+    if ($sub !== '' && $email !== '' && !$emailVerified) {
+        html('Connexion échouée', '<p>Ton email n’est pas vérifié chez ' . htmlspecialchars($provider) . ' : connexion refusée. <a href="javascript:close()">Ferme cette fenêtre</a>.</p>');
     }
     if ($sub === '' || $email === '') {
         html('Connexion échouée', '<p>Le fournisseur n’a pas renvoyé d’identifiant ou d’email. <a href="javascript:close()">Ferme cette fenêtre</a>.</p>');
@@ -276,6 +299,9 @@ if ($action === 'login' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     // (compte avec MFA : pas de session ici, la connexion au serveur se fera par mot de passe + code)
     $session = false;
     $ws = fe_ws($_REQUEST['ws'] ?? '');
+    // compte avec double authentification : pas de session par le fournisseur externe non plus
+    $acc = fe_account((string)$row['email']);
+    if ($acc && fe_account_totp($acc)) $ws = null;
     if ($ws) foreach (fe_users($ws) as $u) {
         if (!empty($u['active']) && strtolower((string)($u['email'] ?? '')) === strtolower((string)$row['email']) && empty($u['totpOn'])) { fe_open_session($ws, $u); $session = true; break; }
     }

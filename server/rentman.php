@@ -32,6 +32,7 @@ try { $db = fe_db(); } catch (Throwable $e) { fe_json(500, ['error' => 'storage'
 $db->exec('CREATE TABLE IF NOT EXISTS secrets (ws TEXT NOT NULL, k TEXT NOT NULL, v TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY(ws, k))');
 
 $post = ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST';
+fe_json_post();   // POST en JSON seulement : un autre site ne peut pas envoyer de formulaire ici
 $b = $post ? (json_decode((string)file_get_contents('php://input'), true) ?: []) : [];
 $ws = fe_ws($_GET['ws'] ?? ($b['ws'] ?? ''));
 if (!$ws) fe_json(400, ['error' => 'bad_ws']);
@@ -100,7 +101,9 @@ if ($action === 'file') {
     $api = parse_url(rm_api());
     $u = parse_url(substr($url, 0, 1) === '/' ? rm_api() . $url : $url);
     $host = strtolower((string)($u['host'] ?? ''));
-    $isApi = $host === strtolower((string)($api['host'] ?? ''));
+    // même machine ET même port que l'API (sinon un lien vers un autre service de la même adresse passerait)
+    $port = fn(array $x) => (int)($x['port'] ?? ((($x['scheme'] ?? 'https') === 'http') ? 80 : 443));
+    $isApi = $host === strtolower((string)($api['host'] ?? '')) && $port($u) === $port($api);
     // seulement Rentman et ses liens de stockage signés (jamais un autre site)
     $allowed = $isApi || preg_match('/(^|\.)rentman\.(net|io|nl|eu)$|\.amazonaws\.com$|\.cloudfront\.net$|\.blob\.core\.windows\.net$/', $host);
     if (!$allowed || !in_array($u['scheme'] ?? '', ['https', 'http'], true) || (($u['scheme'] ?? '') === 'http' && !getenv('FABEVENT_RENTMAN_API'))) fe_json(400, ['error' => 'bad_url']);
@@ -109,7 +112,13 @@ if ($action === 'file') {
     if (($code === 401 || $code === 403) && $isApi) [$code, $raw, $type] = rm_call($full, $key, true);
     if ($code !== 200) fe_json(502, ['error' => 'file', 'status' => $code]);
     if (strlen($raw) > 25 * 1024 * 1024) fe_json(413, ['error' => 'too_big']);
-    header('Content-Type: ' . (preg_match('#^[\w.+-]+/[\w.+-]+#', $type, $m) ? $m[0] : 'application/octet-stream'));
+    // relayé tel quel mais jamais exécutable sur l'adresse de l'appli : HTML, SVG, XML, scripts… deviennent un fichier
+    // binaire, toujours en pièce jointe, et la page est isolée (CSP sandbox) même ouverte directement.
+    $t = preg_match('#^[\w.+-]+/[\w.+-]+#', $type, $m) ? strtolower($m[0]) : 'application/octet-stream';
+    $safe = preg_match('#^(image/(jpeg|png|gif|webp|avif|bmp|heic|heif|tiff)|application/pdf|text/plain|text/csv|video/[\w.+-]+|audio/[\w.+-]+|application/(zip|msword|vnd\.[\w.+-]+|octet-stream))$#', $t);
+    header('Content-Type: ' . ($safe ? $t : 'application/octet-stream'));
+    header('Content-Disposition: attachment');
+    header("Content-Security-Policy: sandbox; default-src 'none'");
     header('Content-Length: ' . strlen($raw));
     echo $raw;
     exit;

@@ -32,7 +32,7 @@ $cfgFile = getenv('FABEVENT_MAIL_CONFIG') ?: __DIR__ . '/mail-config.php';
 $cfg = is_file($cfgFile) ? (require $cfgFile) : [];
 if (!is_array($cfg)) $cfg = [];
 $outbox = getenv('FABEVENT_MAIL_OUTBOX') ?: ($cfg['outbox'] ?? '');   // tests : les mails sont écrits dans un dossier
-$host = preg_replace('/[^a-z0-9.-]/i', '', (string)($_SERVER['HTTP_HOST'] ?? 'localhost'));
+$host = parse_url(fe_api_base(), PHP_URL_HOST) ?: 'localhost';
 $from = (string)($cfg['from'] ?? ('noreply@' . preg_replace('/^www\./', '', explode(':', $host)[0])));
 $fromName = (string)($cfg['fromName'] ?? 'FabEvent');
 $mode = $outbox ? 'outbox' : (!empty($cfg['smtp']['host']) ? 'smtp' : 'mail');
@@ -40,6 +40,7 @@ $mode = $outbox ? 'outbox' : (!empty($cfg['smtp']['host']) ? 'smtp' : 'mail');
 $action = $_GET['action'] ?? '';
 if ($action === 'status') out(200, ['ok' => true, 'mode' => $mode, 'from' => $from, 'user' => (string)($U['email'] ?? '')]);
 if ($action !== 'send' || $_SERVER['REQUEST_METHOD'] !== 'POST') out(400, ['error' => 'unknown_action']);
+if (strpos(strtolower((string)($_SERVER['CONTENT_TYPE'] ?? '')), 'application/json') !== 0) out(415, ['error' => 'json_only']);
 
 $raw = (string)file_get_contents('php://input');
 if (strlen($raw) > 35 * 1024 * 1024) out(413, ['error' => 'too_big', 'detail' => 'Pièces jointes trop lourdes (25 Mo au plus).']);

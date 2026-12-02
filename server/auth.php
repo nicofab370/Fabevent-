@@ -34,12 +34,14 @@ try { fe_db(); } catch (Throwable $e) { fe_json(500, ['error' => 'storage', 'det
 
 $action = (string)($_GET['action'] ?? '');
 $post = ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST';
+fe_json_post();
 $b = [];
 if ($post) {
     $raw = (string)file_get_contents('php://input');
     $b = strlen($raw) < 100000 ? (json_decode($raw, true) ?: []) : [];
 }
 $acct = fe_account_session();
+if ($acct && fe_super_admin($acct)) fe_learn_url();   // adresse des liens envoyés par email
 /** ce que l'application garde du compte connecté */
 function account_info(?array $a): ?array { return $a ? ['email' => (string)$a['email'], 'name' => (string)$a['name'], 'superAdmin' => fe_super_admin($a)] : null; }
 // bases du compte (sélecteur de base de l'application) : pas besoin d'indiquer une base
@@ -196,16 +198,16 @@ if ($action === 'status') {
 }
 
 if ($action === 'login' && $post) {
-    if (fe_too_many_fails()) fe_json(429, ['error' => 'too_many', 'detail' => 'Trop d\'essais : réessaie dans 15 minutes.']);
     $email = strtolower(trim((string)($b['email'] ?? '')));
+    if (fe_too_many_fails($email)) fe_json(429, ['error' => 'too_many', 'detail' => 'Trop d\'essais : réessaie dans 15 minutes.']);
     $pass = (string)($b['password'] ?? '');
-    $a = fe_check_login($email, $pass);
-    if (!$a) { fe_fail(); fe_json(401, ['error' => 'bad']); }
+    $a = strlen($pass) <= 200 ? fe_check_login($email, $pass) : null;
+    if (!$a) { fe_fail($email); fe_json(401, ['error' => 'bad']); }
     $secret = fe_account_totp($a);
     if ($secret) {
         $code = (string)($b['code'] ?? '');
         if ($code === '') fe_json(401, ['error' => 'mfa']);
-        if (!fe_totp_ok($secret, $code)) { fe_fail(); fe_json(401, ['error' => 'mfa_bad']); }
+        if (!fe_totp_ok($secret, $code)) { fe_fail($email); fe_json(401, ['error' => 'mfa_bad']); }
     }
     fe_open_account($a);
     // toutes les bases de ce compte s'ouvrent (sessions) ; le compte de la base demandée est renvoyé s'il y est
@@ -247,7 +249,7 @@ if ($action === 'recover' && $post) {
     if (fe_too_many_fails()) fe_json(429, ['error' => 'too_many', 'detail' => 'Trop d\'essais : réessaie dans 15 minutes.']);
     if (!hash_equals(fe_setup_code(), strtoupper(trim((string)($b['code'] ?? ''))))) { fe_fail(); fe_json(401, ['error' => 'setup_code']); }
     $pass = (string)($b['password'] ?? '');
-    if (strlen($pass) < 6 || strlen($pass) > 72) fe_json(400, ['error' => 'bad_password', 'detail' => 'Mot de passe : 6 à 72 caractères.']);
+    if (strlen($pass) < 8 || strlen($pass) > 72) fe_json(400, ['error' => 'bad_password', 'detail' => 'Mot de passe : 8 à 72 caractères.']);
     $n = fe_set_password((string)($b['email'] ?? ''), $pass);
     if (!$n) { fe_fail(); fe_json(404, ['error' => 'no_account', 'detail' => 'Aucun compte actif avec cet email sur le serveur.']); }
     fe_json(200, ['ok' => true, 'accounts' => $n]);

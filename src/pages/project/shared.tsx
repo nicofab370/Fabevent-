@@ -5,7 +5,7 @@ import { db, getSettings } from '../../db';
 import { invoicedTotal } from '../../invoicing';
 import type { CrewAssignment, DiscountPart, Equipment, EquipmentLine, Person, Project, ProjectCost, Settings, Subproject, Unavailability, VehicleAssignment } from '../../types';
 import { RESERVING } from '../../types';
-import { crewAmount, crewCostProfile, lineDays, lineTotal, overlaps, patch, round2, save, vatOf } from '../../utils';
+import { crewAmount, crewCostProfile, escHtml, lineDays, lineTotal, overlaps, patch, round2, save, vatOf } from '../../utils';
 import { tripKm, vehiclePrice } from '../../geo';
 
 /** Toutes les données d'un projet, en temps réel, partagées par les onglets. */
@@ -181,7 +181,7 @@ export function personIssue(personId: string | undefined, start: string, end: st
 export function printHtml(title: string, body: string, css: string) {
   const w = window.open('', '_blank');
   if (!w) return alert('Autorise les fenêtres pop-up pour imprimer.');
-  w.document.write(`<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>${title}</title><style>body{margin:0}${css}</style></head><body>${body}</body></html>`);
+  w.document.write(`<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>${escHtml(title)}</title><style>body{margin:0}${css}</style></head><body>${body}</body></html>`);
   w.document.close();
   setTimeout(() => w.print(), 300);
 }

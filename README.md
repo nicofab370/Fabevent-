@@ -14,9 +14,21 @@ npm run test:e2e  # parcours complet dans un navigateur (nécessite Playwright e
 npm run test:parcours  # nouveautés en contexte : import Rentman, catégories, réservations ailleurs, coût et heures des techniciens
 npm run test:calculs  # montants de bout en bout : Finances = devis sur chaque projet, offert, autoliquidation, TVA 6 %, Peppol, acompte et avoir partiel, paiements, rappel, sous-location
 npm run test:affichage  # chaque page, fiche, onglet et fenêtre, sur téléphone et sur ordinateur (long : environ une heure)
+npm run test:combinaisons  # base vide, tablette, petit téléphone, thème sombre, textes très longs, menus, rechargement direct, rôles restreints, retour arrière
+npm run test:securite  # tentatives d'attaque sur le serveur et injection de code dans chaque champ de l'application
 ```
 
 **Paramètres en sous-menus** : Ma société (en-tête, dépôts, propriétaires), Matériel et équipe (codes, champs personnalisés, fonctions et tarifs, postes, types de projet), Facturation (moments, tarification), Réglages avancés (notifications, devis en ligne, séries, mails, rôles, webhooks…), Synchro et sauvegardes (avec la version), Imports Rentman, Bases et utilisateurs (super admin, démo, bases, comptes), Assistant IA. Un seul bouton « Enregistrer » pour les quatre premières rubriques : passer de l'une à l'autre garde ce qui a été modifié.
+
+**Sécurité** (vérifiée par `npm run test:securite`, qui joue l'attaquant) :
+- **Bases étanches** : une session ouverte sur une base ne lit ni n'écrit dans une autre, même en visant l'autre base dans le corps de la requête.
+- **Rôles** : un magasinier ou un sous-traitant ne change ni son rôle ni la fiche d'un autre, et ne supprime aucun compte. Les mots de passe (empreintes) et secrets MFA des autres ne sont jamais envoyés aux appareils. Un administrateur ne choisit le mot de passe que d'un utilisateur propre à sa base : jamais celui d'une personne qui a déjà un compte ou une fiche dans une autre base.
+- **Mots de passe** : 8 caractères minimum ; 10 essais ratés par quart d'heure, par adresse IP et par compte visé (quelle que soit l'adresse de l'attaquant) ; mot de passe d'un devis en ligne limité de la même façon.
+- **Liens envoyés par email** (mot de passe oublié, invitation, agenda) : construits sur l'adresse du serveur (`'app_url'` dans `api/fabevent-config.php` si elle est renseignée), jamais sur l'en-tête de la requête qu'un attaquant choisit. Demandes limitées (pas d'avalanche d'emails), même réponse que le compte existe ou non.
+- **Autres sites** : cookies de session HttpOnly et SameSite ; les actions n'acceptent que des requêtes JSON (un formulaire piégé sur un autre site est refusé) ; la connexion Google / Microsoft / Apple ne renvoie son code qu'à l'adresse de FabEvent (`FABEVENT_APP_ORIGIN`, sinon `'app_url'` ou l'adresse du serveur), exige un email vérifié chez le fournisseur et ne contourne pas la double authentification.
+- **Injection de code** : tout texte saisi est affiché comme du texte (pages, documents, étiquettes, pages publiques) ; les gabarits HTML des documents sont nettoyés (balises actives, `on…=`, liens `javascript:`, contournements connus). Le test place du code dans chaque champ de chaque fiche et vérifie que rien ne s'exécute.
+- **Serveur** : les fichiers relayés depuis Rentman sont toujours téléchargés, jamais exécutés ; la recherche de fiches techniques n'atteint jamais le réseau local ni le serveur lui-même (chaque redirection est vérifiée, l'adresse IP est figée) ; `diag.php` ne montre les chemins et les bases qu'au super admin (ou avant le premier compte).
+- Limite connue : les mots de passe sont hachés en SHA-256 salé (calcul identique hors ligne sur l'appareil). Si la base du serveur était volée, un mot de passe court se devinerait plus vite qu'avec un hachage lent : choisis des mots de passe longs.
 
 **Version** : le n° de version de FabEvent est le **n° de la pull request GitHub** fusionnée (ex. `v39` = PR #39), affiché dans Paramètres et en bas du menu.
 
@@ -37,7 +49,7 @@ Les comptes sont synchronisés avec la base (`users` dans la synchro) : mêmes i
 - Google : `FABEVENT_OAUTH_GOOGLE_CLIENT_ID` / `FABEVENT_OAUTH_GOOGLE_CLIENT_SECRET` (redirect autorisé : `https://<hôte>/fabevent/api/oauth.php?action=callback&provider=google`)
 - Microsoft : `FABEVENT_OAUTH_MICROSOFT_CLIENT_ID` / `_SECRET` (+ `_TENANT`, `common` par défaut)
 - Apple (Sign in with Apple) : `FABEVENT_OAUTH_APPLE_CLIENT_ID` (Service ID), `_TEAM_ID`, `_KEY_ID`, `_PRIVATE_KEY` (contenu du `.p8` ou chemin du fichier)
-- `FABEVENT_APP_ORIGIN` : origine de l'app autorisée pour le retour (ex. `https://nicofab370.github.io`), sinon l'origine passée à `authorize` est utilisée.
+- `FABEVENT_APP_ORIGIN` : origine(s) de l'app autorisée(s) pour le retour (ex. `https://nicofab370.github.io`, plusieurs séparées par des virgules), sinon l'adresse `'app_url'` de `api/fabevent-config.php`, sinon l'adresse du serveur. Jamais une autre origine. L'email doit être vérifié chez le fournisseur ; pour Microsoft, indiquer l'annuaire de la société (`FABEVENT_OAUTH_MICROSOFT_TENANT`) : avec `common`, la connexion est refusée faute d'email vérifié. Un compte protégé par MFA n'ouvre pas de session par ce biais (mot de passe + code).
 
 **MFA (double authentification)** : Paramètres → Utilisateurs → « Activer MFA » sur un compte : QR code `otpauth://` à scanner (Google Authenticator, Microsoft Authenticator, Authy…) + confirmation par un premier code. Ensuite, chaque connexion demande le code à 6 chiffres (TOTP RFC 6238, fenêtre ±30 s) après le mot de passe. L'admin peut réinitialiser ou désactiver le MFA d'un compte.
 

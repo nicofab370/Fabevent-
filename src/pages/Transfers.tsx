@@ -101,12 +101,12 @@ function TransferModal({ initial, onClose }: { initial: Partial<Transfer>; onClo
   const print = () => {
     const co = settings.company;
     printHtml(`Bon de transfert ${t.number || ''}`, `<div class="doc">
-      <div class="head"><div>${co.logo ? `<img src="${co.logo}">` : ''}<div><strong>${esc(co.name)}</strong></div></div>
+      <div class="head"><div>${co.logo ? `<img src="${esc(co.logo)}">` : ''}<div><strong>${esc(co.name)}</strong></div></div>
       <div class="box"><h1>Bon de transfert</h1><div>N° <strong>${esc(t.number || '—')}</strong></div>
       <div>De : <strong>${esc(depotName(t.fromDepotId))}</strong></div><div>Vers : <strong>${esc(depotName(t.toDepotId))}</strong></div>
       <div>Départ : ${fmtDate(start)}</div><div>${temporary ? `Retour : ${fmtDate(end)}` : 'Transfert définitif'}</div></div></div>
       <table><thead><tr><th>Sortie</th><th>Arrivée</th><th class="n">Qté</th><th>Désignation</th></tr></thead>
-      <tbody>${lines.map((l) => `<tr><td><span class="check"></span></td><td><span class="check"></span></td><td class="n">${l.qty}</td><td>${esc(av.equipment.find((e) => e.id === l.equipmentId)?.name)}</td></tr>`).join('')}</tbody></table>
+      <tbody>${lines.map((l) => `<tr><td><span class="check"></span></td><td><span class="check"></span></td><td class="n">${Number(l.qty) || 0}</td><td>${esc(av.equipment.find((e) => e.id === l.equipmentId)?.name)}</td></tr>`).join('')}</tbody></table>
       ${t.notes ? `<p>${esc(t.notes)}</p>` : ''}<div class="sign"><div>Préparé par</div><div>Réceptionné par</div></div></div>`, DOC_CSS);
   };
 

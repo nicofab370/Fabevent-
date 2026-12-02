@@ -223,14 +223,17 @@ describe.skipIf(!hasPhp)('serveur FabEvent autonome (auth.php + sync.php)', () =
     await me.auth('logout', { ws: 'principal', all: true });
     expect((await me.sync('ping', undefined, '&ws=autrebase')).status).toBe(401);
   });
-  it('comptes v2 : reprise d’un ancien compte refusée si une autre fiche du même email a un autre mot de passe', async () => {
+  it('comptes v2 : reprise d’un ancien compte : une fiche créée dans une autre base avec le même email ne reçoit pas de mot de passe', async () => {
     const u = '2030-04-01T10:00:00Z';
     await nico2().then((n) => n.sync('push', { ws: 'principal', changes: [{ t: 'users', id: 'vieux-1', d: { id: 'vieux-1', name: 'Vieux', email: 'vieux@exemple.org', salt, passHash: hash('vrai'), role: 'warehouse', active: true, updatedAt: u }, u }] }));
     const autre = new Agent();
     await autre.auth('login', { email: 'autre@exemple.org', password: 'motdepasse' });
     await autre.sync('push', { ws: 'autrebase', changes: [{ t: 'users', id: 'vieux-2', d: { id: 'vieux-2', name: 'Faux', email: 'vieux@exemple.org', salt, passHash: hash('pirate'), role: 'admin', active: true, updatedAt: u }, u }] });
     expect((await new Agent().auth('login', { email: 'vieux@exemple.org', password: 'pirate' })).status).toBe(401);
-    expect((await new Agent().auth('login', { email: 'vieux@exemple.org', password: 'vrai' })).status).toBe(401); // fiches discordantes : réinitialiser le mot de passe
+    // la fiche de l'autre base n'a pas reçu de mot de passe (l'email est déjà dans une autre base) : le vrai mot de passe reste seul valable
+    const pushed = await autre.sync('pull', undefined, '&ws=autrebase&since=0');
+    expect(pushed.json.changes.find((c: { id: string }) => c.id === 'vieux-2')?.d.passHash).toBeUndefined();
+    expect((await new Agent().auth('login', { email: 'vieux@exemple.org', password: 'vrai' })).status).toBe(200);
   });
   it('comptes v2 : base créée et attribuée par l’administrateur du serveur (qui n’en voit rien), utilisateur ajouté par son administrateur, compte sans base, suppression', async () => {
     const boss = await nico2();
@@ -264,9 +267,9 @@ describe.skipIf(!hasPhp)('serveur FabEvent autonome (auth.php + sync.php)', () =
     // Paul crée son mot de passe (comme avec le lien d'invitation) puis se connecte : sa base s'ouvre
     // (les essais ratés des tests précédents atteignent la limite par adresse : remise à zéro)
     spawnSync('php', ['-r', `require '${resolve('server/_fabevent.php')}'; fe_db()->exec('DELETE FROM login_fails');`], { env: { ...process.env, FABEVENT_DATA: data } });
-    await new Agent().auth('recover', { email: 'paul@exemple.org', code: readFileSync(join(data, 'code-installation.txt'), 'utf8').trim(), password: 'paul123' });
+    await new Agent().auth('recover', { email: 'paul@exemple.org', code: readFileSync(join(data, 'code-installation.txt'), 'utf8').trim(), password: 'paul1234' });
     const paul = new Agent();
-    const lp = await paul.auth('login', { email: 'paul@exemple.org', password: 'paul123' });
+    const lp = await paul.auth('login', { email: 'paul@exemple.org', password: 'paul1234' });
     expect(lp.json.bases.map((b: { ws: string }) => b.ws)).toEqual(['paul']);
     expect(lp.json.user).toBeNull(); // aucune base demandée
     expect((await paul.sync('ping', undefined, '&ws=paul')).status).toBe(200);
@@ -284,7 +287,7 @@ describe.skipIf(!hasPhp)('serveur FabEvent autonome (auth.php + sync.php)', () =
   });
   it('base supprimée puis recréée sous le même nom : nouvelle génération, l’ancienne copie ne revient pas', async () => {
     const boss = await nico2();
-    const login = async () => { const a = new Agent(); await a.auth('login', { email: 'paul@exemple.org', password: 'paul123' }); return a; };
+    const login = async () => { const a = new Agent(); await a.auth('login', { email: 'paul@exemple.org', password: 'paul1234' }); return a; };
     expect((await boss.auth('admin_create', { ws: 'atelier', name: 'Atelier', email: 'paul@exemple.org', userName: 'Paul' })).status).toBe(200);
     let paul = await login();
     const g1 = (await paul.sync('gen', undefined, '&ws=atelier')).json.gen as string;

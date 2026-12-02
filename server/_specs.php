@@ -12,49 +12,74 @@ const FE_SPEC_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36
 /** sites sans fiche exploitable (moteurs, vidéos, réseaux, PDF lourds…) */
 const FE_SPEC_SKIP = '/(^|\.)(google\.|bing\.com|duckduckgo\.com|youtube\.com|youtu\.be|facebook\.com|instagram\.com|twitter\.com|x\.com|pinterest\.|reddit\.com|tiktok\.com|linkedin\.com|wikipedia\.org)/i';
 
-/** URL publique http(s) uniquement : jamais une adresse du réseau local ou du serveur lui-même. */
-function fe_public_url(string $url): bool {
-    $p = parse_url($url);
-    if (!$p || !in_array(strtolower($p['scheme'] ?? ''), ['http', 'https'], true) || empty($p['host'])) return false;
-    if (isset($p['port']) && !in_array((int)$p['port'], [80, 443], true)) return false;
-    $host = $p['host'];
-    $ips = filter_var($host, FILTER_VALIDATE_IP) ? [$host] : (gethostbynamel($host) ?: []);
-    if (!$ips) return false;
-    foreach ($ips as $ip) if (!filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) return false;
+/** Adresse IP publique (ni réseau local, ni serveur lui-même, ni plages réservées, IPv6 compris). */
+function fe_public_ip(string $ip): bool {
+    $ip = trim($ip, '[]');
+    if (!filter_var($ip, FILTER_VALIDATE_IP)) return false;
+    // IPv6 qui contient une IPv4 (::ffff:127.0.0.1, 64:ff9b::…) : on vérifie l'IPv4
+    if (preg_match('/^(?:::ffff:|64:ff9b::)(\d+\.\d+\.\d+\.\d+)$/i', $ip, $m)) return fe_public_ip($m[1]);
+    if (!filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) return false;
+    $low = strtolower($ip);
+    if (preg_match('/^(0\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|127\.|169\.254\.|192\.0\.0\.|198\.1[89]\.|2(2[4-9]|[3-5]\d)\.)/', $low)) return false;
+    if ($low === '::' || $low === '::1' || preg_match('/^(fe[89ab]|f[cd]|ff)/', $low)) return false;
     return true;
 }
 
-/** Plusieurs pages en parallèle (taille et durée limitées, redirections vérifiées). */
+/** URL publique http(s) : renvoie l'adresse IP à utiliser (vérifiée), ou null. Port 80 ou 443 seulement. */
+function fe_public_target(string $url): ?array {
+    $p = parse_url($url);
+    if (!$p || !in_array(strtolower($p['scheme'] ?? ''), ['http', 'https'], true) || empty($p['host']) || isset($p['user'])) return null;
+    $port = isset($p['port']) ? (int)$p['port'] : (strtolower($p['scheme']) === 'https' ? 443 : 80);
+    if (!in_array($port, [80, 443], true)) return null;
+    $host = strtolower(trim($p['host'], '[]'));
+    $ips = filter_var($host, FILTER_VALIDATE_IP) ? [$host] : (gethostbynamel($host) ?: []);
+    if (!$ips) return null;
+    foreach ($ips as $ip) if (!fe_public_ip($ip)) return null;
+    return ['host' => $host, 'port' => $port, 'ip' => $ips[0]];
+}
+function fe_public_url(string $url): bool { return fe_public_target($url) !== null; }
+
+/** Plusieurs pages en parallèle (taille et durée limitées). Les redirections sont suivies une à une et chaque
+ *  étape est vérifiée ; la connexion se fait sur l'adresse IP vérifiée (pas de seconde résolution DNS qui
+ *  pourrait pointer ailleurs). */
 function fe_fetch_many(array $urls, int $timeout = 8, int $max = 2000000): array {
-    $mh = curl_multi_init();
-    $hs = [];
-    foreach ($urls as $i => $u) {
-        if (!fe_public_url($u)) continue;
-        $ch = curl_init($u);
-        curl_setopt_array($ch, [
-            CURLOPT_RETURNTRANSFER => true, CURLOPT_FOLLOWLOCATION => true, CURLOPT_MAXREDIRS => 4, CURLOPT_TIMEOUT => $timeout, CURLOPT_CONNECTTIMEOUT => 5,
-            CURLOPT_PROTOCOLS => CURLPROTO_HTTP | CURLPROTO_HTTPS, CURLOPT_REDIR_PROTOCOLS => CURLPROTO_HTTP | CURLPROTO_HTTPS,
-            CURLOPT_USERAGENT => FE_SPEC_UA, CURLOPT_ENCODING => '',
-            CURLOPT_HTTPHEADER => ['Accept: text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8', 'Accept-Language: fr-BE,fr;q=0.9,en;q=0.8,nl;q=0.7'],
-            CURLOPT_NOPROGRESS => false,
-            CURLOPT_PROGRESSFUNCTION => function ($c, $dt, $d) use ($max) { return ($dt > $max || $d > $max) ? 1 : 0; },
-        ]);
-        curl_multi_add_handle($mh, $ch);
-        $hs[$i] = $ch;
-    }
-    do { $st = curl_multi_exec($mh, $run); if ($run) curl_multi_select($mh, 1); } while ($run && $st === CURLM_OK);
     $out = [];
-    foreach ($hs as $i => $ch) {
-        $body = curl_multi_getcontent($ch);
-        $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        $final = (string)curl_getinfo($ch, CURLINFO_EFFECTIVE_URL);
-        $type = (string)curl_getinfo($ch, CURLINFO_CONTENT_TYPE);
-        curl_multi_remove_handle($mh, $ch);
-        curl_close($ch);
-        // une redirection vers une adresse locale est ignorée
-        if ($code === 200 && is_string($body) && $body !== '' && fe_public_url($final)) $out[$i] = ['url' => $final, 'type' => $type, 'body' => $body];
+    $todo = $urls;
+    for ($hop = 0; $hop <= 4 && $todo; $hop++) {
+        $mh = curl_multi_init();
+        $hs = [];
+        foreach ($todo as $i => $u) {
+            $t = fe_public_target((string)$u);
+            if (!$t) continue;
+            $ch = curl_init($u);
+            $ip = strpos($t['ip'], ':') !== false ? '[' . $t['ip'] . ']' : $t['ip'];
+            curl_setopt_array($ch, [
+                CURLOPT_RETURNTRANSFER => true, CURLOPT_FOLLOWLOCATION => false, CURLOPT_TIMEOUT => $timeout, CURLOPT_CONNECTTIMEOUT => 5,
+                CURLOPT_PROTOCOLS => CURLPROTO_HTTP | CURLPROTO_HTTPS,
+                CURLOPT_RESOLVE => [$t['host'] . ':' . $t['port'] . ':' . $ip],
+                CURLOPT_USERAGENT => FE_SPEC_UA, CURLOPT_ENCODING => '',
+                CURLOPT_HTTPHEADER => ['Accept: text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8', 'Accept-Language: fr-BE,fr;q=0.9,en;q=0.8,nl;q=0.7'],
+                CURLOPT_NOPROGRESS => false,
+                CURLOPT_PROGRESSFUNCTION => function ($c, $dt, $d) use ($max) { return ($dt > $max || $d > $max) ? 1 : 0; },
+            ]);
+            curl_multi_add_handle($mh, $ch);
+            $hs[$i] = [$ch, $u];
+        }
+        do { $st = curl_multi_exec($mh, $run); if ($run) curl_multi_select($mh, 1); } while ($run && $st === CURLM_OK);
+        $next = [];
+        foreach ($hs as $i => [$ch, $u]) {
+            $body = curl_multi_getcontent($ch);
+            $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+            $type = (string)curl_getinfo($ch, CURLINFO_CONTENT_TYPE);
+            $loc = (string)curl_getinfo($ch, CURLINFO_REDIRECT_URL);
+            curl_multi_remove_handle($mh, $ch);
+            curl_close($ch);
+            if ($code >= 300 && $code < 400 && $loc !== '') $next[$i] = $loc;   // vérifiée au tour suivant
+            elseif ($code === 200 && is_string($body) && $body !== '') $out[$i] = ['url' => $u, 'type' => $type, 'body' => $body];
+        }
+        curl_multi_close($mh);
+        $todo = $next;
     }
-    curl_multi_close($mh);
     return $out;
 }
 

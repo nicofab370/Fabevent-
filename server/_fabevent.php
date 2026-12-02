@@ -227,17 +227,88 @@ function fe_totp_ok(string $secret, string $code): bool {
     return false;
 }
 
-/* ---------- limite des essais ratés (par adresse IP) ---------- */
+/* ---------- limite des essais ratés (par adresse IP, et par compte visé) ---------- */
 function fe_ip(): string { return hash('sha256', (string)($_SERVER['REMOTE_ADDR'] ?? '')); }
-function fe_too_many_fails(): bool {
+/** clé d'un compte visé (email) : 10 essais ratés par quart d'heure, quelle que soit l'adresse IP de l'attaquant */
+function fe_who(string $email): string { return hash('sha256', 'compte:' . strtolower(trim($email))); }
+function fe_too_many_fails(string $email = ''): bool {
     $q = fe_db()->prepare('SELECT COUNT(*) FROM login_fails WHERE ip = ? AND t > ?');
     $q->execute([fe_ip(), time() - 900]);
+    if ((int)$q->fetchColumn() >= 10) return true;
+    if ($email === '') return false;
+    $q->execute([fe_who($email), time() - 900]);
     return (int)$q->fetchColumn() >= 10;
 }
-function fe_fail(): void {
+function fe_fail(string $email = ''): void {
     $db = fe_db();
     $db->prepare('DELETE FROM login_fails WHERE t < ?')->execute([time() - 3600]);
     $db->prepare('INSERT INTO login_fails (ip, t) VALUES (?, ?)')->execute([fe_ip(), time()]);
+    if ($email !== '') $db->prepare('INSERT INTO login_fails (ip, t) VALUES (?, ?)')->execute([fe_who($email), time()]);
+}
+/**
+ * Limite d'usage (envoi d'emails, formulaires publics…) : au plus $max fois par $window secondes pour cette clé.
+ * Renvoie false quand la limite est atteinte ; sinon compte cet usage.
+ */
+function fe_rate(string $kind, string $key, int $max, int $window): bool {
+    $db = fe_db();
+    $k = hash('sha256', 'usage:' . $kind . ':' . $key);
+    $q = $db->prepare('SELECT COUNT(*) FROM login_fails WHERE ip = ? AND t > ?');
+    $q->execute([$k, time() - $window]);
+    if ((int)$q->fetchColumn() >= $max) return false;
+    $db->prepare('DELETE FROM login_fails WHERE t < ?')->execute([time() - 86400]);
+    $db->prepare('INSERT INTO login_fails (ip, t) VALUES (?, ?)')->execute([$k, time()]);
+    return true;
+}
+
+/**
+ * Requêtes qui modifient quelque chose : JSON seulement. Un formulaire d'un autre site ne peut pas envoyer de JSON
+ * sans l'accord du serveur (CORS) : protège contre les requêtes forgées (CSRF), en plus des cookies SameSite.
+ */
+function fe_json_post(): void {
+    if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') return;
+    $ct = strtolower((string)($_SERVER['CONTENT_TYPE'] ?? $_SERVER['HTTP_CONTENT_TYPE'] ?? ''));
+    if (strpos($ct, 'application/json') !== 0) fe_json(415, ['error' => 'json_only']);
+}
+
+/**
+ * Adresse publique de l'API (pour les liens envoyés par email) : jamais l'en-tête Host d'une requête, qu'un attaquant
+ * choisit (il détournerait les liens de réinitialisation vers son site). 'app_url' de fabevent-config.php
+ * (ex. https://mon-site/fabevent/), sinon le nom du serveur configuré chez l'hébergeur.
+ */
+function fe_api_base(): string {
+    $own = rtrim((string)(fe_config()['app_url'] ?? ''), '/');
+    $dir = rtrim(str_replace('\\', '/', dirname((string)($_SERVER['SCRIPT_NAME'] ?? '/api/x.php'))), '/');
+    $sub = basename($dir) !== '' ? '/' . basename($dir) : '';
+    if ($own !== '' && preg_match('#^https?://[^/\s]+#i', $own)) return $own . $sub;
+    // adresse retenue quand le super admin s'est servi de FabEvent (voir fe_learn_url)
+    try {
+        $q = fe_db()->query("SELECT v FROM meta WHERE k = 'app_url'");
+        $seen = $q ? (string)($q->fetchColumn() ?: '') : '';
+        if ($seen !== '') return $seen . $sub;
+    } catch (Throwable $e) { /* table pas encore créée */ }
+    $name = (string)($_SERVER['SERVER_NAME'] ?? 'localhost');
+    if (!preg_match('/^[a-z0-9.-]+$/i', $name) && !filter_var(trim($name, '[]'), FILTER_VALIDATE_IP)) $name = 'localhost';
+    $port = (int)($_SERVER['SERVER_PORT'] ?? 0);
+    $https = fe_https();
+    $hostPort = $name . (($port && $port !== ($https ? 443 : 80)) ? ':' . $port : '');
+    return ($https ? 'https' : 'http') . '://' . $hostPort . $dir;
+}
+
+/**
+ * Retient l'adresse de FabEvent telle que le super admin connecté l'utilise (une fois, sans 'app_url' configurée) :
+ * les liens envoyés par email ne dépendent alors jamais d'une requête anonyme, même si le serveur web reprend
+ * l'en-tête Host du navigateur pour son propre nom.
+ */
+function fe_learn_url(): void {
+    if (trim((string)(fe_config()['app_url'] ?? '')) !== '') return;
+    $host = (string)($_SERVER['HTTP_HOST'] ?? '');
+    if (!preg_match('/^[a-z0-9.-]+(:\d{1,5})?$/i', $host) && !preg_match('/^\[[0-9a-f:]+\](:\d{1,5})?$/i', $host)) return;
+    $db = fe_db();
+    $db->exec('CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL)');
+    $q = $db->query("SELECT v FROM meta WHERE k = 'app_url'");
+    if ((string)($q->fetchColumn() ?: '') !== '') return;
+    $dir = rtrim(str_replace('\\', '/', dirname(dirname((string)($_SERVER['SCRIPT_NAME'] ?? '/api/x.php')))), '/');
+    $db->prepare("INSERT OR REPLACE INTO meta (k, v) VALUES ('app_url', ?)")->execute([(fe_https() ? 'https' : 'http') . '://' . strtolower($host) . $dir]);
 }
 
 /* ---------- première installation ---------- */

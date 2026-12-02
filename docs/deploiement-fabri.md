@@ -122,7 +122,7 @@ Sans `mail.php` (ou hors connexion), FabEvent propose toujours les autres façon
 L'état de la synchro et son message d'erreur exact s'affichent en bas du menu et dans Paramètres → Synchronisation. Pour tester l'API à la main (après connexion à FabEvent dans le même navigateur) :
 
 ```
-https://fabri.live/fabevent/api/diag.php                           → JSON : PHP, extensions, fichiers de api/, données, bases
+https://fabri.live/fabevent/api/diag.php                           → JSON : PHP, extensions ; chemins, fichiers de api/ et bases seulement pour le super admin connecté (ou avant le premier compte)
 https://fabri.live/fabevent/api/auth.php?action=status&ws=principal  → {"session":true|false,"users":true|false,…}
 https://fabri.live/fabevent/api/sync.php?action=ping&ws=principal    → {"ok":true,"user":"…","ws":"…"}
 https://fabri.live/fabevent/api/mail.php?action=status  → {"ok":true,"mode":"smtp|mail|outbox","from":"…"}
