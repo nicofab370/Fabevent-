@@ -634,6 +634,8 @@ export interface EquipmentLine extends Base {
   /** groupe d'équipement de la salle */
   groupId?: ID;
   order: number;
+  /** sous-location qui fournit cette ligne (matériel hors parc) : son coût entre dans la marge */
+  subrentalId?: ID;
   /** ligne facultative : affichée sur le devis mais hors total */
   optional?: boolean;
   /** groupe d'options du devis (ex. « Son ») : dans chaque groupe, le client choisit (une option ou aucune) */
@@ -897,7 +899,8 @@ export interface Subrental extends Base {
   status: SubrentStatus;
   start: string;
   end: string;
-  lines: { equipmentId?: ID; name: string; qty: number; cost: number }[];
+  /** `lineId` : ligne du devis reliée (matériel hors parc sous-loué) */
+  lines: { equipmentId?: ID; name: string; qty: number; cost: number; lineId?: ID }[];
   notes?: string;
 }
 

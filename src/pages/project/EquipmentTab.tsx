@@ -15,6 +15,7 @@ import { CategoryChips } from '../../components/CategoryChips';
 import { UsageBreakdown, UseChips, projectUses, type OtherUse } from '../../components/Reservations';
 import { categoryLabel, inCategory, topCategory } from '../../categories';
 import { useFilter } from '../../filterMemory';
+import { SubrentLineModal, linkedCost, syncSubrentLine, unlinkSubrentLine } from './SubrentLine';
 
 const EQ_MIME = 'application/x-fabevent-equipment';
 const LINE_MIME = 'application/x-fabevent-line';
@@ -134,6 +135,8 @@ function RoomEquipment({ d, sp, onDrop, target, setTarget }: { d: ProjectData; s
   const [pickQ, setPickQ] = useState('');
   const [editGroup, setEditGroup] = useState<Partial<EquipGroup> | null>(null);
   const [editLine, setEditLine] = useState<EquipmentLine | null>(null);
+  /** matériel sous-loué : groupe où l'ajouter (null = sans groupe), ou ligne existante à sous-louer */
+  const [subrentFor, setSubrentFor] = useState<{ groupId?: string; line?: EquipmentLine } | null>(null);
   const [usesOf, setUsesOf] = useState<{ eq: Equipment; uses: OtherUse[]; name: string; range: string; stock: number; here?: number; avail: number } | null>(null);
   const lines = d.lines.filter((l) => l.subprojectId === sp.id).sort((a, b) => a.order - b.order);
   const groups = sp.groups || [];
@@ -145,6 +148,7 @@ function RoomEquipment({ d, sp, onDrop, target, setTarget }: { d: ProjectData; s
 
   const updLine = async (l: EquipmentLine, changes: Partial<EquipmentLine>) => {
     await patch(db.lines, l.id, changes);
+    await syncSubrentLine(l, changes);
     const children = lines.filter((c) => c.parentLineId === l.id);
     // les accessoires suivent la quantité et le groupe de leur ligne
     // contenu du kit et accessoires suivent la quantité, dans les proportions de la ligne (pas celles du catalogue,
@@ -158,7 +162,11 @@ function RoomEquipment({ d, sp, onDrop, target, setTarget }: { d: ProjectData; s
     }
     if ('groupId' in changes) for (const c of children) await save(db.lines, { ...c, groupId: changes.groupId });
   };
-  const removeLine = (l: EquipmentLine) => db.lines.bulkDelete([l.id, ...lines.filter((c) => c.parentLineId === l.id).map((c) => c.id)]);
+  const removeLine = async (l: EquipmentLine) => {
+    if (l.subrentalId && !confirm(`« ${l.name} » est sous-loué : sa ligne sera aussi retirée de la sous-location.`)) return;
+    await unlinkSubrentLine(l);
+    await db.lines.bulkDelete([l.id, ...lines.filter((c) => c.parentLineId === l.id).map((c) => c.id)]);
+  };
 
   const sections: { group?: EquipGroup; lines: EquipmentLine[] }[] = [
     ...groups.map((g) => ({ group: g, lines: lines.filter((l) => l.groupId === g.id) })),
@@ -198,6 +206,7 @@ function RoomEquipment({ d, sp, onDrop, target, setTarget }: { d: ProjectData; s
                 <span style={{ flex: 1 }} />
                 <button className="small" onClick={() => { setPickQ(''); setPicking(group?.id ?? null); }}>+ Matériel</button>
                 <button className="secondary small" onClick={() => save(db.lines, { projectId: sp.projectId, subprojectId: sp.id, groupId: group?.id, name: 'Prestation', qty: 1, unitPrice: 0, discount: 0, order: lines.length })}>+ Ligne libre</button>
+                <button className="secondary small" title="Matériel hors parc, sous-loué chez un fournisseur : prix client sur le devis, coût dans la marge" onClick={() => setSubrentFor({ groupId: group?.id })}>+ Sous-loué</button>
               </div>
               {ordered.length === 0 && <div className="drop-hint">Glisse du matériel ici, ou tape-le ci-dessous</div>}
               {ordered.length > 0 && (
@@ -235,6 +244,20 @@ function RoomEquipment({ d, sp, onDrop, target, setTarget }: { d: ProjectData; s
                               {perPiece && <span className="badge" style={{ marginLeft: 6 }}>vente</span>}
                               {l.optional && <span className="badge st-option" style={{ marginLeft: 6 }}>option</span>}
                               {l.periodIds?.length ? <div className="muted eq-sub" style={{ fontSize: 11 }}><Icon name="clock" />{periods.filter((p) => l.periodIds!.includes(p.id)).map((p) => p.name).join(', ')} · {fmtRange(b0, b1)}</div> : null}
+                              {(() => {
+                                const sr = linkedCost(l, d.subrentals);
+                                if (!l.subrentalId) return !eq && !l.parentLineId ? <div><button type="button" className="link-btn eq-sub" onClick={() => setSubrentFor({ line: l })}>sous-louer cette ligne</button></div> : null;
+                                if (!sr) return <div className="muted eq-sub" style={{ fontSize: 11 }}>sous-location annulée ou retirée</div>;
+                                const client = lineTotal(l, lineDays(l, sp), settings, perPiece);
+                                const sup = sr.sr.supplierId ? d.contacts.find((c) => c.id === sr.sr.supplierId)?.company : undefined;
+                                return (
+                                  <div className="eq-sub subrent-tag" style={{ fontSize: 11 }}>
+                                    <span className="badge">sous-loué</span> <Link to={'/souslocations/' + sr.sr.id}>{sr.sr.number}</Link>{sup ? ` chez ${sup}` : ' (fournisseur à choisir)'}
+                                    {' · '}coût {money(sr.cost)} · marge <span className={client - sr.cost < 0 ? 'ko' : ''}>{money(round2(client - sr.cost))}</span>
+                                    {' '}<button type="button" className="link-btn" onClick={() => setSubrentFor({ line: l })}>modifier</button>
+                                  </div>
+                                );
+                              })()}
                               {l.remark && <div className="muted eq-sub" style={{ fontSize: 11 }}>Devis : {l.remark}</div>}
                               {l.internalRemark && <div className="muted eq-sub" style={{ fontSize: 11 }}>Entrepôt : {l.internalRemark}</div>}
                               {eq && (isVirtualKit(eq) || (isFixedKit(eq) && eq.kitCheck && !!eq.kitItems?.length)) && !lines.some((c) => c.parentLineId === l.id) && (
@@ -302,6 +325,7 @@ function RoomEquipment({ d, sp, onDrop, target, setTarget }: { d: ProjectData; s
           <UsageBreakdown eq={usesOf.eq} uses={usesOf.uses} stock={usesOf.stock} here={usesOf.here} avail={usesOf.avail} />
         </Modal>
       )}
+      {subrentFor && <SubrentLineModal d={d} sp={sp} groupId={subrentFor.groupId} line={subrentFor.line} onClose={() => setSubrentFor(null)} />}
       {editLine && <LineModal sp={sp} line={editLine} accessories={lines.filter((c) => c.parentLineId === editLine.id)} eq={editLine.equipmentId ? eqMap.get(editLine.equipmentId) : undefined} allEquipment={d.av.equipment} onClose={() => setEditLine(null)} />}
     </div>
   );

@@ -8,7 +8,7 @@ import { Empty, Field, NumInput, PageHead, useSettings } from '../components/ui'
 import { db } from '../db';
 import type { Subrental, SubrentStatus } from '../types';
 import { SUBRENT_LABELS } from '../types';
-import { fmtDate, fmtRange, money, save } from '../utils';
+import { fmtDate, fmtRange, money, patch, save } from '../utils';
 import { CsvButton, exportCsv } from '../components/extra';
 import { Icon } from '../components/Icon';
 
@@ -69,7 +69,7 @@ export function SubrentalDetail() {
           <button className="secondary" onClick={() => nav('/projets/' + sr.projectId)}><Icon name="arrow-left" />Projet</button>
           <button onClick={() => window.print()}>Bon de commande (PDF)</button>
           <button className="secondary" onClick={() => setMailing(true)}>Envoyer au fournisseur</button>
-          <button className="danger" onClick={async () => { if (confirm('Supprimer cette sous-location ?')) { await db.subrentals.delete(sr.id); nav('/souslocations'); } }}>Supprimer</button>
+          <button className="danger" onClick={async () => { if (confirm(sr.lines.some((l) => l.lineId) ? 'Supprimer cette sous-location ? Les lignes du devis restent (sans coût de sous-location).' : 'Supprimer cette sous-location ?')) { for (const l of sr.lines) if (l.lineId) await patch(db.lines, l.lineId, { subrentalId: undefined }); await db.subrentals.delete(sr.id); nav('/souslocations'); } }}>Supprimer</button>
         </PageHead>
         <div className="card">
           <div className="form">
@@ -97,9 +97,9 @@ export function SubrentalDetail() {
                 return (
                   <tr key={i}>
                     <td><NumInput className="w-qty" step="1" min={0} value={l.qty} onChange={(n) => set({ qty: n })} /></td>
-                    <td><input value={l.name} onChange={(e) => set({ name: e.target.value })} /></td>
+                    <td><input value={l.name} onChange={(e) => set({ name: e.target.value })} />{l.lineId && <div className="muted" style={{ fontSize: 11 }}>sur le devis du projet (prix client) : le coût entre dans sa marge</div>}</td>
                     <td><NumInput className="w-price" value={l.cost} onChange={(n) => set({ cost: n })} /></td>
-                    <td><button className="ghost" onClick={() => upd({ lines: sr.lines.filter((_, j) => j !== i) })} aria-label="Retirer"><Icon name="x" /></button></td>
+                    <td><button className="ghost" onClick={async () => { await upd({ lines: sr.lines.filter((_, j) => j !== i) }); if (l.lineId) await patch(db.lines, l.lineId, { subrentalId: undefined }); }} aria-label="Retirer"><Icon name="x" /></button></td>
                   </tr>
                 );
               })}

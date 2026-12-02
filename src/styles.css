@@ -1225,3 +1225,6 @@ label.file-btn { display: inline-flex; align-items: center; gap: 6px; cursor: po
 .place-field textarea { flex: 1 1 100%; }
 .place-field a { white-space: nowrap; }
 .place-links { list-style: none; padding: 0; margin: 6px 0; display: flex; flex-direction: column; gap: 4px; }
+.subrent-tag .badge { font-size: 10px; }
+.subrent-calc td { padding: 4px 8px; }
+.subrent-tag .ko, .subrent-calc .ko { color: var(--danger); }

@@ -119,7 +119,7 @@ async function duplicateSub(d: ProjectData, sp: Subproject, onEdit: (sp: Subproj
   for (const l of own) {
     await db.lines.put({
       ...l, id: idMap.get(l.id)!, createdAt: nowIso(), updatedAt: nowIso(), subprojectId: ns.id, groupId: l.groupId ? idMap.get(l.groupId) : undefined,
-      parentLineId: l.parentLineId ? idMap.get(l.parentLineId) : undefined, outQty: undefined, inQty: undefined, outSerials: undefined, inSerials: undefined, consumed: undefined,
+      parentLineId: l.parentLineId ? idMap.get(l.parentLineId) : undefined, outQty: undefined, inQty: undefined, outSerials: undefined, inSerials: undefined, consumed: undefined, subrentalId: undefined,
     });
   }
   for (const c of d.projectCrew.filter((x) => x.subprojectId === sp.id)) await save(db.crew, { ...c, id: undefined, createdAt: undefined, subprojectId: ns.id, personId: undefined, periodId: c.periodId ? idMap.get(c.periodId) : undefined });
