@@ -556,7 +556,7 @@ export function ImportCsv() {
   const unused = cols.filter((c) => !Object.values(map).includes(c));
 
   return (
-    <>
+    <div className="csv-import">
       <h2 style={{ margin: '18px 0 8px' }}>Importer des exports CSV de Rentman</h2>
       <div className="info">
         Dans Rentman, exporte chaque liste (Équipement, Contacts, Membres du personnel, Projets) en <strong>CSV</strong>, puis importe-les ici :
@@ -639,6 +639,6 @@ export function ImportCsv() {
           </div>
         </div>
       )}
-    </>
+    </div>
   );
 }

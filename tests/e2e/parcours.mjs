@@ -54,7 +54,7 @@ const tab = async (label) => { await page.click(`.project-tabs button:text-is("$
 const crewMode = async (n) => { await page.click(`.crew-modes button:has-text("${n === 1 ? '1. Postes' : '2. Attribution'}")`); await page.waitForTimeout(200); };
 async function importCsv(name, csv, expectTarget, opts = {}) {
   await go('import');
-  await page.setInputFiles('input[type=file]', { name, mimeType: 'text/csv', buffer: Buffer.from(csv) });
+  await page.setInputFiles('.csv-import input[type=file]', { name, mimeType: 'text/csv', buffer: Buffer.from(csv) });
   await page.waitForSelector('text=Correspondance');
   const target = await page.locator('.field', { hasText: 'Que veux-tu importer' }).locator('select').inputValue();
   expect(target === expectTarget, `export reconnu comme « ${expectTarget} » (reçu ${target})`);
@@ -92,7 +92,7 @@ const PROJETS = [
 console.log('\nFabEvent — parcours des nouveautés en contexte\n');
 
 await step('Nouvelle base « parcours », vide', async () => {
-  await go('parametres');
+  await go('parametres?rubrique=bases');
   await page.fill('input[placeholder="Nom de la nouvelle base"]', 'parcours');
   await page.click('text=Créer et ouvrir');
   await page.waitForTimeout(1000);

@@ -579,6 +579,7 @@ await step('Sauvegarde puis restauration (fichiers joints compris)', async () =>
   const json = JSON.parse(readFileSync(path, 'utf8'));
   expect(json.data.files.some((f) => f.blob?.dataUrl?.startsWith('data:')), 'fichiers joints inclus');
   const nbProjects = json.data.projects.length;
+  await go('parametres?rubrique=bases');
   await page.click('text=Revenir à ma base');
   await page.waitForTimeout(800);
   await go('parametres?rubrique=donnees');
@@ -599,12 +600,12 @@ await openDemo();
 
 await step('Import CSV : matériel (séparateur ;, virgule décimale) et contacts', async () => {
   await go('import');
-  await page.setInputFiles('input[type=file]', { name: 'mat.csv', mimeType: 'text/csv', buffer: Buffer.from('Nom;Code;Catégorie;Quantité;Prix de location\nBarre LED test;BL1;Lumière;12;7,50\n') });
+  await page.setInputFiles('.csv-import input[type=file]', { name: 'mat.csv', mimeType: 'text/csv', buffer: Buffer.from('Nom;Code;Catégorie;Quantité;Prix de location\nBarre LED test;BL1;Lumière;12;7,50\n') });
   await page.waitForSelector('text=Correspondance');
   await page.click('button:has-text("Importer 1 lignes")');
   await page.waitForSelector('text=importé');
-  await page.selectOption('select', 'contacts');
-  await page.setInputFiles('input[type=file]', { name: 'c.csv', mimeType: 'text/csv', buffer: Buffer.from('Société,Email,Ville\nImport SA,a@exemple.be,Liège\n') });
+  await page.selectOption('.csv-import select', 'contacts');
+  await page.setInputFiles('.csv-import input[type=file]', { name: 'c.csv', mimeType: 'text/csv', buffer: Buffer.from('Société,Email,Ville\nImport SA,a@exemple.be,Liège\n') });
   await page.waitForSelector('text=Correspondance');
   await page.click('button:has-text("Importer 1 lignes")');
   await page.waitForSelector('text=importé');
@@ -3960,12 +3961,12 @@ await step('Bouton Enregistrer toujours visible (Paramètres, Modèles de docume
 
 await step('Import : la référence unique relie et met à jour les articles existants', async () => {
   await go('import');
-  await page.selectOption('select', 'equipment');
-  await page.setInputFiles('input[type=file]', { name: 'mat.csv', mimeType: 'text/csv', buffer: Buffer.from('Nom;Code;Quantité;Prix de location\nBarre LED renommée;BLU1;4;9,00\n') });
+  await page.selectOption('.csv-import select', 'equipment');
+  await page.setInputFiles('.csv-import input[type=file]', { name: 'mat.csv', mimeType: 'text/csv', buffer: Buffer.from('Nom;Code;Quantité;Prix de location\nBarre LED renommée;BLU1;4;9,00\n') });
   await page.waitForSelector('text=Correspondance');
   await page.click('button:has-text("Importer 1 lignes")');
   await page.waitForSelector('text=importé');
-  await page.setInputFiles('input[type=file]', { name: 'mat2.csv', mimeType: 'text/csv', buffer: Buffer.from('Nom;Code;Quantité;Prix de location\nBarre LED v2;BLU1;6;11,00\n') });
+  await page.setInputFiles('.csv-import input[type=file]', { name: 'mat2.csv', mimeType: 'text/csv', buffer: Buffer.from('Nom;Code;Quantité;Prix de location\nBarre LED v2;BLU1;6;11,00\n') });
   await page.waitForSelector('text=Correspondance');
   expect(await page.locator('label', { hasText: 'Mettre à jour les articles déjà présents' }).locator('input').isChecked(), 'mise à jour par référence cochée');
   await page.click('button:has-text("Importer 1 lignes")');

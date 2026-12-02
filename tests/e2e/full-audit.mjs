@@ -146,7 +146,7 @@ for (const v of viewports) {
     await go(r); await check('/' + r);
     // onglets internes de la page (boutons d'onglets)
     const tabs = page.locator('main .tabs button:visible, main [role=tab]:visible');
-    const tn = await tabs.count();
+    const tn = r.startsWith('parametres') ? 0 : await tabs.count(); // rubriques des Paramètres : chacune est dans la liste
     const tabNames = [];
     for (let i = 0; i < tn; i++) tabNames.push((await tabs.nth(i).innerText()).trim());
     for (const t of tabNames.slice(1)) {
