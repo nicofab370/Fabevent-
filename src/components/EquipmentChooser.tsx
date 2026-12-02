@@ -1,7 +1,8 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { isFixedKit } from '../utils';
 import { useState } from 'react';
-import { NO_CATEGORY, categoryLabel, inCategory, mainCategories, subCategories, topCategory } from '../categories';
+import { categoryLabel, inCategory } from '../categories';
+import { CategoryChips } from './CategoryChips';
 import { db } from '../db';
 import type { Equipment } from '../types';
 import { Icon } from './Icon';
@@ -36,8 +37,6 @@ export function EquipmentChooser({ title, equipment, exclude = [], withQty = fal
   const picked = Object.entries(qty).filter(([, n]) => n > 0).map(([equipmentId, n]) => ({ equipmentId, qty: n }));
   const bump = (id: string, d: number) => setQty((x) => ({ ...x, [id]: Math.max(0, (x[id] || 0) + d) }));
   const choose = (e: Equipment) => { if (withQty) bump(e.id, 1); else setQty((x) => ({ ...x, [e.id]: x[e.id] ? 0 : 1 })); };
-  const parentId = cat === NO_CATEGORY ? undefined : topCategory(cats, cat)?.id;
-  const subs = parentId ? subCategories(cats, parentId, true) : [];
 
   return (
     <Modal title={title} onClose={onClose} wide>
@@ -45,22 +44,7 @@ export function EquipmentChooser({ title, equipment, exclude = [], withQty = fal
       <div className="picker" onKeyDown={(e) => { if (e.key === 'Enter' && (e.target as HTMLElement).tagName === 'INPUT') e.preventDefault(); }}>
         <div className="picker-filters">
           <input autoFocus placeholder="Rechercher (nom, code, catégorie, étiquette)…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Rechercher du matériel" />
-          <div className="chips">
-            <button type="button" className={'chip' + (!cat ? ' on' : '')} onClick={() => setCat('')}>Tout ({base.length})</button>
-            {mainCategories(cats, true).map((c) => {
-              const n = base.filter((e) => inCategory(cats, e.categoryId, c.id)).length;
-              return n ? <button type="button" key={c.id} className={'chip' + (cat && inCategory(cats, cat, c.id) ? ' on' : '')} onClick={() => setCat(cat === c.id ? '' : c.id)}>{c.name} ({n})</button> : null;
-            })}
-            {(() => { const n = base.filter((e) => inCategory(cats, e.categoryId, NO_CATEGORY)).length; return n ? <button type="button" className={'chip' + (cat === NO_CATEGORY ? ' on' : '')} onClick={() => setCat(cat === NO_CATEGORY ? '' : NO_CATEGORY)}>Sans catégorie ({n})</button> : null; })()}
-          </div>
-          {subs.length > 0 && (
-            <div className="chips sub-chips" aria-label="Sous-catégories">
-              {subs.map((c) => {
-                const n = base.filter((e) => inCategory(cats, e.categoryId, c.id)).length;
-                return n ? <button type="button" key={c.id} className={'chip' + (cat === c.id ? ' on' : '')} onClick={() => setCat(cat === c.id ? parentId! : c.id)}>{c.name} ({n})</button> : null;
-              })}
-            </div>
-          )}
+          <CategoryChips cats={cats} items={base} cat={cat} setCat={setCat} />
           {tags.length > 0 && (
             <div className="toolbar" style={{ marginBottom: 0 }}>
               <select value={tag} onChange={(e) => setTag(e.target.value)} style={{ width: 'auto' }} aria-label="Étiquette">

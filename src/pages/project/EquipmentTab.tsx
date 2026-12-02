@@ -11,8 +11,9 @@ import { isPerPiece, type ProjectData } from './shared';
 import { codeFromScan, findByCode } from '../../codes';
 import { Icon } from '../../components/Icon';
 import { CategoryOptions } from '../../components/CategoryOptions';
+import { CategoryChips } from '../../components/CategoryChips';
 import { UsageBreakdown, UseChips, projectUses, type OtherUse } from '../../components/Reservations';
-import { NO_CATEGORY, categoryLabel, inCategory, mainCategories, subCategories, topCategory } from '../../categories';
+import { categoryLabel, inCategory, topCategory } from '../../categories';
 import { useFilter } from '../../filterMemory';
 
 const EQ_MIME = 'application/x-fabevent-equipment';
@@ -448,6 +449,7 @@ export async function addEquipmentToSub(sp: Subproject, equipment: Equipment[], 
   let order = existing.length;
   const t = nowIso();
   let subGroups = [...(sp.groups || [])];
+  const cats = await db.categories.toArray();
   for (const [eqId, n0] of Object.entries(items)) {
     let n = n0;
     if (!n) continue;
@@ -460,10 +462,12 @@ export async function addEquipmentToSub(sp: Subproject, equipment: Equipment[], 
       const m = a?.replace(/,/g, '.').match(/([\d.]+)\s*[x×*]\s*([\d.]+)/i);
       if (m) { const area = Math.round(parseFloat(m[1]) * parseFloat(m[2]) * 100) / 100; n = n * area; surfaceRemark = `${m[1]} × ${m[2]} m = ${area} m²`; }
     }
-    // groupe par défaut de l'article (Son, Lumière…) : créé dans le sous-projet s'il n'existe pas
+    // groupe du devis : le groupe par défaut de l'article, sinon sa catégorie principale (Son, Lumière…) ;
+    // créé dans le sous-projet s'il n'existe pas
     let gid = groupId;
-    if (!gid && eq.defaultGroup?.trim()) {
-      const name = eq.defaultGroup.trim();
+    const groupName = eq.defaultGroup?.trim() || (eq.categoryId ? topCategory(cats, eq.categoryId)?.name.trim() : '');
+    if (!gid && groupName) {
+      const name = groupName;
       let g = subGroups.find((x) => x.name.trim().toLowerCase() === name.toLowerCase());
       if (!g) { g = { id: uid(), name, periodIds: [] }; subGroups = [...subGroups, g]; await patch(db.subprojects, sp.id, { groups: subGroups }); }
       gid = g.id;
@@ -557,29 +561,7 @@ function EquipmentPicker({ sp, groupId, initialQ = '', depot, depots = [], disco
               const hit = findByCode(q, equipment, units)?.equipment || (list.length === 1 ? list[0] : undefined);
               if (hit) { bump(hit.id, 1); setQ(''); }
             }} />
-          <div className="chips">
-            <button type="button" className={'chip' + (!cat ? ' on' : '')} onClick={() => setCat('')}>Tout ({base.length})</button>
-            {mainCategories(cats, true).map((c) => {
-              const n = base.filter((e) => inCategory(cats, e.categoryId, c.id)).length;
-              const on = !!cat && inCategory(cats, cat, c.id);
-              return n ? <button type="button" key={c.id} className={'chip' + (on ? ' on' : '')} onClick={() => setCat(cat === c.id ? '' : c.id)}>{c.name} ({n})</button> : null;
-            })}
-            {(() => { const n = base.filter((e) => inCategory(cats, e.categoryId, NO_CATEGORY)).length; return n ? <button type="button" className={'chip' + (cat === NO_CATEGORY ? ' on' : '')} onClick={() => setCat(cat === NO_CATEGORY ? '' : NO_CATEGORY)}>Sans catégorie ({n})</button> : null; })()}
-          </div>
-          {(() => {
-            // sous-catégories de la catégorie choisie
-            const parentId = cat === NO_CATEGORY ? undefined : topCategory(cats, cat)?.id;
-            const subs = parentId ? subCategories(cats, parentId, true) : [];
-            if (!subs.length) return null;
-            return (
-              <div className="chips sub-chips" aria-label="Sous-catégories">
-                {subs.map((c) => {
-                  const n = base.filter((e) => inCategory(cats, e.categoryId, c.id)).length;
-                  return n ? <button type="button" key={c.id} className={'chip' + (cat === c.id ? ' on' : '')} onClick={() => setCat(cat === c.id ? parentId! : c.id)}>{c.name} ({n})</button> : null;
-                })}
-              </div>
-            );
-          })()}
+          <CategoryChips cats={cats} items={base} cat={cat} setCat={setCat} />
           <div className="toolbar" style={{ marginBottom: 0 }}>
             <label className="check-row"><input type="checkbox" checked={onlyAvail} onChange={(e) => setOnlyAvail(e.target.checked)} /> Disponibles seulement</label>
             {tags.length > 0 && (

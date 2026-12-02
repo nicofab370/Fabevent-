@@ -318,7 +318,9 @@ describe.skipIf(!hasPhp)('serveur FabEvent autonome (auth.php + sync.php)', () =
     const u = '2031-01-01T00:00:00.000Z'; // après les fiches des tests précédents
     const sync = await nico2();
     await sync.sync('push', { ws: 'principal', changes: [
-      { t: 'equipment', id: 'eq-par', d: { id: 'eq-par', name: 'PAR LED', quantity: 10, dailyPrice: 12, isKit: false, kitItems: [] }, u },
+      { t: 'categories', id: 'cat-lum', d: { id: 'cat-lum', name: 'Lumière' }, u },
+      { t: 'categories', id: 'cat-par', d: { id: 'cat-par', name: 'Projecteurs', parentId: 'cat-lum' }, u },
+      { t: 'equipment', id: 'eq-par', d: { id: 'eq-par', name: 'PAR LED', quantity: 10, dailyPrice: 12, isKit: false, kitItems: [], categoryId: 'cat-par' }, u },
       { t: 'contacts', id: 'c-1', d: { id: 'c-1', type: 'client', company: 'Mairie de Namur', city: 'Namur' }, u },
       { t: 'people', id: 'pe-1', d: { id: 'pe-1', name: 'Emma', dailyRate: 300, external: false, sheetToken: 'secret-fiche' }, u },
       { t: 'projects', id: 'p-1', d: { id: 'p-1', number: 'P-2030-001', name: 'Festival', status: 'confirme', start: '2030-06-10T08:00', end: '2030-06-12T23:00', discount: 0, clientId: 'c-1' }, u },
@@ -357,7 +359,7 @@ describe.skipIf(!hasPhp)('serveur FabEvent autonome (auth.php + sync.php)', () =
     const np = await tool(rw, 'creer_projet', { nom: 'Mariage Dupont', debut: '2030-06-11', fin: '2030-06-11', client_id: 'c-1', statut: 'option' });
     expect(np.data.projet).toMatchObject({ numero: expect.stringMatching(/^P-\d{4}-\d{3}$/), debut: '2030-06-11T08:00', fin: '2030-06-11T23:00', client: 'Mairie de Namur' });
     const add = await tool(rw, 'ajouter_materiel', { projet: np.data.projet.numero, materiel: 'eq-par', quantite: 6 });
-    expect(add.data).toMatchObject({ ajoute: true, prix_jour: 12, disponible_apres_ajout: -2 });
+    expect(add.data).toMatchObject({ ajoute: true, prix_jour: 12, disponible_apres_ajout: -2, groupe: 'Lumière' }); // groupe du devis = catégorie principale
     expect(add.data.attention).toContain('manque 2');
     const post = await tool(rw, 'ajouter_poste', { projet: np.data.projet.id, fonction: 'technicien son', nombre: 2, technicien_id: 'pe-1' });
     expect(post.data).toMatchObject({ ajoute: 2, fonction: 'Technicien son', tarif: 350 });

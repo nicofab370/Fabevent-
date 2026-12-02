@@ -555,14 +555,27 @@ function call_tool(string $name, array $a) {
             $order = 0;
             foreach (rows('lines') as $l) if (($l['subprojectId'] ?? '') === $sp['id']) $order = max($order, (int)($l['order'] ?? 0) + 1);
             $price = isset($a['prix_jour']) ? (float)$a['prix_jour'] : (float)($e['dailyPrice'] ?? 0);
+            // groupe du devis (comme l'application) : groupe par défaut de l'article, sinon sa catégorie principale
+            $gid = null;
+            $gname = trim((string)($e['defaultGroup'] ?? ''));
+            if ($gname === '' && !empty($e['categoryId'])) {
+                $c = row('categories', (string)$e['categoryId']);
+                for ($i = 0; $c && !empty($c['parentId']) && $i < 20; $i++) { $up = row('categories', (string)$c['parentId']); if (!$up) break; $c = $up; }
+                $gname = trim((string)($c['name'] ?? ''));
+            }
+            if ($gname !== '') {
+                $groups = is_array($sp['groups'] ?? null) ? $sp['groups'] : [];
+                foreach ($groups as $g) if (norm((string)($g['name'] ?? '')) === norm($gname)) $gid = $g['id'];
+                if (!$gid) { $gid = new_id(); $groups[] = ['id' => $gid, 'name' => $gname, 'periodIds' => []]; $sp['groups'] = $groups; $sp = put('subprojects', $sp); }
+            }
             $l = array_filter([
-                'projectId' => $p['id'], 'subprojectId' => $sp['id'], 'equipmentId' => $e['id'] ?? null,
+                'projectId' => $p['id'], 'subprojectId' => $sp['id'], 'equipmentId' => $e['id'] ?? null, 'groupId' => $gid,
                 'name' => trim((string)($a['nom'] ?? '')) ?: (string)($e['name'] ?? ''), 'qty' => $qty, 'unitPrice' => $price,
                 'discount' => isset($a['remise']) ? (float)$a['remise'] : (float)($client['discounts']['equipment'] ?? 0), 'order' => $order,
                 'catalogPrice' => $e ? (float)($e['dailyPrice'] ?? 0) : null, 'remark' => isset($a['remarque']) ? trim((string)$a['remarque']) : null,
             ], fn($v) => $v !== null && $v !== '');
             $l = put('lines', $l);
-            $out = ['ajoute' => true, 'ligne_id' => $l['id'], 'nom' => $l['name'], 'quantite' => $qty, 'prix_jour' => $price, 'sous_projet' => $sp['name'] ?? ''];
+            $out = ['ajoute' => true, 'ligne_id' => $l['id'], 'nom' => $l['name'], 'quantite' => $qty, 'prix_jour' => $price, 'sous_projet' => $sp['name'] ?? ''] + ($gname !== '' ? ['groupe' => $gname] : []);
             if ($e) {
                 [$from, $to] = block($sp);
                 $av = availability($e, $from, $to);

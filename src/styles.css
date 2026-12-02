@@ -781,7 +781,6 @@ tr.post-open td:first-child { box-shadow: inset 4px 0 0 #d97706; }
 .cat-node { border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; }
 .cat-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .cat-row + .cat-row { margin-top: 6px; }
-.cat-row.sub { padding-left: 18px; }
 .cat-row .cat-name { flex: 1 1 160px; min-width: 0; }
 .cat-row .cat-letter { width: 56px; }
 .cat-row select { width: auto; }
@@ -1195,3 +1194,28 @@ label.file-btn { display: inline-flex; align-items: center; gap: 6px; cursor: po
 .shift-sub-name { font-weight: 600; }
 .shift-sub-dates { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; }
 .shift-summary { margin: 0; }
+/* catégories en arbre (tous niveaux) */
+.cat-tree { gap: 4px; }
+.cat-tree .cat-row + .cat-row { margin-top: 0; }
+.cat-tree .cat-row { padding-top: 4px; padding-bottom: 4px; border-bottom: 1px solid var(--border); }
+.cat-row .cat-fold { width: 28px; padding: 2px; justify-content: center; }
+.cat-row .cat-move { max-width: 220px; }
+.cat-row .cat-count { min-width: 80px; font-size: 12px; }
+
+/* Matériel : panneau « Parcourir » (niveau principal propriétaire / dépôt, puis catégories à tous les niveaux) */
+.equip-body { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 14px; align-items: start; }
+.equip-main { min-width: 0; }
+.cat-browser { border: 1px solid var(--border); border-radius: 10px; padding: 8px; position: sticky; top: 8px; max-height: calc(100vh - 32px); overflow: auto; }
+.cb-head { display: flex; flex-direction: column; gap: 6px; margin-bottom: 6px; }
+.cb-head select { width: 100%; font-size: 13px; }
+.cb-tree { display: flex; flex-direction: column; }
+.cb-node { display: flex; align-items: center; gap: 4px; width: 100%; text-align: left; background: none; border: 0; border-radius: 6px; padding: 5px 8px; color: var(--text); font-weight: 400; font-size: 13px; min-height: 0; }
+.cb-node:hover { background: var(--soft); }
+.cb-node.on { background: var(--accent); color: var(--accent-ink); }
+.cb-node.cb-master { font-weight: 700; }
+.cb-arrow { width: 12px; flex: none; opacity: .7; }
+.cb-n { margin-left: auto; font-size: 12px; opacity: .7; padding-left: 6px; }
+@media (max-width: 900px) {
+  .equip-body { grid-template-columns: 1fr; }
+  .cat-browser { position: static; max-height: 260px; }
+}

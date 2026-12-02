@@ -2,7 +2,7 @@ import { NO_CATEGORY, categoryTree } from '../categories';
 import type { Category } from '../types';
 
 /**
- * options d'un <select> de catégorie : principales, puis leurs sous-catégories en retrait.
+ * options d'un <select> de catégorie : l'arbre entier, chaque niveau un peu plus en retrait.
  * `filter` : pour filtrer une liste (doublons de nom fusionnés, option « Sans catégorie »).
  */
 export function CategoryOptions({ cats, count, filter }: { cats: Category[]; count?: (id: string) => number; filter?: boolean }) {

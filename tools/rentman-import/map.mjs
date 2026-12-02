@@ -112,12 +112,10 @@ export function mapRentman(rm, now = new Date().toISOString()) {
 
   /* ---------- catégories (dossiers) ---------- */
   const folders = byId(rm.folders);
-  const top = (f) => { let x = f; for (let i = 0; i < 10 && x && refId(x.parent) && folders.get(refId(x.parent)); i++) x = folders.get(refId(x.parent)); return x; };
+  // l'arborescence des dossiers Rentman est gardée telle quelle (autant de niveaux que dans Rentman)
   const categories = (rm.folders || []).map((f) => {
     const p = refId(f.parent) && folders.get(refId(f.parent));
-    // FabEvent : un seul niveau de sous-catégorie → rattachée à la catégorie principale
-    const root = p ? top(p) : undefined;
-    return { id: id('f', f.id), ...base(f), name: str(f.name) || `Dossier ${f.id}`, parentId: root ? id('f', root.id) : undefined };
+    return { id: id('f', f.id), ...base(f), name: str(f.name) || `Dossier ${f.id}`, parentId: p ? id('f', refId(f.parent)) : undefined };
   });
 
   /* ---------- matériel, kits, unités ---------- */

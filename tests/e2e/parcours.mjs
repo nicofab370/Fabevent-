@@ -125,14 +125,20 @@ await step('Catégories : arbre créé par l’import, ajout d’une sous-catég
   await m.locator('input[aria-label="Nom de la catégorie Son"]').waitFor();
   const names = await m.locator('.cat-row:not(.sub) input.cat-name').evaluateAll((els) => els.map((e) => e.value).filter(Boolean));
   expect(names.includes('Son') && names.includes('Lumière') && !names.includes('Ma société'), `catégories principales (${names})`);
-  const son = m.locator('.cat-node', { has: page.locator('input[aria-label="Nom de la catégorie Son"]') });
-  const subs = await son.locator('.cat-row.sub input.cat-name').evaluateAll((els) => els.map((e) => e.value).filter(Boolean));
+  const subs = await m.locator('.cat-row[data-path^="Son › "] input.cat-name').evaluateAll((els) => els.map((e) => e.value).filter(Boolean));
   expect(['Micro', 'Console', 'Diffusion'].every((s) => subs.includes(s)), `sous-catégories de Son (${subs})`);
-  expect((await txt(son.locator('.cat-row').first())).includes('3 article(s)'), 'Son compte aussi ses sous-catégories');
-  await son.locator('input[aria-label="Nouvelle sous-catégorie de Son"]').fill('Retours');
-  await son.locator('input[aria-label="Nouvelle sous-catégorie de Son"]').press('Enter');
+  expect((await txt(m.locator('.cat-row[data-path="Son"]'))).includes('3 article(s)'), 'Son compte aussi ses sous-catégories');
+  await m.locator('button[aria-label="Nouvelle sous-catégorie de Son"]').click();
+  await m.locator('input[aria-label="Nom de la nouvelle sous-catégorie de Son"]').fill('Retours');
+  await m.locator('input[aria-label="Nom de la nouvelle sous-catégorie de Son"]').press('Enter');
   await page.waitForTimeout(300);
-  expect(await son.locator('input[aria-label="Nom de la sous-catégorie Retours"]').count() === 1, 'sous-catégorie ajoutée');
+  expect(await m.locator('.cat-row[data-path="Son › Retours"]').count() === 1, 'sous-catégorie ajoutée');
+  // un troisième niveau : sous « Retours »
+  await m.locator('button[aria-label="Nouvelle sous-catégorie de Son › Retours"]').click();
+  await m.locator('input[aria-label="Nom de la nouvelle sous-catégorie de Son › Retours"]').fill('Wedges');
+  await m.locator('input[aria-label="Nom de la nouvelle sous-catégorie de Son › Retours"]').press('Enter');
+  await page.waitForTimeout(300);
+  expect(await m.locator('.cat-row[data-path="Son › Retours › Wedges"]').count() === 1, 'troisième niveau ajouté');
   await page.keyboard.press('Escape');
 });
 
