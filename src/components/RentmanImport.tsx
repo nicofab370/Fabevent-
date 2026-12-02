@@ -44,7 +44,13 @@ export function RentmanImportCard() {
           {fileErr && <p className="avail ko">{fileErr}</p>}
         </details>
       )}
-      {read && <RentmanPreview read={read} onClose={() => setRead(null)} />}
+      {read && <RentmanPreview key={(read.file.data as { files?: unknown[] }).files?.length || 0} read={read} onClose={() => setRead(null)}
+        onAddFiles={async (fs) => {
+          setFileErr('');
+          try { setRead({ ...read, file: mergeRentmanFiles([read.file, ...await Promise.all(fs.map(async (f) => readRentmanFile(await f.text())))]) }); }
+          catch (x) { setFileErr((x as Error).message); }
+        }} />}
+      {read && fileErr && <p className="avail ko">{fileErr}</p>}
     </div>
   );
 }
@@ -109,7 +115,7 @@ function RentmanApi({ onRead }: { onRead: (r: RentmanRead) => void }) {
 const SHOW = 200;
 
 /** aperçu : cocher ce qu'on importe, attribuer, puis importer */
-function RentmanPreview({ read, onClose }: { read: RentmanRead; onClose: () => void }) {
+function RentmanPreview({ read, onClose, onAddFiles }: { read: RentmanRead; onClose: () => void; onAddFiles: (fs: File[]) => void }) {
   const settings = useSettings();
   const data = read.file.data as unknown as RmData;
   const tables = PICK_TABLES.filter((t) => (data[t] || []).length);
@@ -191,7 +197,12 @@ function RentmanPreview({ read, onClose }: { read: RentmanRead; onClose: () => v
       {!!read.skipped.length && <p className="muted">Non accessible avec cette clé : {read.skipped.join(', ')}.</p>}
       {/* fichier d'export en plusieurs paquets : les paquets de fichiers (documents, photos) n'ont pas été choisis */}
       {!!read.file.parts && !(read.file.data as { files?: unknown[] }).files?.length && (
-        <p className="avail ko">Les {read.file.parts} paquet(s) de fichiers (« -fichiers-1.json »…) n'ont pas été choisis : les documents et photos ne seront pas importés. Tu pourras les importer ensuite.</p>
+        <p className="avail ko">Les {read.file.parts} paquet(s) de fichiers (« -fichiers-1.json »…) n'ont pas été choisis : les documents et photos ne seront pas importés.{' '}
+          <label className="btn secondary small" title="Ajouter les paquets de fichiers de cet export (documents et photos)">
+            Ajouter les paquets de fichiers
+            <input type="file" accept="application/json,.json" multiple hidden aria-label="Fichier d'export Rentman" onChange={(e) => { const fs = [...(e.target.files || [])]; e.target.value = ''; if (fs.length) onAddFiles(fs); }} />
+          </label>
+        </p>
       )}
       {!!read.file.report?.warnings?.length && <details><summary className="muted">{read.file.report.warnings.length} remarque(s)</summary><ul className="muted">{read.file.report.warnings.map((w) => <li key={w}>{w}</li>)}</ul></details>}
       <div className="seg rm-tabs" style={{ flexWrap: 'wrap', margin: '8px 0' }}>

@@ -1228,3 +1228,7 @@ label.file-btn { display: inline-flex; align-items: center; gap: 6px; cursor: po
 .subrent-tag .badge { font-size: 10px; }
 .subrent-calc td { padding: 4px 8px; }
 .subrent-tag .ko, .subrent-calc .ko { color: var(--danger); }
+/* Parcourir : cibles assez grandes au doigt (la règle .cb-node plus haut remet min-height à 0) */
+@media screen and (pointer: coarse), screen and (max-width: 820px) {
+  .cb-node { min-height: 44px; }
+}

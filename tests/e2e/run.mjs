@@ -3658,10 +3658,11 @@ await step('Import Rentman : fichier d’export importé dans une base (projets 
   await page.waitForSelector('.rentman-preview');
   expect((await page.locator('.rentman-preview').innerText()).includes('paquet(s) de fichiers'), 'aperçu : paquets de fichiers manquants signalés');
   await page.locator('input[aria-label="Fichier d\'export Rentman"]').setInputFiles([f, fp]);
-  await page.waitForSelector('.rentman-preview:has-text("photos du matériel")');
+  // aperçu par onglets : « Projets (cochés/total) »… ; les paquets de fichiers ajoutés depuis l'avertissement
+  await page.waitForSelector('.rentman-preview .rm-tabs button:has-text("Fichiers et photos")');
   const prev = await page.locator('.rentman-preview').innerText();
-  expect(prev.includes('1 projets') && prev.includes('2 devis et factures') && prev.includes('2 fichiers') && !prev.includes('paquet(s) de fichiers'), 'aperçu : projet, documents, fichiers');
-  await page.click('.rentman-import button:text-is("Importer")');
+  expect(prev.includes('Projets (1/1)') && prev.includes('Devis et factures (2/2)') && /Fichiers et photos \(\d+\/[2-9]\)/.test(prev) && !prev.includes('paquet(s) de fichiers'), 'aperçu : projet, documents, fichiers');
+  await page.click('.rentman-import button:has-text("Importer (")');
   await page.waitForSelector('.rentman-import .info:has-text("Import terminé")');
   await openProject('Fête de la musique');
   await tab('Équipement');
@@ -3683,7 +3684,8 @@ await step('Import Rentman : fichier d’export importé dans une base (projets 
   // réimport : rien en double
   await go('parametres');
   await page.locator('input[aria-label="Fichier d\'export Rentman"]').setInputFiles(f);
-  await page.click('.rentman-import button:text-is("Importer")');
+  await page.waitForSelector('.rentman-preview');
+  await page.click('.rentman-import button:has-text("Importer (")');
   await page.waitForSelector('.rentman-import .info:has-text("Import terminé")');
   expect((await page.locator('.rentman-import .info').innerText()).includes('déjà là'), 'réimport : fiches gardées, pas de doublon');
   await go('projets');
