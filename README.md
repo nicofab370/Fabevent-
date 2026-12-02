@@ -12,6 +12,8 @@ npm run build     # version de production dans dist/ (hébergeable sur n'importe
 npm test          # tests unitaires des calculs (TVA, disponibilités, heures sup., Peppol…)
 npm run test:e2e  # parcours complet dans un navigateur (nécessite Playwright et Chromium)
 npm run test:parcours  # nouveautés en contexte : import Rentman, catégories, réservations ailleurs, coût et heures des techniciens
+npm run test:calculs  # montants de bout en bout : Finances = devis sur chaque projet, offert, autoliquidation, TVA 6 %, Peppol, acompte et avoir partiel, paiements, rappel, sous-location
+npm run test:affichage  # chaque page, fiche, onglet et fenêtre, sur téléphone et sur ordinateur (long : environ une heure)
 ```
 
 **Version** : le n° de version de FabEvent est le **n° de la pull request GitHub** fusionnée (ex. `v39` = PR #39), affiché dans Paramètres et en bas du menu.
@@ -75,7 +77,9 @@ Côté client, une « base » = un espace de travail local (Paramètres → Base
 **Maintenance** : réparations (le matériel est indisponible tant qu'elles sont ouvertes) et contrôles périodiques.
 
 **Documents figés et versionnés** (rien n'est jamais écrasé)
-- Devis, facture d'acompte, facture (acomptes déduits automatiquement), avoir, bon de sortie, feuille de route sans prix.
+- Devis, facture d'acompte, facture (acomptes déduits automatiquement ; un avoir partiel sur un acompte ne réduit que sa part), avoir, bon de sortie, feuille de route sans prix.
+- **Reste à payer** : un seul calcul partout (fiche de la facture, tableau de bord, export comptable, factures échues, rappels) : total TTC, moins les acomptes déduits, les avoirs émis sur la pièce et les paiements reçus.
+- **TVA par taux** : un article à taux particulier (6 %…) donne le détail de la TVA par taux sur le document (remises réparties au prorata), le même total dans l'onglet Finances, et une remise par taux dans le fichier Peppol (règles EN 16931). Les Finances suivent aussi le régime du projet (autoliquidation, export : TVA 0) et le projet offert (0 €, coûts conservés).
 - Impression / PDF, export HTML, email, **export Peppol BIS 3.0 (UBL)** pour les factures et les avoirs.
 - **Ordre des salles personnalisable par document** : sur la page du document, « Ordre des salles » déplace chaque sous-projet (↑ / ↓, ou réinitialiser à l'ordre du projet) ; l'ordre choisi s'affiche, s'imprime, s'exporte (PDF / HTML / XML Peppol) et s'envoie tel quel, sans changer les montants.
 - **Récap de facturation par projet** (Export comptable, carte « Ce qui est facturé par projet ») : total HT, déjà facturé (factures + acomptes, avoirs déduits), reste à facturer ; en rouge quand **l'évènement est passé** et qu'il reste à facturer, avec bouton « Facturer le reste » ; les projets offerts sont listés à 0 €.
@@ -137,7 +141,7 @@ leur ordre (nom, code, n° de série, catégorie, emplacement, contenu, sociét�
 **Documents du projet** : le plus récent de chaque type, les anciens avec « Plus anciens ».
 
 **Téléphone** : boutons et champs à la taille du doigt, textes sur plusieurs lignes, grands tableaux en fiches.
-Audit automatique de chaque page sur téléphone (390 px) et sur ordinateur (1400 px) : `npm run test:mobile`.
+Audit automatique de chaque page sur téléphone (390 px) et sur ordinateur (1400 px) : `npm run test:mobile` (rapide) ou `npm run test:affichage` (complet : aussi chaque fiche, chaque onglet et chaque fenêtre ouverte par un bouton, texte coupé et erreurs JavaScript).
 
 **Icônes** : un seul jeu d'icônes dessinées au trait (SVG, `src/components/Icon.tsx`), à la couleur et à la taille du texte ; aucun emoji dans l'interface.
 
