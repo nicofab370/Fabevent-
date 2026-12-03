@@ -93,10 +93,13 @@ jobs:
             *) echo "::error::FTP_PROTOCOL doit valoir ftp, ftps ou sftp (actuellement : $proto)"; exit 1 ;;
           esac
           echo "Envoi en $proto vers $host:$port, dossier « $dir »"
+          # chaque fichier est envoyé sous un nom temporaire puis renommé d'un coup : un visiteur n'exécute jamais
+          # un fichier PHP à moitié envoyé (page vide, gardée ensuite en cache par PHP)
           # 1) tout le paquet, sans jamais rien supprimer (réglages et données de l'hébergement intacts)
           # 2) assets/ : on retire aussi les anciens fichiers de build, devenus inutiles
           lftp --env-password -u "$FTP_USERNAME" "$url" -e "
             set net:timeout 25; set net:max-retries 2; set net:reconnect-interval-base 5; set ftp:passive-mode true; $opts
+            set xfer:use-temp-file yes;
             mirror -R --verbose --parallel=4 --exclude-glob .git* \
               -x '^api/mail-config\.php$' -x '^api/fabevent-config\.php$' -x '^api/_donnees/' \
               paquet/fabevent/ '$dir';
@@ -127,9 +130,14 @@ jobs:
             echo "::error::$base/api/diag.php ne répond pas en JSON : le dossier api/ n'est pas atteint (voir docs/deploiement-fabri.md, api-htaccess.example)"; ok=0
           fi
           # la synchro répond (sans session : refus en JSON, pas une page HTML)
-          code=$(curl -s --max-time 30 -o sync.json -w '%{http_code}' "$base/api/sync.php?action=ping&ws=principal")
-          # sans session : refus JSON 401, ou 410 si la base « principal » a été supprimée (les deux = serveur en état)
-          if { [ "$code" = 401 ] || [ "$code" = 410 ]; } && jq -e '.error' sync.json >/dev/null 2>&1; then echo "OK  api/sync.php ($code)"; else echo "::error::api/sync.php répond $code au lieu d'un refus JSON (401 ou 410)"; ok=0; fi
+          # quelques essais espacés : juste après l'envoi, PHP peut encore servir l'ancienne version d'un fichier (cache)
+          for essai in 1 2 3 4 5 6; do
+            code=$(curl -s --max-time 30 -o sync.json -w '%{http_code}' "$base/api/sync.php?action=ping&ws=principal")
+            if { [ "$code" = 401 ] || [ "$code" = 410 ]; } && jq -e '.error' sync.json >/dev/null 2>&1; then break; fi
+            if [ "$essai" -lt 6 ]; then echo "api/sync.php répond $code, nouvel essai dans 10 s…"; sleep 10; fi
+          done
+          if { [ "$code" = 401 ] || [ "$code" = 410 ]; } && jq -e '.error' sync.json >/dev/null 2>&1; then echo "OK  api/sync.php ($code)"
+          else echo "::error::api/sync.php répond $code au lieu d'un refus JSON (401 ou 410). Réponse reçue : $(head -c 300 sync.json | tr '\n' ' ')"; ok=0; fi
           # les mails : réglages présents ?
           code=$(curl -s --max-time 30 -o /dev/null -w '%{http_code}' "$base/api/mail.php?action=status")
           [ "$code" = 401 ] && echo "OK  api/mail.php" || echo "::warning::api/mail.php répond $code (attendu 401 sans session)"
