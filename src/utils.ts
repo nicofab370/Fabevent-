@@ -42,6 +42,9 @@ export function toLocalInput(d: Date): string {
   const p = (n: number) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
 }
+/** Date locale « AAAA-MM-JJ ». */
+export const ymd = (d: Date) => toLocalInput(d).slice(0, 10);
+
 export function fmtDate(s?: string, withTime = true): string {
   if (!s) return '';
   const d = new Date(s);
@@ -74,6 +77,24 @@ export function factorFor(days: number, s: Settings, groupId?: string): number {
 export function lineTotal(l: Pick<EquipmentLine, 'qty' | 'unitPrice' | 'discount' | 'factor'>, days: number, s: Settings, perPiece = false, factorGroupId?: string) {
   const factor = perPiece ? 1 : l.factor ?? factorFor(days, s, factorGroupId);
   return round2(l.qty * l.unitPrice * factor * (1 - (l.discount || 0) / 100));
+}
+
+/**
+ * TVA d'un document : HT avant remises par taux (`byRate`), total HT après remises. Un seul taux : TVA sur le total.
+ * Plusieurs taux : détail par taux (exigé sur une facture belge), la remise répartie au prorata, le dernier taux prend l'arrondi.
+ */
+export function vatOf(byRate: Map<number, number>, gross: number, totalHT: number, rate: number): { vat: number; breakdown?: { rate: number; ht: number; vat: number }[] } {
+  const used = [...byRate.entries()].filter(([, ht]) => Math.abs(ht) > 0.004);
+  if (used.length <= 1) {
+    // un seul taux : s'il n'est pas le taux habituel (tout à 6 %…), il est indiqué sur le document
+    const r = used[0]?.[0] ?? rate, vat = round2(totalHT * r / 100);
+    return { vat, breakdown: r !== rate ? [{ rate: r, ht: round2(totalHT), vat }] : undefined };
+  }
+  const factor = gross ? totalHT / gross : 1;
+  const rows = used.sort((a, b) => b[0] - a[0]).map(([r, ht]) => ({ rate: r, ht: round2(ht * factor) }));
+  rows[rows.length - 1].ht = round2(totalHT - rows.slice(0, -1).reduce((a, x) => a + x.ht, 0));
+  const breakdown = rows.map((r) => ({ ...r, vat: round2(r.ht * r.rate / 100) }));
+  return { vat: round2(breakdown.reduce((a, x) => a + x.vat, 0)), breakdown };
 }
 
 export function overlaps(aStart: string, aEnd: string, bStart: string, bEnd: string) {
@@ -657,7 +678,7 @@ export function crewAmount(
   const k = 1 + (s.overtimeRate ?? 50) / 100;
   const [a, b] = crewWindow(c, travelMinutes);
   // un service de 24 h maximum (même à cheval sur minuit) compte comme une seule journée de travail
-  const total = (new Date(b).getTime() - new Date(a).getTime()) / 3600000;
+  const total = Math.max(0, (new Date(b).getTime() - new Date(a).getTime()) / 3600000);
   const single = total <= 24;
   const perDay = single ? [total] : hoursPerDay(a, b);
   const over = (limit: number) => round2(perDay.reduce((x, h) => x + Math.max(0, h - limit), 0));
@@ -701,7 +722,7 @@ export function crewAmount(
     const overtime = estimated ? 0 : over(limit);
     return { unit: 'jour', qty: days, hours: 0, overtime, billed: round2(days * c.rate + overtime * (c.rate / limit) * k), ...extra };
   }
-  const overtime = over(s.overtimeAfter ?? 10);
+  const overtime = over(s.overtimeAfter || 10);
   const normal = hours - overtime;
   return { unit: 'heure', qty: hours, hours, overtime, billed: round2(normal * c.rate + overtime * c.rate * k), ...extra };
 }

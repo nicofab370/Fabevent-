@@ -199,9 +199,47 @@ export function fillTemplate(tpl: string, doc: Doc, blocks: Record<string, strin
     .replace(/\{(\w+)\}/g, (m, k: string) => (k in legacy ? esc(legacy[k]) : m));
 }
 
-/** Retire les scripts et gestionnaires d'événements d'un gabarit. */
+const BAD_TAGS = 'script,iframe,frame,frameset,object,embed,applet,base,meta,link,form,input,button,textarea,select,noscript,template,portal,math,mglyph,malignmark,xmp,plaintext,noembed,noframes,animate,animatemotion,animatetransform,set,handler,listener,foreignobject';
+const URL_ATTRS = /^(href|src|xlink:href|action|formaction|data|background|poster|lowsrc|dynsrc|srcset|ping|codebase|cite|longdesc|usemap|manifest)$/i;
+const BAD_URL = /^(javascript|vbscript|livescript|data:(?!image\/(png|jpe?g|gif|webp|avif|bmp|svg\+xml)[;,]))/i;
+
+/**
+ * Nettoie un gabarit HTML (écrit par un utilisateur, reçu par la synchro ou importé) : aucun script ne s'exécute.
+ * Retire les balises actives (script, iframe, object, formulaires, animations SVG…), les gestionnaires
+ * d'événements (onload…), srcdoc et les liens javascript: / data: (sauf images). Le HTML est analysé par le
+ * navigateur dans un <template> inerte (rien n'est chargé ni exécuté pendant l'analyse).
+ */
 export function stripScripts(html: string): string {
-  return html.replace(/<script[\s\S]*?<\/script>/gi, '').replace(/\son\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '');
+  if (typeof document === 'undefined') {
+    // hors navigateur (tests, génération côté serveur) : filtre textuel prudent
+    return html.replace(/<script\b[\s\S]*?<\/script\s*>/gi, '')
+      .replace(/<\/?(script|iframe|frame|object|embed|applet|base|meta|link|form|template|noscript)\b[^>]*>/gi, '')
+      .replace(/\s+on\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '').replace(/([/"'])on\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '$1')
+      .replace(/(href|src|action|formaction|srcdoc)\s*=\s*("\s*(javascript|vbscript|data):[^"]*"|'\s*(javascript|vbscript|data):[^']*'|(javascript|vbscript|data):[^\s>]*)/gi, '');
+  }
+  // nettoyé jusqu'à stabilité : un HTML qui change de forme une fois réanalysé (« mutation ») est nettoyé à nouveau
+  let out = html;
+  for (let i = 0; i < 4; i++) { const next = sanitizeOnce(out); if (next === out) return next; out = next; }
+  return '';
+}
+
+function sanitizeOnce(html: string): string {
+  const t = document.createElement('template');
+  t.innerHTML = html;
+  // <style> dans un SVG : son contenu serait relu comme du HTML ailleurs
+  t.content.querySelectorAll('svg style').forEach((el) => el.remove());
+  t.content.querySelectorAll(BAD_TAGS).forEach((el) => el.remove());
+  const walk = document.createTreeWalker(t.content, NodeFilter.SHOW_ELEMENT);
+  for (let n = walk.nextNode() as Element | null; n; n = walk.nextNode() as Element | null) {
+    for (const at of [...n.attributes]) {
+      const name = at.name.toLowerCase();
+      // caractères invisibles et espaces retirés avant de lire le protocole (« java&#9;script: »)
+      const v = at.value.replace(/[\u0000-\u0020\u007f-\u00a0\u200b-\u200f\u2028\u2029\ufeff]/g, '');
+      if (name.startsWith('on') || name === 'srcdoc' || name === 'is' || (URL_ATTRS.test(name) && BAD_URL.test(v))
+        || (name === 'style' && /expression\s*\(|javascript:|behavior\s*:|-moz-binding/i.test(at.value))) n.removeAttribute(at.name);
+    }
+  }
+  return t.innerHTML;
 }
 
 /** Adresse de facturation : celle du service s'il en a une, sinon celle de la société. */

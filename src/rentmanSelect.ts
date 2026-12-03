@@ -21,7 +21,7 @@ export const RM_GROUPS = {
 export type RmGroup = keyof typeof RM_GROUPS;
 
 /** groupes qu'un autre groupe demande (un projet a besoin de son client, de son matériel, de son équipe…) */
-export const RM_NEEDS: Partial<Record<RmGroup, RmGroup[]>> = {
+const RM_NEEDS: Partial<Record<RmGroup, RmGroup[]>> = {
   projets: ['contacts', 'materiel', 'equipe', 'vehicules'],
   finances: ['projets'],
   souslocations: ['projets', 'contacts', 'materiel'],

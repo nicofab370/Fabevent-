@@ -4,7 +4,7 @@ import { nextUnitCode, suggestCategoryLetter } from '../codegen';
 import { ensureSerialCodes } from '../autoCodes';
 import { composeName } from '../equipmentName';
 import { ensureUnitNumbers } from '../unitNumbers';
-import { Field, PageHead } from '../components/ui';
+import { Field } from '../components/ui';
 import { db, getSettings, nextNumber } from '../db';
 import type { Contact, ContactPerson, ContactType, Department, Equipment, InvoiceMoment, Person, PersonRate, ProjectStatus } from '../types';
 import { settingsMoments } from '../invoicing';
@@ -206,7 +206,8 @@ const pct = (v: string) => { const n = parseNumber(v); return n > 0 && n <= 1 ? 
 const list = (v: string) => { const l = v.split(/[,;]/).map((x) => x.trim()).filter(Boolean); return l.length ? l : undefined; };
 const joinLines = (...l: (string | undefined)[]) => l.filter(Boolean).join('\n') || undefined;
 
-export default function ImportPage() {
+/** Import des exports CSV de Rentman (dans Paramètres › Imports Rentman). */
+export function ImportCsv() {
   const [target, setTarget] = useState<Target>('equipment');
   const [rows, setRows] = useState<Record<string, string>[]>([]);
   const [cols, setCols] = useState<string[]>([]);
@@ -555,8 +556,8 @@ export default function ImportPage() {
   const unused = cols.filter((c) => !Object.values(map).includes(c));
 
   return (
-    <>
-      <PageHead title="Import des données" />
+    <div className="csv-import">
+      <h2 style={{ margin: '18px 0 8px' }}>Importer des exports CSV de Rentman</h2>
       <div className="info">
         Dans Rentman, exporte chaque liste (Équipement, Contacts, Membres du personnel, Projets) en <strong>CSV</strong>, puis importe-les ici :
         le type d'export et les colonnes sont reconnus automatiquement, tu peux corriger la correspondance avant de valider.
@@ -638,6 +639,6 @@ export default function ImportPage() {
           </div>
         </div>
       )}
-    </>
+    </div>
   );
 }

@@ -13,7 +13,7 @@ import { EquipmentChooser } from '../components/EquipmentChooser';
 import { useFilter } from '../filterMemory';
 
 /** place un article dans une case (texte d'emplacement mis à jour) */
-export async function placeEquipment(e: Equipment, plan: StoragePlan, shelf: Shelf, level: number, col: number) {
+async function placeEquipment(e: Equipment, plan: StoragePlan, shelf: Shelf, level: number, col: number) {
   const place = { planId: plan.id, shelfId: shelf.id, level, col };
   await patch(db.equipment, e.id, { place, location: placeText(await db.plans.toArray(), plan, shelf, place) });
 }

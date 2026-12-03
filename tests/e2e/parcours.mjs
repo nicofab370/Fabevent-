@@ -11,7 +11,7 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
 
-const PORT = 4800 + Math.floor(Math.random() * 500);
+const PORT = 5100 + Math.floor(Math.random() * 500); // jamais 5060-5061 (ports refusés par Chrome)
 const U = `http://localhost:${PORT}/`;
 const server = spawn('npx', ['vite', 'preview', '--port', String(PORT), '--strictPort'], { stdio: 'ignore' });
 for (let i = 0; i < 60; i++) {
@@ -54,7 +54,7 @@ const tab = async (label) => { await page.click(`.project-tabs button:text-is("$
 const crewMode = async (n) => { await page.click(`.crew-modes button:has-text("${n === 1 ? '1. Postes' : '2. Attribution'}")`); await page.waitForTimeout(200); };
 async function importCsv(name, csv, expectTarget, opts = {}) {
   await go('import');
-  await page.setInputFiles('input[type=file]', { name, mimeType: 'text/csv', buffer: Buffer.from(csv) });
+  await page.setInputFiles('.csv-import input[type=file]', { name, mimeType: 'text/csv', buffer: Buffer.from(csv) });
   await page.waitForSelector('text=Correspondance');
   const target = await page.locator('.field', { hasText: 'Que veux-tu importer' }).locator('select').inputValue();
   expect(target === expectTarget, `export reconnu comme « ${expectTarget} » (reçu ${target})`);
@@ -92,7 +92,7 @@ const PROJETS = [
 console.log('\nFabEvent — parcours des nouveautés en contexte\n');
 
 await step('Nouvelle base « parcours », vide', async () => {
-  await go('parametres');
+  await go('parametres?rubrique=bases');
   await page.fill('input[placeholder="Nom de la nouvelle base"]', 'parcours');
   await page.click('text=Créer et ouvrir');
   await page.waitForTimeout(1000);
@@ -234,6 +234,8 @@ await step('Saisie rapide : « Filtres… » ouvre la fenêtre avec le texte tap
   await page.click('button:text-is("Filtres…")');
   const m = page.locator('.modal');
   expect(await m.locator('input[aria-label="Rechercher du matériel"], .picker-filters input').first().inputValue() === 'k12', 'texte repris');
+  await m.locator('.pick-row').first().waitFor({ timeout: 10000 }).catch(() => {});
+  await page.waitForTimeout(300);
   const rowsK = await m.locator('.pick-row').allInnerTexts();
   expect(rowsK.length === 1, `une seule correspondance (${rowsK.length} : ${rowsK.map((t) => t.split('\n')[0]).join(' / ')})`);
   await m.locator('.pick-row', { hasText: 'Enceinte K12' }).locator('input').first().fill('2');
@@ -315,14 +317,14 @@ await step('Coût saisi à la main : garde son unité, puis retour au coût de l
 });
 
 await step('Suppression de la base « parcours »', async () => {
-  await go('parametres');
+  await go('parametres?rubrique=bases');
   const card = page.locator('.card', { hasText: 'Bases de données' });
   answers.push('parcours');
   await card.locator('[aria-label="Supprimer la base parcours"]').click();
   await page.waitForTimeout(1200);
   const dbs = await page.evaluate(async () => (await indexedDB.databases()).map((d) => d.name));
   expect(!dbs.includes('fabevent_parcours'), 'base IndexedDB effacée');
-  await go('parametres');
+  await go('parametres?rubrique=bases');
   expect((await page.locator('.ws').innerText()).includes('principal'), 'retour sur la base principale');
   expect(await page.locator('.card', { hasText: 'Bases de données' }).locator('button:text-is("parcours")').count() === 0, 'retirée de la liste');
 });

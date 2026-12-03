@@ -4,7 +4,9 @@
  * - paiements reçus (factures, acomptes) : partiels ou totaux, avec date et mode ; la facture passe « payée » d'elle-même ;
  * - notes internes (jamais montrées au client).
  */
+import { useLiveQuery } from 'dexie-react-hooks';
 import { useState } from 'react';
+import { balanceDue } from '../invoicing';
 import { db } from '../db';
 import { quotePasswordFor } from '../mailer';
 import type { Doc, Payment } from '../types';
@@ -16,7 +18,7 @@ const EVENTS: Record<string, string> = {
   cree: 'Créé', publie: 'Publié en ligne', envoye: 'Envoyé', ouvert: 'Ouvert par le client', accepte: 'Accepté par le client', refuse: 'Refusé par le client',
   remarque: 'Demande de modification', hors_ligne: 'Mis hors ligne', en_ligne: 'Remis en ligne', mot_de_passe: 'Mot de passe changé', paiement: 'Paiement enregistré', signe: 'Signé en ligne par le client',
 };
-export const eventLabel = (e: string) => EVENTS[e] || e;
+const eventLabel = (e: string) => EVENTS[e] || e;
 
 /** Ajoute un événement à l'historique du document. */
 export function withEvent(d: Doc, event: string, by?: string): Doc {
@@ -72,22 +74,18 @@ export function OnlineQuotePanel({ doc }: { doc: Doc }) {
   );
 }
 
-/** Reste à payer : total TTC moins les acomptes déduits, moins les paiements reçus. */
-export function balanceDue(doc: Doc): number {
-  const total = doc.snapshot.totalTTC - (doc.snapshot.deposits || []).reduce((a, x) => a + x.ttc, 0);
-  return round2(total - (doc.payments || []).reduce((a, p) => a + p.amount, 0));
-}
 
 export function PaymentsPanel({ doc }: { doc: Doc }) {
   const settings = useSettings();
   const methods = settings.paymentMethods?.length ? settings.paymentMethods : ['Virement', 'Carte', 'Espèces', 'Domiciliation'];
-  const due = balanceDue(doc);
+  const credits = useLiveQuery(() => db.docs.where('type').equals('avoir').toArray(), []) || [];
+  const due = balanceDue(doc, credits);
   const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
   const [amount, setAmount] = useState('');
   const [method, setMethod] = useState(methods[0]);
   if (doc.type !== 'facture' && doc.type !== 'acompte') return null;
   const apply = async (payments: Payment[]) => {
-    const rest = balanceDue({ ...doc, payments });
+    const rest = balanceDue({ ...doc, payments }, credits);
     const status = payments.length && rest <= 0.005 ? 'paye' : doc.status === 'paye' ? 'envoye' : doc.status;
     await save(db.docs, withEvent({ ...doc, payments: payments.length ? payments : undefined, status }, 'paiement'));
     if (status === 'paye' && doc.status !== 'paye') {
@@ -139,7 +137,7 @@ export function InternalNotes({ doc }: { doc: Doc }) {
 }
 
 /** Introduction rédigée à partir du projet : nom, dates, lieu, groupes de matériel et total (sans IA). */
-export function draftIntro(doc: Doc): string {
+function draftIntro(doc: Doc): string {
   const s = doc.snapshot;
   const groups = new Map<string, number>();
   for (const sp of s.subprojects) for (const l of sp.equipment) if (!l.kid && !l.optional) groups.set(l.group || 'Matériel', (groups.get(l.group || 'Matériel') || 0) + 1);
@@ -159,8 +157,8 @@ export function DocOptions({ doc }: { doc: Doc }) {
     <div className="card no-print">
       <h2>Options du document</h2>
       {!doc.snapshot.hidePrices && ['devis', 'facture', 'contrat'].includes(doc.type) && (
-        <label className="check-row">Prix du matériel
-          <select value={doc.priceMode || ''} onChange={(e) => save(db.docs, { ...doc, priceMode: (e.target.value || undefined) as Doc['priceMode'] })} aria-label="Prix du matériel" style={{ width: 'auto' }}>
+        <label className="check-row" style={{ flexWrap: 'wrap' }}>Prix du matériel
+          <select value={doc.priceMode || ''} onChange={(e) => save(db.docs, { ...doc, priceMode: (e.target.value || undefined) as Doc['priceMode'] })} aria-label="Prix du matériel" style={{ width: 'auto', maxWidth: '100%', minWidth: 0 }}>
             <option value="">détaillés par article</option>
             <option value="categories">uniquement le total de chaque catégorie</option>
           </select>

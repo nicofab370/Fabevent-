@@ -20,7 +20,7 @@ export function splitVat(raw: string): { country: string; number: string } | nul
   return null;
 }
 
-export interface VatInfo { valid: boolean; name?: string; address?: string; postalCode?: string; city?: string; country: string; vatNumber: string }
+interface VatInfo { valid: boolean; name?: string; address?: string; postalCode?: string; city?: string; country: string; vatNumber: string }
 
 /**
  * Adresse VIES (texte libre, une ou plusieurs lignes) → rue, code postal, ville.

@@ -44,7 +44,7 @@ export function printHrOrder(d: ProjectData, o: HrOrder) {
 export function hrOrderHtml(d: ProjectData, o: HrOrder): string {
   const co = d.settings.company;
   return `<div class="doc">
-    <div class="head"><div>${co.logo ? `<img src="${co.logo}">` : ''}<div><strong>${esc(co.name)}</strong></div><div style="white-space:pre-line">${esc(co.address)}</div></div>
+    <div class="head"><div>${co.logo ? `<img src="${esc(co.logo)}">` : ''}<div><strong>${esc(co.name)}</strong></div><div style="white-space:pre-line">${esc(co.address)}</div></div>
     <div class="box"><h1>Bon de commande — prestations</h1><div>Date : ${fmtDate(new Date().toISOString(), false)}</div>
     <div>Projet : ${esc(d.project.number)} ${esc(d.project.name)}</div><div style="margin-top:8px"><strong>${esc(o.supplier)}</strong><div>${esc(o.address)}</div></div></div></div>
     <p>Lieu : ${esc(d.project.venue)}</p>

@@ -71,7 +71,7 @@ export function ServerAdmin({ me }: { me: string }) {
                   {b.created && <div className="muted" style={{ fontSize: 12 }}>créée le {new Date(b.created).toLocaleDateString('fr-BE')}</div>}</td>
                 <td className="muted">{active.length} compte(s) · {active.filter((m) => m.role === 'admin').map((m) => m.email).join(', ') || 'aucun administrateur'}</td>
                 <td style={{ textAlign: 'right' }} onClick={(e) => e.stopPropagation()}>
-                  {b.ws !== 'principal' && <button className="danger small" onClick={() => del(b)}><Icon name="trash" />Supprimer du serveur</button>}
+                  <button className="danger small" onClick={() => del(b)}><Icon name="trash" />Supprimer du serveur</button>
                 </td>
               </tr>,
               open === b.ws && (

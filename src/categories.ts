@@ -35,8 +35,6 @@ export const topCategory = <T extends Cat>(cats: T[], id?: string): T | undefine
   return c ? ancestors(cats, c)[0] || c : undefined;
 };
 /** profondeur : 0 pour une catégorie principale */
-export const categoryDepth = (cats: Cat[], id?: string) => { const c = id ? cats.find((x) => x.id === id) : undefined; return c ? ancestors(cats, c).length : 0; };
-
 /** garde une seule catégorie par chemin (doublons après plusieurs imports ou appareils) */
 const uniqByPath = <T extends Cat>(cats: T[], l: T[]): T[] => { const seen = new Set<string>(); return l.filter((c) => { const k = pathKey(cats, c); return !seen.has(k) && !!seen.add(k); }); };
 

@@ -5,7 +5,7 @@
  * Chaque bloc est repliable ; tout est enregistré avec le bouton « Enregistrer » des Paramètres.
  */
 import type { ReactNode } from 'react';
-import { Field, NumInput } from '../components/ui';
+import { Field, ListInput, NumInput } from '../components/ui';
 import { Icon } from '../components/Icon';
 import type { CustomRole, ImportantDay, Ledger, NotifKind, NumberSeries, Permission, Settings, WebhookEvent } from '../types';
 import { NOTIF_LABELS, PERMISSION_LABELS, ROLE_LABELS, WEBHOOK_LABELS } from '../types';
@@ -114,7 +114,7 @@ export function MoreSettings({ s, setS }: Props) {
 
       <Section id="paiements" title="Modes de paiement" hint="Proposés quand tu enregistres un paiement sur une facture.">
         <div className="form"><Field label="Modes (séparés par des virgules)" full>
-          <input value={(s.paymentMethods || ['Virement', 'Carte', 'Espèces', 'Domiciliation']).join(', ')} onChange={(e) => setS({ ...s, paymentMethods: e.target.value.split(',').map((x) => x.trim()).filter(Boolean) })} />
+          <ListInput value={s.paymentMethods || ['Virement', 'Carte', 'Espèces', 'Domiciliation']} onChange={(v) => setS({ ...s, paymentMethods: v })} />
         </Field></div>
       </Section>
 
@@ -166,7 +166,7 @@ export function MoreSettings({ s, setS }: Props) {
 
       <Section id="formules" title="Formules d'appel" hint="Proposées sur les personnes de contact, et utilisables dans les mails avec {formule}.">
         <div className="form"><Field label="Formules (séparées par des virgules)" full>
-          <input value={(s.salutations || DEFAULT_SALUTATIONS).join(', ')} onChange={(e) => setS({ ...s, salutations: e.target.value.split(',').map((x) => x.trim()).filter(Boolean) })} />
+          <ListInput value={s.salutations || DEFAULT_SALUTATIONS} onChange={(v) => setS({ ...s, salutations: v })} />
         </Field></div>
       </Section>
 

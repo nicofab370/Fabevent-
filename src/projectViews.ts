@@ -5,7 +5,7 @@ import type { Project, ProjectStatus } from './types';
  * Fonctions pures (testées) ; les indicateurs (postes à pourvoir, manques, à facturer) sont calculés par la page.
  */
 
-export type ProjectView = 'actifs' | 'a_traiter' | 'a_facturer' | 'passes' | 'tous';
+type ProjectView = 'actifs' | 'a_traiter' | 'a_facturer' | 'passes' | 'tous';
 export const PROJECT_VIEWS: [ProjectView, string, string][] = [
   ['actifs', 'En cours et à venir', 'Projets pas encore finis, sans les annulés ni les terminés'],
   ['a_traiter', 'À traiter', 'À confirmer, postes à pourvoir, matériel qui manque, ou à facturer'],
@@ -29,7 +29,7 @@ export const NO_FLAGS: ProjectFlags = { openPosts: 0, shortage: 0, toInvoice: fa
 const CLOSED: ProjectStatus[] = ['annule', 'termine'];
 const PENDING: ProjectStatus[] = ['demande', 'brouillon', 'option'];
 /** pas fini et pas fermé (annulé, terminé) */
-export const isActive = (p: Pick<Project, 'status' | 'end'>, now: string) => !CLOSED.includes(p.status) && (p.end || '') >= now;
+const isActive = (p: Pick<Project, 'status' | 'end'>, now: string) => !CLOSED.includes(p.status) && (p.end || '') >= now;
 
 /** raisons pour lesquelles le projet est « à traiter » (vide = rien à faire) */
 export function todo(p: Pick<Project, 'status' | 'end'>, f: ProjectFlags, now: string): string[] {

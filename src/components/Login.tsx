@@ -93,7 +93,7 @@ export function Login() {
   /** Nouveau mot de passe avec le code d'installation, puis connexion directe. */
   const recoverByCode = async () => {
     setFMsg(''); setFErr('');
-    if (rPass.length < 6) return setFErr('Mot de passe : 6 caractères minimum.');
+    if (rPass.length < 8) return setFErr('Mot de passe : 8 caractères minimum.');
     if (rPass !== rPass2) return setFErr('Les deux mots de passe ne correspondent pas.');
     setFBusy(true);
     try {
@@ -143,7 +143,7 @@ export function Login() {
         }
       } else {
         if (!name.trim()) return setErr('Indique ton nom.');
-        if (pass.length < 6) return setErr('Mot de passe : 6 caractères minimum.');
+        if (pass.length < 8) return setErr('Mot de passe : 8 caractères minimum.');
         if (pass !== pass2) return setErr('Les deux mots de passe ne correspondent pas.');
         if (reachable && needCode && !setupCode.trim()) return setErr('Indique le code d’installation (voir ci-dessous).');
         const u = await createUser(name, email, pass, 'admin');

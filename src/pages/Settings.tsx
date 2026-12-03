@@ -1,7 +1,9 @@
 import { MoreSettings } from './SettingsMore';
 import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { Field, Modal, NumInput, PageHead, useSettings } from '../components/ui';
+import { Field, ListInput, Modal, NumInput, PageHead, useSettings } from '../components/ui';
+import { useSearchParams } from 'react-router-dom';
+import { ImportCsv } from './Import';
 import { currentWorkspace, db, DEFAULT_PROJECT_TYPES, deleteWorkspace, listWorkspaces, setWsMeta, switchWorkspace, TABLES, wsMeta } from '../db';
 import { setSyncUrlFor } from '../sync';
 import { DEMO_WORKSPACE, seedDemo } from '../demo';
@@ -25,7 +27,17 @@ import { Icon } from '../components/Icon';
 import { deleteBaseOnServer, inviteUser, knownAccount, knownBases, openBase, refreshAccount, serverOn } from '../serverAuth';
 import { ServerAdmin } from '../components/ServerAdmin';
 
+/** Sous-menus des Paramètres (?rubrique=…). Les blocs repliables des réglages avancés (?onglet=…) ouvrent « Réglages avancés ». */
+export const SETTINGS_TABS: [string, string][] = [
+  ['societe', 'Ma société'], ['materiel', 'Matériel et équipe'], ['facturation', 'Facturation'], ['avance', 'Réglages avancés'],
+  ['donnees', 'Synchro et sauvegardes'], ['imports', 'Imports Rentman'], ['bases', 'Bases et utilisateurs'], ['ia', 'Assistant IA'],
+];
+const FORM_TABS = ['societe', 'materiel', 'facturation', 'avance'];
+
 export default function SettingsPage() {
+  const [params, setParams] = useSearchParams();
+  const asked = params.get('rubrique') || (params.get('onglet') ? 'avance' : '');
+  const tab = SETTINGS_TABS.some(([k]) => k === asked) ? asked : 'societe';
   const current = useSettings();
   const [s, setS] = useState<Settings>(current);
   const [loaded, setLoaded] = useState(false);
@@ -89,8 +101,14 @@ export default function SettingsPage() {
   return (
     <>
       <PageHead title="Paramètres" />
-      {serverOn() && <SuperAdminCard />}
-      <form className="card" onSubmit={saveAll}>
+      <nav className="tabs set-tabs" role="tablist" aria-label="Rubriques des paramètres">
+        {SETTINGS_TABS.map(([k, label]) => (
+          <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setParams(k === 'societe' ? {} : { rubrique: k })}>{label}</button>
+        ))}
+      </nav>
+      {tab === 'bases' && serverOn() && <SuperAdminCard />}
+      {FORM_TABS.includes(tab) && <form className="card" onSubmit={saveAll}>
+        {tab === 'societe' && <>
         <h2>Ma société (en-tête des documents)</h2>
         <div className="form">
           <Field label="Nom"><input value={s.company.name} onChange={(e) => setCo('name', e.target.value)} /></Field>
@@ -184,7 +202,9 @@ export default function SettingsPage() {
           if (name) setS({ ...s, owners: [...(s.owners || []), { id: uid(), name }] });
         }}>+ Propriétaire</button>
 
-        <h2 style={{ marginTop: 20 }}>Codes du matériel</h2>
+        </>}
+        {tab === 'materiel' && <>
+        <h2>Codes du matériel</h2>
         <CodesPanel letterOf={(id) => depotLetter(s, id)} />
 
         <h2 style={{ marginTop: 20 }}>Champs personnalisés</h2>
@@ -254,7 +274,9 @@ export default function SettingsPage() {
         ))}
         <button type="button" className="secondary small" onClick={() => setS({ ...s, projectTypes: [...(s.projectTypes?.length ? s.projectTypes : DEFAULT_PROJECT_TYPES), { name: 'Nouveau type', color: '#64748b' }] })}>+ Type</button>
 
-        <h2 style={{ marginTop: 20 }}>Moments de facturation</h2>
+        </>}
+        {tab === 'facturation' && <>
+        <h2>Moments de facturation</h2>
         <p className="muted" style={{ marginTop: 0 }}>
           Quand facturer et quelle part du projet (ex. 30 % à la confirmation, 70 % après la prestation). Un projet en utilise 3 au plus,
           choisis sur le projet, sinon sur le client, sinon sur le type de projet. Ils alimentent la liste « À facturer ».
@@ -292,7 +314,7 @@ export default function SettingsPage() {
           <Field label="Délai de paiement des factures (jours)"><NumInput value={s.paymentDays} onChange={(n) => setS({ ...s, paymentDays: n })} /></Field>
           <Field label="Validité des devis (jours)"><NumInput value={s.quoteValidityDays} onChange={(n) => setS({ ...s, quoteValidityDays: n })} /></Field>
           <Field label="Coefficients par durée (1 j, 2 j, 3 j…) séparés par des « ; »" full>
-            <input value={s.factors.join(' ; ')} onChange={(e) => setS({ ...s, factors: e.target.value.split(';').map((x) => parseFloat(x.replace(',', '.'))).filter((x) => !isNaN(x)) })} />
+            <ListInput sep=";" value={s.factors.map((x) => String(x).replace('.', ','))} onChange={(v) => setS({ ...s, factors: v.map((x) => parseFloat(x.replace(',', '.'))).filter((x) => !isNaN(x)) })} />
           </Field>
           <Field label="Au-delà : + par jour supplémentaire"><NumInput step="any" value={s.factorExtraPerDay} onChange={(n) => setS({ ...s, factorExtraPerDay: n })} /></Field>
           <Field label="Assurance du matériel par défaut (% de la location, 0 = aucune)"><NumInput step="any" value={s.insurancePct ?? 0} onChange={(n) => setS({ ...s, insurancePct: n })} /></Field>
@@ -303,13 +325,15 @@ export default function SettingsPage() {
             <input value={s.appUrl} placeholder={location.origin + location.pathname} onChange={(e) => setS({ ...s, appUrl: e.target.value })} />
           </Field>
         </div>
-        <MoreSettings s={s} setS={setS} />
+        </>}
+        {tab === 'avance' && <MoreSettings s={s} setS={setS} />}
         <div className="form-actions" style={{ display: 'flex', marginTop: 12 }}>
           {msg && <span className="avail ok" style={{ alignSelf: 'center' }}>{msg}</span>}
           <button type="submit">Enregistrer</button>
         </div>
-      </form>
+      </form>}
 
+      {tab === 'donnees' && <>
       <SyncPanel />
       <div className="card">
         <h2>Données & hors ligne</h2>
@@ -330,10 +354,22 @@ export default function SettingsPage() {
         </div>
       </div>
 
-      <RentmanImportCard />
+      <div className="card">
+        <h2>Version</h2>
+        <p style={{ margin: '0 0 6px' }}>FabEvent <strong>v{APP_VERSION}</strong> — pull request <a href={APP_PR_URL} target="_blank" rel="noreferrer">#{APP_PR}</a></p>
+        <p className="muted" style={{ margin: 0, fontSize: 12 }}>Le numéro de version est le numéro de la PR GitHub fusionnée : chaque merge publie une nouvelle version. Après une mise à jour, recharge la page (éventuellement deux fois) pour vider le cache du service worker.</p>
+      </div>
+      </>}
 
-      <AiConnectCard />
+      {tab === 'imports' && <>
+        <p className="muted">Deux façons de reprendre tes données de Rentman : directement par l'API (clé Rentman), ou depuis les exports CSV.</p>
+        <RentmanImportCard />
+        <ImportCsv />
+      </>}
 
+      {tab === 'ia' && <AiConnectCard />}
+
+      {tab === 'bases' && <>
       <div className="card">
         <h2>Base de démonstration</h2>
         <p className="muted">
@@ -347,7 +383,7 @@ export default function SettingsPage() {
                 if (!confirm('Effacer la base de démo et recréer les données fictives ?')) return;
                 await seedDemo(); location.hash = '#/'; location.reload();
               }}>Réinitialiser les données de démo</button>
-              <button className="secondary" onClick={() => switchWorkspace('principal')}>Revenir à ma base principale</button>
+              <button className="secondary" onClick={() => switchWorkspace(listWorkspaces().find((w) => w !== DEMO_WORKSPACE) || 'principal')}>Revenir à ma base</button>
             </>
           ) : (
             <button onClick={() => switchWorkspace(DEMO_WORKSPACE)}>Ouvrir la base de démo</button>
@@ -366,20 +402,18 @@ export default function SettingsPage() {
               <button className={w === currentWorkspace() ? '' : 'secondary'} disabled={w === currentWorkspace()} onClick={() => switchWorkspace(w)}>{m.label || w}</button>
               {m.society && <span className="avail ok">société isolée</span>}
               {w === currentWorkspace() && <span className="muted">ouverte</span>}
-              {w !== 'principal' && (
-                <button className="danger ws-del" aria-label={`Supprimer la base ${w}`} onClick={async () => {
+              <button className="danger ws-del" aria-label={`Supprimer la base ${w}`} onClick={async () => {
                   const typed = prompt(`Supprimer définitivement la base « ${w} » et toutes ses données sur cet appareil ?\nFais d'abord une sauvegarde si besoin. Tape le nom de la base pour confirmer :`);
                   if (typed === null) return;
                   if (typed.trim() !== w) { alert('Nom incorrect : rien n\'a été supprimé.'); return; }
                   await deleteWorkspace(w);
                   setWsList(listWorkspaces());
                 }}>Supprimer</button>
-              )}
             </li>
             );
           })}
         </ul>
-        <p className="muted">La suppression efface la base de cet appareil seulement. La base principale ne peut pas être supprimée.</p>
+        <p className="muted">La suppression efface la base de cet appareil seulement. La base par défaut (« principal ») peut aussi être supprimée : on passe alors à une autre base, et s'il n'en reste aucune, une base vide est recréée.</p>
         <div className="toolbar">
           <input placeholder="Nom de la nouvelle base" value={newWs} onChange={(e) => setNewWs(e.target.value)} aria-label="Nom de la nouvelle base" />
           <button className="secondary" disabled={!newWs.trim()} onClick={() => switchWorkspace(newWs.trim().toLowerCase().replace(/[^a-z0-9-]+/g, '-'))}>Créer et ouvrir</button>
@@ -414,11 +448,7 @@ export default function SettingsPage() {
         </Modal>
       )}
       <UsersCard />
-      <div className="card">
-        <h2>Version</h2>
-        <p style={{ margin: '0 0 6px' }}>FabEvent <strong>v{APP_VERSION}</strong> — pull request <a href={APP_PR_URL} target="_blank" rel="noreferrer">#{APP_PR}</a></p>
-        <p className="muted" style={{ margin: 0, fontSize: 12 }}>Le numéro de version est le numéro de la PR GitHub fusionnée : chaque merge publie une nouvelle version. Après une mise à jour, recharge la page (éventuellement deux fois) pour vider le cache du service worker.</p>
-      </div>
+      </>}
     </>
   );
 }

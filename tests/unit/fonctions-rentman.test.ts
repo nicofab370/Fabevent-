@@ -6,7 +6,7 @@ import { allTasks, dueOf } from '../../src/tasks';
 import { factorFor } from '../../src/utils';
 import { autoBcc, withSignature } from '../../src/mailer';
 import { coRented } from '../../src/pages/project/EquipmentExtras';
-import { balanceDue } from '../../src/components/DocExtras';
+import { balanceDue } from '../../src/invoicing';
 import { changedLines } from '../../src/pages/PlanningSend';
 import { mapRentman } from '../../tools/rentman-import/map.mjs';
 import type { Doc, EquipmentLine, Project, Settings } from '../../src/types';

@@ -74,11 +74,36 @@ export function invoiceSchedule(
   });
 }
 
+type DocLike = Pick<Doc, 'type' | 'number' | 'snapshot'>;
+
+/** TTC remboursé par les avoirs émis sur cette pièce (montant positif). */
+export function creditedTTC(number: string, docs: DocLike[]): number {
+  return round2(-docs.filter((d) => d.type === 'avoir' && d.snapshot.refNumber === number).reduce((a, d) => a + d.snapshot.totalTTC, 0));
+}
+
+/**
+ * Reste à payer d'une facture ou d'un acompte : total TTC, moins les acomptes déduits, moins les avoirs émis sur
+ * cette pièce, moins les paiements reçus. Seul calcul utilisé partout (fiche, tableau de bord, comptabilité, retards, rappels).
+ */
+export function balanceDue(doc: DocLike & Pick<Doc, 'payments'>, docs: DocLike[] = []): number {
+  const deposits = (doc.snapshot.deposits || []).reduce((a, x) => a + x.ttc, 0);
+  const paid = (doc.payments || []).reduce((a, p) => a + p.amount, 0);
+  return round2(doc.snapshot.totalTTC - deposits - creditedTTC(doc.number, docs) - paid);
+}
+
+/** Acomptes à déduire de la facture finale : TTC de chaque acompte moins ce qu'un avoir en a déjà remboursé. */
+export function depositsToDeduct(docs: DocLike[]): { number: string; ttc: number }[] {
+  return docs.filter((d) => d.type === 'acompte')
+    .map((d) => ({ number: d.number, ttc: round2(d.snapshot.totalTTC - creditedTTC(d.number, docs)) }))
+    .filter((x) => x.ttc > 0.005);
+}
+
 /** HT déjà facturé (factures + acomptes non repris + avoirs). */
 export function invoicedTotal(docs: Pick<Doc, 'type' | 'number' | 'snapshot'>[]): number {
   const deducted = new Set(docs.flatMap((d) => (d.snapshot.deposits || []).map((x) => x.number)));
   return round2(docs
-    .filter((d) => (d.type === 'facture' || d.type === 'avoir' || (d.type === 'acompte' && !deducted.has(d.number))))
+    // un acompte déduit de la facture finale est compté dans celle-ci (ainsi que l'avoir qui l'a réduit)
+    .filter((d) => (d.type === 'facture' || (d.type === 'avoir' && !deducted.has(d.snapshot.refNumber || '')) || (d.type === 'acompte' && !deducted.has(d.number))))
     .reduce((a, d) => a + d.snapshot.totalHT, 0));
 }
 

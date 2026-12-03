@@ -1,4 +1,5 @@
 import { useLiveQuery } from 'dexie-react-hooks';
+import { balanceDue } from '../invoicing';
 import { useState, type ReactNode } from 'react';
 import { allTasks } from '../tasks';
 import type { Doc } from '../types';
@@ -36,7 +37,7 @@ function FinanceWidget() {
   const [days, setDays] = useState(30);
   const since = new Date(Date.now() - days * 86400000).toISOString();
   const unpaid = docs.filter((d) => (d.type === 'facture' || d.type === 'acompte') && d.status !== 'paye' && d.status !== 'brouillon');
-  const due = (d: Doc) => d.snapshot.totalTTC - (d.snapshot.deposits || []).reduce((a, x) => a + x.ttc, 0) - (d.payments || []).reduce((a, x) => a + x.amount, 0);
+  const due = (d: Doc) => balanceDue(d, docs);
   const quotes = docs.filter((d) => d.type === 'devis' && d.status === 'envoye' && d.createdAt >= since);
   return (
     <div className="card">
@@ -294,7 +295,7 @@ export default function Dashboard() {
       {projects.length === 0 && (
         <div className="info">
           Pour démarrer : renseigne ta société dans <Link to="/parametres">Paramètres</Link>, importe ton catalogue et tes contacts
-          depuis Rentman dans <Link to="/import">Import</Link>, puis crée ton premier projet.
+          depuis Rentman dans <Link to="/parametres?rubrique=imports">Paramètres › Imports Rentman</Link>, puis crée ton premier projet.
         </div>
       )}
     </>

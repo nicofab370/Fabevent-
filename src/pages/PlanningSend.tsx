@@ -13,10 +13,10 @@ import { crewWindow, fmtRange, toLocalInput } from '../utils';
 import { Field, Modal, useSettings } from '../components/ui';
 import { placeLinks, placeLinksText, spotOf } from '../places';
 
-export interface PlanLine { key: string; text: string }
+interface PlanLine { key: string; text: string }
 
 /** Lignes du planning d'une personne sur une période (postes finals, et provisoires si demandé). */
-export function planningLines(personId: string, crew: CrewAssignment[], projects: Map<string, Project>, subs: Map<string, Subproject>, from: string, to: string, withProv: boolean, projectIds?: string[]): PlanLine[] {
+function planningLines(personId: string, crew: CrewAssignment[], projects: Map<string, Project>, subs: Map<string, Subproject>, from: string, to: string, withProv: boolean, projectIds?: string[]): PlanLine[] {
   return crew
     .filter((c) => c.personId === personId && (withProv || c.final !== false) && subs.get(c.subprojectId)?.status !== 'annule' && c.start < to && from < c.end && (!projectIds?.length || projectIds.includes(c.projectId)))
     .sort((a, b) => a.start.localeCompare(b.start))

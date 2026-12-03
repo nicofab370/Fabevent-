@@ -3,7 +3,7 @@
  * Le fichier XML produit est à déposer chez ton point d'accès Peppol.
  */
 import type { CompanyInfo, Contact, Doc } from './types';
-import { escHtml as esc, orderedSubprojects, round2 } from './utils';
+import { escHtml as esc, fmtHours, orderedSubprojects, round2 } from './utils';
 
 const amt = (n: number) => round2(n).toFixed(2);
 const day = (iso?: string) => (iso || new Date().toISOString()).slice(0, 10);
@@ -68,8 +68,8 @@ function collectLines(doc: Doc, sign: number): Line[] {
   if (s.simpleLines?.length) return s.simpleLines.map((l) => ({ name: l.label, qty: 1, total: sign * l.ht }));
   const out: Line[] = [];
   for (const sp of orderedSubprojects(doc)) {
-    for (const l of sp.equipment) if (!l.optional && !l.kid) out.push({ name: `${l.name}${l.unit === 'pièce' ? '' : ` (${l.days} j)`} — ${sp.name}`, qty: l.qty, total: l.total, rate: l.vatRate });
-    for (const c of sp.crew) if (c.billable) out.push({ name: `${c.function} (${c.days} j) — ${sp.name}`, qty: c.days, total: c.total });
+    for (const l of sp.equipment) if (!l.optional && (!l.kid || l.total)) out.push({ name: `${l.name}${l.unit === 'pièce' ? '' : ` (${l.days} j)`} — ${sp.name}`, qty: l.qty, total: l.total, rate: l.vatRate });
+    for (const c of sp.crew) if (c.billable) out.push({ name: `${c.function} (${c.unit === 'heure' ? fmtHours(c.hours || 0) : `${c.days} j`}) — ${sp.name}`, qty: c.unit === 'heure' ? (c.hours || 0) : c.days, total: c.total });
     for (const v of sp.vehicles) if (v.billable) out.push({ name: `Transport ${v.name} — ${sp.name}`, qty: 1, total: v.price });
   }
   for (const x of s.extras || []) out.push({ name: x.label, qty: x.qty, total: x.total });
@@ -98,6 +98,11 @@ export function buildUbl(doc: Doc): string {
   const vat = round2(sign * s.vat);
   const ttc = round2(sign * s.totalTTC);
   const prepaid = round2((s.deposits || []).reduce((a, d) => a + d.ttc, 0));
+  // remise du document par taux de TVA (EN 16931 : la base de chaque taux = ses lignes moins ses remises)
+  const allowances = s.vatBreakdown?.length
+    ? s.vatBreakdown.map((b) => ({ rate: b.rate, amount: round2(lines.filter((l) => (l.rate ?? s.vatRate) === b.rate).reduce((a, l) => a + l.total, 0) - sign * b.ht) })).filter((a) => Math.abs(a.amount) > 0.004)
+    : allowance ? [{ rate: s.vatRate, amount: allowance }] : [];
+  const allowanceTotal = round2(allowances.reduce((a, x) => a + x.amount, 0));
   const typeCode = isCredit ? '381' : doc.type === 'acompte' ? '386' : '380';
 
   const xmlLines = lines.map((l, i) => {
@@ -142,15 +147,15 @@ export function buildUbl(doc: Doc): string {
     <cbc:PaymentID>${esc(s.payment?.structured ? s.payment.communication.replace(/\D/g, '') : s.payment?.communication || doc.number)}</cbc:PaymentID>
     <cac:PayeeFinancialAccount><cbc:ID>${esc(s.company.iban.replace(/\s/g, ''))}</cbc:ID></cac:PayeeFinancialAccount>
   </cac:PaymentMeans>` : ''}
-  ${allowance ? `<cac:AllowanceCharge>
+${allowances.map((a) => `  <cac:AllowanceCharge>
     <cbc:ChargeIndicator>false</cbc:ChargeIndicator>
     <cbc:AllowanceChargeReason>Remise</cbc:AllowanceChargeReason>
-    <cbc:Amount currencyID="EUR">${amt(allowance)}</cbc:Amount>
-    ${taxCat}
-  </cac:AllowanceCharge>` : ''}
+    <cbc:Amount currencyID="EUR">${amt(a.amount)}</cbc:Amount>
+    ${taxCatFor(a.rate)}
+  </cac:AllowanceCharge>`).join('\n')}
   <cac:TaxTotal>
     <cbc:TaxAmount currencyID="EUR">${amt(vat)}</cbc:TaxAmount>
-    ${(s.vatBreakdown && s.vatBreakdown.length > 1
+    ${(s.vatBreakdown?.length
       ? s.vatBreakdown.map((b) => `    <cac:TaxSubtotal>
       <cbc:TaxableAmount currencyID="EUR">${amt(sign * b.ht)}</cbc:TaxableAmount>
       <cbc:TaxAmount currencyID="EUR">${amt(sign * b.vat)}</cbc:TaxAmount>
@@ -166,7 +171,7 @@ export function buildUbl(doc: Doc): string {
     <cbc:LineExtensionAmount currencyID="EUR">${amt(lineSum)}</cbc:LineExtensionAmount>
     <cbc:TaxExclusiveAmount currencyID="EUR">${amt(totalHT)}</cbc:TaxExclusiveAmount>
     <cbc:TaxInclusiveAmount currencyID="EUR">${amt(ttc)}</cbc:TaxInclusiveAmount>
-    ${allowance ? `<cbc:AllowanceTotalAmount currencyID="EUR">${amt(allowance)}</cbc:AllowanceTotalAmount>` : ''}
+    ${allowanceTotal ? `<cbc:AllowanceTotalAmount currencyID="EUR">${amt(allowanceTotal)}</cbc:AllowanceTotalAmount>` : ''}
     ${prepaid ? `<cbc:PrepaidAmount currencyID="EUR">${amt(prepaid)}</cbc:PrepaidAmount>` : ''}
     <cbc:PayableAmount currencyID="EUR">${amt(ttc - prepaid)}</cbc:PayableAmount>
   </cac:LegalMonetaryTotal>

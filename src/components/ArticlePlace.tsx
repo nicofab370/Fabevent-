@@ -78,7 +78,7 @@ export function ArticlePlace({ e, editable = true }: { e: Equipment; editable?: 
   );
 }
 
-export function PlaceView({ plan, shelf, place }: { plan: StoragePlan; shelf: Shelf; place: ShelfPlace }) {
+function PlaceView({ plan, shelf, place }: { plan: StoragePlan; shelf: Shelf; place: ShelfPlace }) {
   return (
     <div className="place-box">
       <DepotPlan plan={plan} highlight={new Set([shelf.id])} compact />

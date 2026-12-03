@@ -142,7 +142,7 @@ function smtp_send(array $s, string $from, array $rcpt, string $data): void {
 /** $atts : pièces jointes [['name' => …, 'type' => …, 'data' => contenu binaire]] ; $bcc : copie cachée */
 function send_mail_simple(string $to, string $subject, string $text, array $atts = [], string $bcc = ''): array {
     $cfg = mail_cfg();
-    $host = preg_replace('/[^a-z0-9.-]/i', '', (string)($_SERVER['HTTP_HOST'] ?? 'localhost'));
+    $host = parse_url(fe_api_base(), PHP_URL_HOST) ?: 'localhost';
     $from = (string)($cfg['from'] ?? ('noreply@' . preg_replace('/^www\./', '', explode(':', $host)[0])));
     $fromName = (string)($cfg['fromName'] ?? 'FabEvent');
     $outbox = getenv('FABEVENT_MAIL_OUTBOX') ?: ($cfg['outbox'] ?? '');
@@ -196,6 +196,10 @@ if (($_GET['action'] ?? '') === 'reset_request' && $post) {
     // invitation (nouvel utilisateur d'une base, demandée par un administrateur connecté) : texte d'accueil, lien valable 7 jours
     $inviteWs = is_array($b) ? fe_ws((string)($b['invite'] ?? '')) : null;
     $inviter = null;
+    // invitation : envoyée avec la session d'un administrateur, donc JSON seulement (pas de formulaire forgé par un autre site)
+    if ($inviteWs) fe_json_post();
+    // pas d'avalanche d'emails : 5 demandes par quart d'heure depuis une même adresse IP, 3 par heure pour un même email
+    if (!$inviteWs && (!fe_rate('reset-ip', (string)($_SERVER['REMOTE_ADDR'] ?? ''), 5, 900) || !fe_rate('reset-mail', $email, 3, 3600))) { echo json_encode(['ok' => true]); exit; }
     if ($inviteWs) {
         $acct = fe_account_session();
         $s0 = fe_session($inviteWs);
@@ -219,16 +223,15 @@ if (($_GET['action'] ?? '') === 'reset_request' && $post) {
             $tok = bin2hex(random_bytes(24));
             $db->prepare('INSERT INTO reset_tokens (token, space, user_id, email, created, used) VALUES (?, ?, ?, ?, ?, 0)')
                 ->execute([$tok, $found['space'], $found['id'], $email, now_u()]);
-            $host = (string)($_SERVER['HTTP_HOST'] ?? 'localhost');
-            $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
-            $base = $scheme . '://' . $host . strtok((string)($_SERVER['REQUEST_URI'] ?? ''), '?');
-            $link = $base . '?pw=' . $tok;
+            // lien construit sur l'adresse du serveur, jamais sur l'en-tête Host de la requête (qu'un attaquant choisit)
+            $api = fe_api_base();
+            $link = $api . '/public.php?pw=' . $tok;
             $name = trim((string)($found['data']['name'] ?? ''));
             if ($name === $email) $name = '';
             $text = "Bonjour" . ($name !== '' ? " $name" : '') . ",\n\nTu as demandé à réinitialiser le mot de passe de ton compte FabEvent ($email).\nOuvre ce lien dans les 2 heures (il ne sert qu'une seule fois) :\n$link\n\nSi tu n'es pas à l'origine de cette demande, ignore ce message : ton mot de passe ne change pas.\n\nFabEvent";
             if ($inviteWs) {
                 $baseName = fe_base_name($inviteWs);
-                $app = $scheme . '://' . $host . preg_replace('#/api/[^/]*$#', '/', strtok((string)($_SERVER['REQUEST_URI'] ?? ''), '?'));
+                $app = preg_replace('#/[^/]+$#', '/', $api);
                 $text = "Bonjour" . ($name !== '' ? " $name" : '') . ",\n\n" . ($inviter ? "$inviter t'a" : "Tu as été") . " ajouté(e) à la base « $baseName » sur FabEvent ($email).\n"
                     . (fe_account($email) && (string)fe_account($email)['pass'] !== '' ? "Connecte-toi avec ton compte habituel : la base apparaît d'elle-même.\n$app\n" : "Crée ton mot de passe avec ce lien (valable 7 jours, une seule fois) :\n$link\n\nEnsuite, connecte-toi sur $app\n")
                     . "\nFabEvent";
@@ -253,7 +256,7 @@ if (isset($_GET['pw'])) {
     if ($post && ($_POST['action'] ?? '') === 'reset_do') {
         $p1 = (string)($_POST['pass'] ?? '');
         $p2 = (string)($_POST['pass2'] ?? '');
-        if (strlen($p1) < 6 || strlen($p1) > 72) page('Mot de passe', '<h1>Mot de passe</h1><div class="c"><div class="msg ko">6 à 72 caractères, s\'il te plaît.</div></div>');
+        if (strlen($p1) < 8 || strlen($p1) > 72) page('Mot de passe', '<h1>Mot de passe</h1><div class="c"><div class="msg ko">8 à 72 caractères, s\'il te plaît.</div></div>');
         if ($p1 !== $p2) page('Mot de passe', '<h1>Mot de passe</h1><div class="c"><div class="msg ko">Les deux mots de passe ne correspondent pas.</div></div>');
         $q = $db->prepare("SELECT data FROM changes WHERE tbl = 'users' AND space = ? AND id = ?");
         $q->execute([(string)$t['space'], (string)$t['user_id']]);
@@ -267,8 +270,8 @@ if (isset($_GET['pw'])) {
     }
     page('Nouveau mot de passe', '<h1>Nouveau mot de passe</h1><div class="c"><form method="post" action="' . $self . '">'
         . '<input type="hidden" name="action" value="reset_do">'
-        . '<label for="p1">Nouveau mot de passe (6 caractères min.)</label><input id="p1" name="pass" type="password" minlength="6" maxlength="72" required autocomplete="new-password">'
-        . '<label for="p2">Répéter le mot de passe</label><input id="p2" name="pass2" type="password" minlength="6" maxlength="72" required autocomplete="new-password">'
+        . '<label for="p1">Nouveau mot de passe (8 caractères min.)</label><input id="p1" name="pass" type="password" minlength="8" maxlength="72" required autocomplete="new-password">'
+        . '<label for="p2">Répéter le mot de passe</label><input id="p2" name="pass2" type="password" minlength="8" maxlength="72" required autocomplete="new-password">'
         . '<button>Enregistrer le nouveau mot de passe</button></form></div>'
         . '<p class="m">Ce lien est valable 2 heures et ne sert qu\'une fois. Compte concerné : ' . h((string)$t['email']) . '.</p>');
 }
@@ -315,10 +318,7 @@ if (isset($_GET['cal']) || isset($_GET['agenda'])) {
 
     if (isset($_GET['agenda'])) {
         // page d'abonnement (le flux lui-même est ?cal=…)
-        $host = (string)($_SERVER['HTTP_HOST'] ?? 'localhost');
-        $https = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') || strtolower((string)($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')) === 'https';
-        $path = strtok((string)($_SERVER['REQUEST_URI'] ?? ''), '?');
-        $feed = ($https ? 'https' : 'http') . '://' . $host . $path . '?cal=' . $tok;
+        $feed = fe_api_base() . '/public.php?cal=' . $tok;
         $webcal = preg_replace('~^https?://~', 'webcal://', $feed);
         $btn = fn(string $href, string $label, string $cls = '') => '<a href="' . h($href) . '" style="display:block;text-align:center;text-decoration:none;font-weight:700;border-radius:12px;padding:14px 16px;margin-top:10px;' . ($cls === 'o' ? 'background:#fff;color:#111827;border:1px solid #e5e7eb' : 'background:#d97706;color:#fff') . '">' . h($label) . '</a>';
         page('Mon agenda — ' . $calName, '<h1>Mon agenda</h1><div class="m">' . h($calName) . '</div>'
@@ -585,6 +585,7 @@ if (isset($_GET['s'])) {
         $f = fn($k, $n = 200) => mb_substr(trim(preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F]/u', '', (string)($_POST[$k] ?? ''))), 0, $n);
         $name = $f('name', 120); $email = $f('email', 160); $phone = $f('phone', 40);
         if ($f('website') !== '' || (time() - (int)($_POST['ts'] ?? 0)) < 3) page('Merci', $head . '<div class="c"><div class="msg ok">Merci !</div></div>'); // robot
+        if (!fe_rate('signup', (string)($_SERVER['REMOTE_ADDR'] ?? ''), 10, 3600)) page('Trop d\'envois', $head . '<div class="c"><div class="msg ko">Trop d\'envois depuis cette connexion : réessaie dans une heure.</div></div>', 429);
         if ($name === '') $err = 'Indique ton nom.';
         elseif ($email !== '' && !filter_var($email, FILTER_VALIDATE_EMAIL)) $err = 'Adresse email invalide.';
         elseif ($email === '' && $phone === '') $err = 'Indique au moins un email ou un téléphone.';
@@ -628,8 +629,7 @@ if (isset($_GET['m'])) {
     $row = find_row($db, 'people', 'sheetToken', $tok);
     if (!$row) page('Lien invalide', '<h1>Lien invalide</h1><p class="m">Ce lien n\'est pas (ou plus) actif. Demande un nouveau lien à l\'organisateur.</p>', 404);
     $p = $row['data'];
-    $set = find_row($db, 'settings', 'id', 'main');
-    $sd = $set['data'] ?? [];
+    $sd = cal_row($db, (string)$row['space'], 'settings', 'main') ?? [];
     $company = (string)($sd['company']['name'] ?? '');
     $functions = array_values(array_filter(array_map(fn($f) => (string)($f['name'] ?? ''), (array)($sd['crewFunctions'] ?? []))));
     $head = '<h1>Ma fiche</h1><div class="m">' . h((string)($p['name'] ?? '')) . ($company !== '' ? ' · ' . h($company) : '') . '</div>';
@@ -701,6 +701,8 @@ if (isset($_GET['d'])) {
     if ($pw !== '' && !hash_equals($okCookie, (string)($_COOKIE[$ck] ?? ''))) {
         $bad = false;
         if ($post && isset($_POST['pw'])) {
+            // essais limités (adresse IP et devis) : le mot de passe ne se devine pas à force d'essais
+            if (fe_too_many_fails('devis:' . $tok)) page('Devis protégé', '<h1>Devis ' . h((string)($d['number'] ?? '')) . '</h1><div class="c"><div class="msg ko">Trop d\'essais : réessayez dans 15 minutes.</div></div>', 429);
             // majuscules / minuscules et espaces sans importance (ex. « HOTP-2026-002 » = « hotP-2026-002 »)
             $norm = fn(string $v) => strtolower(preg_replace('/\s+/', '', $v));
             if (hash_equals($norm($pw), $norm((string)$_POST['pw']))) {
@@ -708,6 +710,7 @@ if (isset($_GET['d'])) {
                 header('Location: ' . strtok((string)($_SERVER['REQUEST_URI'] ?? ''), '#'), true, 303);
                 exit;
             }
+            fe_fail('devis:' . $tok);
             $bad = true;
         }
         page('Devis protégé', '<h1>Devis ' . h((string)($d['number'] ?? '')) . '</h1><div class="c"><form method="post" action="' . $self . '">'
@@ -768,7 +771,8 @@ if (isset($_GET['d'])) {
         $d['acceptedOptions'] = $p['opts'];
         put_row($db, $row['space'], 'docs', $row['id'], $d);
         // devis accepté = projet confirmé (et ses salles non annulées), comme dans FabEvent
-        $prow = find_row($db, 'projects', 'id', (string)($d['projectId'] ?? ''));
+        $prData = cal_row($db, (string)$row['space'], 'projects', (string)($d['projectId'] ?? ''));
+        $prow = $prData ? ['space' => $row['space'], 'id' => (string)$d['projectId'], 'data' => $prData] : null;
         if ($prow) {
             $pr = $prow['data'];
             if (in_array((string)($pr['status'] ?? ''), ['demande', 'brouillon', 'option'], true)) {
@@ -776,8 +780,8 @@ if (isset($_GET['d'])) {
                 $pr['confirmedAt'] = now_u();
                 put_row($db, $prow['space'], 'projects', $prow['id'], $pr);
             }
-            $q = $db->prepare("SELECT space, id, data FROM changes WHERE tbl = 'subprojects'");
-            $q->execute();
+            $q = $db->prepare("SELECT space, id, data FROM changes WHERE space = ? AND tbl = 'subprojects'");
+            $q->execute([(string)$row['space']]);
             foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $sr) {
                 $sd = json_decode((string)$sr['data'], true);
                 if (is_array($sd) && (string)($sd['projectId'] ?? '') === (string)$d['projectId']
@@ -843,6 +847,7 @@ if (isset($_GET['d'])) {
         $accepted = [];
         foreach ((array)($_POST['opt'] ?? []) as $v) { $v = (string)$v; if ($v !== '' && in_array($v, $optIds, true)) $accepted[] = $v; }
         $signErr = $name === '' ? 'Veuillez indiquer votre nom.' : (!filter_var($email, FILTER_VALIDATE_EMAIL) ? 'Veuillez indiquer une adresse email valide.' : (empty($_POST['consent']) ? 'Veuillez cocher « Lu et approuvé ».' : ($sig === '' && !empty($_POST['js']) ? 'Veuillez signer dans le cadre.' : '')));
+        if ($signErr === '' && !fe_rate('sign-mail', $tok, 5, 3600)) $signErr = 'Trop de demandes de code pour ce devis : réessayez dans une heure.';
         if ($signErr === '') {
             $pending = ['name' => $name, 'role' => $role, 'email' => $email, 'sig' => $sig, 'opts' => $accepted, 'comment' => $com];
             // code à 6 chiffres envoyé à l'adresse indiquée : il prouve que le signataire la lit

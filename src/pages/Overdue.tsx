@@ -1,4 +1,5 @@
 import { useLiveQuery } from 'dexie-react-hooks';
+import { balanceDue } from '../invoicing';
 import { useNavigate } from 'react-router-dom';
 import { Empty } from '../components/ui';
 import { db } from '../db';
@@ -11,15 +12,13 @@ import { fmtDate, money, save } from '../utils';
 export function useOverdue() {
   const docs = useLiveQuery(() => db.docs.where('type').anyOf('facture', 'acompte', 'avoir', 'rappel').toArray(), []) || [];
   const today = new Date().toISOString().slice(0, 10);
-  const credited = new Map<string, number>();
-  for (const d of docs) if (d.type === 'avoir' && d.snapshot.refNumber) credited.set(d.snapshot.refNumber, (credited.get(d.snapshot.refNumber) || 0) - d.snapshot.totalTTC);
   const overdue = docs
     .filter((d) => (d.type === 'facture' || d.type === 'acompte') && d.status !== 'paye' && d.status !== 'brouillon' && (d.snapshot.dueDate || '') .slice(0, 10) < today)
     .map((d) => {
-      const due = d.snapshot.totalTTC - (d.snapshot.deposits || []).reduce((a, x) => a + x.ttc, 0) - (credited.get(d.number) || 0) - (d.payments || []).reduce((a, x) => a + x.amount, 0);
+      const due = balanceDue(d, docs);
       const reminders = docs.filter((r) => r.type === 'rappel' && r.snapshot.reminder?.invoiceNumber === d.number).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
       const days = Math.floor((Date.now() - Date.parse(d.snapshot.dueDate!)) / 86400000);
-      return { doc: d, due: Math.round(due * 100) / 100, reminders, days };
+      return { doc: d, due, reminders, days };
     })
     .filter((x) => x.due > 0.005)
     .sort((a, b) => b.days - a.days);

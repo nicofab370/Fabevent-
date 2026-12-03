@@ -68,6 +68,26 @@ export function PageHead({ title, children }: { title: string; children?: ReactN
  * pendant la saisie (le champ vide vaut 0 pour les calculs). Au clic, le contenu est sélectionné
  * pour être remplacé directement.
  */
+/**
+ * Liste saisie en texte (« a, b, c ») : le texte tapé reste tel quel (espaces, virgule en fin de saisie),
+ * la liste est découpée à chaque frappe et remise en forme en quittant le champ.
+ */
+export function ListInput({ value, onChange, sep = ',', ...rest }: { value: string[]; onChange: (v: string[]) => void; sep?: string; placeholder?: string; title?: string; style?: React.CSSProperties; 'aria-label'?: string }) {
+  const shown = (v: string[]) => v.join(sep === ',' ? ', ' : ` ${sep} `);
+  const [text, setText] = useState(shown(value));
+  const focused = useRef(false);
+  useEffect(() => { if (!focused.current) setText(shown(value)); }, [value.join('\u0000')]); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <input
+      value={text}
+      onFocus={() => { focused.current = true; }}
+      onBlur={() => { focused.current = false; setText(shown(value)); }}
+      onChange={(e) => { setText(e.target.value); onChange(e.target.value.split(sep).map((x) => x.trim()).filter(Boolean)); }}
+      {...rest}
+    />
+  );
+}
+
 export function NumInput({ value, onChange, step = 'any', placeholder, ...rest }: { value: number; onChange: (n: number) => void; step?: string; className?: string; min?: number; style?: React.CSSProperties; placeholder?: string; title?: string; 'aria-label'?: string }) {
   const shown = (n: number) => (Number.isFinite(n) ? String(n).replace('.', ',') : '');
   const [text, setText] = useState(shown(value));

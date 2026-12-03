@@ -1,6 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useState } from 'react';
-import { Empty, Field, Modal, NumInput, PageHead, useSettings } from '../components/ui';
+import { Empty, Field, ListInput, Modal, NumInput, PageHead, useSettings } from '../components/ui';
 import { appBaseUrl, db } from '../db';
 import type { Person, ProjectFile, Unavailability } from '../types';
 import { buildIcs, crewWindow, download, fmtRange, money, save, toLocalInput, uid } from '../utils';
@@ -231,7 +231,7 @@ export default function Crew() {
           <form className="form" onSubmit={async (e) => { e.preventDefault(); await save(db.people, edit as Person); setEdit(null); }}>
             <Field label="Nom *" full><input required autoFocus value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} /></Field>
             <Field label="Fonction principale"><input value={edit.role || ''} onChange={(e) => setEdit({ ...edit, role: e.target.value })} placeholder="ex. Régisseur son" /></Field>
-            <Field label="Sait aussi faire (fonctions, séparées par des virgules)"><input value={(edit.skills || []).join(', ')} onChange={(e) => setEdit({ ...edit, skills: e.target.value.split(',').map((x) => x.trim()).filter(Boolean) })} placeholder="ex. Technicien lumière, Rigger" aria-label="Compétences" /></Field>
+            <Field label="Sait aussi faire (fonctions, séparées par des virgules)"><ListInput value={edit.skills || []} onChange={(v) => setEdit({ ...edit, skills: v })} placeholder="ex. Technicien lumière, Rigger" aria-label="Compétences" /></Field>
             <Field label="Ville"><input value={edit.city || ''} onChange={(e) => setEdit({ ...edit, city: e.target.value })} /></Field>
             <Field label="Ce qu'il te coûte / jour (€ HT)"><NumInput value={edit.costRate || 0} onChange={(n) => setEdit({ ...edit, costRate: n })} /></Field>
             <Field label="Ce qu'il te coûte / heure (€ HT)"><NumInput value={edit.hourlyCost || 0} onChange={(n) => setEdit({ ...edit, hourlyCost: n || undefined })} /></Field>

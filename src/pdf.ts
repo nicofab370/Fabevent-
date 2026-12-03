@@ -82,7 +82,7 @@ export async function htmlToPdf(html: string, css: string): Promise<Blob> {
 }
 
 /** PDF « image » (capture de la page découpée en A4) : solution de secours */
-export async function htmlToPdfImage(html: string, css: string): Promise<Blob> {
+async function htmlToPdfImage(html: string, css: string): Promise<Blob> {
   const [{ jsPDF }, { default: html2canvas }] = await Promise.all([import('jspdf'), import('html2canvas-pro')]);
   const host = document.createElement('div');
   host.setAttribute('aria-hidden', 'true');

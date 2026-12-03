@@ -20,7 +20,6 @@ import Dashboard from './pages/Dashboard';
 import DocumentView from './pages/DocumentView';
 import EquipmentDetail from './pages/EquipmentDetail';
 import EquipmentList from './pages/EquipmentList';
-import ImportPage from './pages/Import';
 import Maintenance from './pages/Maintenance';
 import Reports from './pages/Reports';
 import Subrentals, { SubrentalDetail } from './pages/Subrentals';
@@ -88,7 +87,6 @@ const NAV: (NavItem | [string, IconName, NavItem[]])[] = [
     ['/rapports', 'Rapports', 'chart'],
   ]],
   ['Configuration', 'sliders', [
-    ['/import', 'Import', 'upload'],
     ['/modeles', 'Modèles de documents', 'file'],
     ['/parametres', 'Paramètres', 'sliders'],
   ]],
@@ -156,7 +154,7 @@ export default function App() {
     }).catch(() => undefined), 4000);
     return () => clearTimeout(t);
   }, [locked]);
-  useEffect(() => setMenu(false), [loc.pathname]);
+  useEffect(() => setMenu(false), [loc.pathname, loc.search]);
   // notifications : vérifiées au démarrage puis toutes les heures (devis expirés, factures échues, devis en ligne…)
   useEffect(() => {
     if (locked) return;
@@ -185,13 +183,13 @@ export default function App() {
       <aside className={'sidebar' + (menu ? ' open' : '')}>
         <div className="brand">Fab<span>Event</span></div>
         <BaseSwitcher />
-        {currentWorkspace() === DEMO_WORKSPACE && <NavLink to="/parametres" className="demo-badge">Données fictives de démo</NavLink>}
+        {currentWorkspace() === DEMO_WORKSPACE && <NavLink to="/parametres" className="demo-badge" onClick={() => setMenu(false)}>Données fictives de démo</NavLink>}
         <button type="button" className="ghost side-close" onClick={() => setMenu(false)} aria-label="Fermer le menu"><Icon name="x" /></button>
         <nav>
           {(() => {
             const allowed = (to: string) => !role || role === 'admin' || pathAllowed(to, role);
             const link = ([to, label, icon]: NavItem, sub?: boolean) => (
-              <NavLink key={to} to={to} end={to === '/'} className={sub ? 'nav-sub' : undefined}>
+              <NavLink key={to} to={to} end={to === '/'} className={sub ? 'nav-sub' : undefined} onClick={() => setMenu(false)}>
                 <Icon name={icon} />{role === 'subcontractor' && to === '/attribution' ? 'Mon planning' : label}
                 {badge[to]?.[0] > 0 && <span className="nav-badge" title={badge[to][1]}>{badge[to][0]}</span>}
               </NavLink>
@@ -271,7 +269,7 @@ export default function App() {
           <Route path="/modeles" element={<Templates />} />
           <Route path="/etiquettes" element={<Labels />} />
           <Route path="/inventaire" element={<Inventory />} />
-          <Route path="/import" element={<ImportPage />} />
+          <Route path="/import" element={<Navigate to="/parametres?rubrique=imports" replace />} />
           <Route path="/parametres" element={<SettingsPage />} />
           <Route path="/notifications" element={<NotificationsPage />} />
           <Route path="/taches" element={<TasksPage />} />

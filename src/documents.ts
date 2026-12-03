@@ -1,4 +1,5 @@
 import { nextSeriesNumber } from './db';
+import { balanceDue, depositsToDeduct } from './invoicing';
 import { db, DEFAULT_DOC_STYLE, getSettings, nextNumber } from './db';
 import { newToken } from './mailer';
 import type { Contact, CustomField, Project, Doc, DocSnapshot, DocType, Lang, ProjectStatus, Settings, SnapshotSub, VatRegime } from './types';
@@ -8,7 +9,7 @@ import { DISCOUNT_PARTS, INVOICE_TYPES, VENUE_INFO_LABELS, type DiscountPart, ty
 import { contentsText } from './codes';
 import { categoryLabel, categoryTree } from './categories';
 import { deptOf, ownAddress, placeAddress, placeLinks, placeName, projectPerson, spotOf } from './places';
-import { crewAmount, crewCostProfile, crewWindow, factorFor, lineDays, lineTotal, round2, save, sortPeriods } from './utils';
+import { vatOf, crewAmount, crewCostProfile, crewWindow, factorFor, lineDays, lineTotal, round2, save, sortPeriods } from './utils';
 
 const PREFIX: Record<DocType, 'D' | 'F' | 'AV' | 'BS' | 'FR' | 'RP' | 'CT'> = {
   devis: 'D', facture: 'F', acompte: 'F', avoir: 'AV', rappel: 'RP', bon_sortie: 'BS', feuille_route: 'FR', contrat: 'CT',
@@ -216,14 +217,9 @@ async function buildSnapshot(projectId: string, type: DocType, only?: { include?
     for (const v of sp.vehicles) if (v.billable) addRate(vatRate, v.price);
   }
   for (const x of extras) addRate(vatRate, x.total);
-  let vatBreakdown: DocSnapshot['vatBreakdown'];
-  if (regime === 'normal' && byRate.size > 1) {
-    const factor = gross ? totalHT / gross : 1; // la remise est répartie au prorata entre les taux
-    const rows = [...byRate.entries()].sort((a, b) => b[0] - a[0]).map(([rate, htGross]) => ({ rate, ht: round2(htGross * factor) }));
-    rows[rows.length - 1].ht = round2(totalHT - rows.slice(0, -1).reduce((a, x) => a + x.ht, 0));
-    vatBreakdown = rows.map((r) => ({ ...r, vat: round2(r.ht * r.rate / 100) }));
-  }
-  const vat = vatBreakdown ? round2(vatBreakdown.reduce((a, x) => a + x.vat, 0)) : round2(totalHT * vatRate / 100);
+  const { vat: vatAll, breakdown } = vatOf(byRate, gross, totalHT, vatRate);
+  const vatBreakdown: DocSnapshot['vatBreakdown'] = regime === 'normal' ? breakdown : undefined;
+  const vat = regime === 'normal' ? vatAll : 0;
   const issued = new Date();
   const optionalTotal = round2(snapSubs.reduce((a, sp) => a + sp.equipment.filter((l) => l.optional).reduce((b, l) => b + l.total, 0), 0));
   return {
@@ -296,8 +292,8 @@ export async function createDocument(projectId: string, type: DocType, opts: Doc
 
   if (type === 'facture') {
     // On déduit les acomptes déjà facturés (hors acomptes annulés par un avoir)
-    const cancelled = new Set(projectDocs.filter((d) => d.type === 'avoir').map((d) => d.snapshot.refNumber));
-    const deposits = projectDocs.filter((d) => d.type === 'acompte' && !cancelled.has(d.number)).map((d) => ({ number: d.number, ttc: d.snapshot.totalTTC }));
+    // acomptes déjà facturés, moins ce qu'un avoir en a remboursé (un avoir partiel n'annule pas tout l'acompte)
+    const deposits = depositsToDeduct(projectDocs);
     if (deposits.length) snapshot = { ...snapshot, deposits };
   }
   if (type === 'acompte') {
@@ -325,7 +321,7 @@ export async function createDocument(projectId: string, type: DocType, opts: Doc
     if (!inv) throw new Error('Facture introuvable');
     const st = await getSettings();
     const level = projectDocs.filter((d) => d.type === 'rappel' && d.snapshot.reminder?.invoiceNumber === inv.number).length + 1;
-    const due = round2(inv.snapshot.totalTTC - (inv.snapshot.deposits || []).reduce((a, x) => a + x.ttc, 0));
+    const due = balanceDue(inv, projectDocs);
     snapshot = {
       ...inv.snapshot, subprojects: [], extras: undefined, deposits: undefined, optionalTotal: undefined, hidePrices: false,
       simpleLines: [{ label: `Facture ${inv.number} du ${new Date(inv.snapshot.issuedAt).toLocaleDateString('fr-FR')}`, ht: due }],

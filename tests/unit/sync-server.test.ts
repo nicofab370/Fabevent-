@@ -223,14 +223,17 @@ describe.skipIf(!hasPhp)('serveur FabEvent autonome (auth.php + sync.php)', () =
     await me.auth('logout', { ws: 'principal', all: true });
     expect((await me.sync('ping', undefined, '&ws=autrebase')).status).toBe(401);
   });
-  it('comptes v2 : reprise d’un ancien compte refusée si une autre fiche du même email a un autre mot de passe', async () => {
+  it('comptes v2 : reprise d’un ancien compte : une fiche créée dans une autre base avec le même email ne reçoit pas de mot de passe', async () => {
     const u = '2030-04-01T10:00:00Z';
     await nico2().then((n) => n.sync('push', { ws: 'principal', changes: [{ t: 'users', id: 'vieux-1', d: { id: 'vieux-1', name: 'Vieux', email: 'vieux@exemple.org', salt, passHash: hash('vrai'), role: 'warehouse', active: true, updatedAt: u }, u }] }));
     const autre = new Agent();
     await autre.auth('login', { email: 'autre@exemple.org', password: 'motdepasse' });
     await autre.sync('push', { ws: 'autrebase', changes: [{ t: 'users', id: 'vieux-2', d: { id: 'vieux-2', name: 'Faux', email: 'vieux@exemple.org', salt, passHash: hash('pirate'), role: 'admin', active: true, updatedAt: u }, u }] });
     expect((await new Agent().auth('login', { email: 'vieux@exemple.org', password: 'pirate' })).status).toBe(401);
-    expect((await new Agent().auth('login', { email: 'vieux@exemple.org', password: 'vrai' })).status).toBe(401); // fiches discordantes : réinitialiser le mot de passe
+    // la fiche de l'autre base n'a pas reçu de mot de passe (l'email est déjà dans une autre base) : le vrai mot de passe reste seul valable
+    const pushed = await autre.sync('pull', undefined, '&ws=autrebase&since=0');
+    expect(pushed.json.changes.find((c: { id: string }) => c.id === 'vieux-2')?.d.passHash).toBeUndefined();
+    expect((await new Agent().auth('login', { email: 'vieux@exemple.org', password: 'vrai' })).status).toBe(200);
   });
   it('comptes v2 : base créée et attribuée par l’administrateur du serveur (qui n’en voit rien), utilisateur ajouté par son administrateur, compte sans base, suppression', async () => {
     const boss = await nico2();
@@ -264,17 +267,16 @@ describe.skipIf(!hasPhp)('serveur FabEvent autonome (auth.php + sync.php)', () =
     // Paul crée son mot de passe (comme avec le lien d'invitation) puis se connecte : sa base s'ouvre
     // (les essais ratés des tests précédents atteignent la limite par adresse : remise à zéro)
     spawnSync('php', ['-r', `require '${resolve('server/_fabevent.php')}'; fe_db()->exec('DELETE FROM login_fails');`], { env: { ...process.env, FABEVENT_DATA: data } });
-    await new Agent().auth('recover', { email: 'paul@exemple.org', code: readFileSync(join(data, 'code-installation.txt'), 'utf8').trim(), password: 'paul123' });
+    await new Agent().auth('recover', { email: 'paul@exemple.org', code: readFileSync(join(data, 'code-installation.txt'), 'utf8').trim(), password: 'paul1234' });
     const paul = new Agent();
-    const lp = await paul.auth('login', { email: 'paul@exemple.org', password: 'paul123' });
+    const lp = await paul.auth('login', { email: 'paul@exemple.org', password: 'paul1234' });
     expect(lp.json.bases.map((b: { ws: string }) => b.ws)).toEqual(['paul']);
     expect(lp.json.user).toBeNull(); // aucune base demandée
     expect((await paul.sync('ping', undefined, '&ws=paul')).status).toBe(200);
     expect((await paul.sync('ping', undefined, '&ws=principal')).status).toBe(401);
     // l'administrateur de la base ajoute ses utilisateurs par email
     expect((await paul.auth('admin_member', { ws: 'paul', email: 'lea2@exemple.org', name: 'Léa', role: 'warehouse' })).status).toBe(200);
-    // la base principale ne se supprime pas ; une base demande sa confirmation
-    expect((await boss.auth('delete_base', { ws: 'principal', confirm: 'principal' })).status).toBe(400);
+    // une base demande sa confirmation
     expect((await boss.auth('delete_base', { ws: 'paul', confirm: 'non' })).status).toBe(400);
     expect((await boss.auth('delete_base', { ws: 'paul', confirm: 'paul' })).status).toBe(200);
     // supprimée : ses appareils reçoivent 410 (ils effacent leur copie), le compte n'a plus de base
@@ -282,6 +284,34 @@ describe.skipIf(!hasPhp)('serveur FabEvent autonome (auth.php + sync.php)', () =
     const after = await paul.auth('account');
     expect(after.json.bases).toEqual([]);
     expect((await boss.auth('admin_bases')).json.bases.some((b: { ws: string }) => b.ws === 'paul')).toBe(false);
+  });
+  it('base supprimée puis recréée sous le même nom : nouvelle génération, l’ancienne copie ne revient pas', async () => {
+    const boss = await nico2();
+    const login = async () => { const a = new Agent(); await a.auth('login', { email: 'paul@exemple.org', password: 'paul1234' }); return a; };
+    expect((await boss.auth('admin_create', { ws: 'atelier', name: 'Atelier', email: 'paul@exemple.org', userName: 'Paul' })).status).toBe(200);
+    let paul = await login();
+    const g1 = (await paul.sync('gen', undefined, '&ws=atelier')).json.gen as string;
+    expect(g1).toBeTruthy();
+    const old = { t: 'projects', id: 'ancien-projet', d: { id: 'ancien-projet', name: 'Projet de l’ancienne base', updatedAt: '2026-01-01T00:00:00.000Z' }, u: '2026-01-01T00:00:00.000Z' };
+    expect((await paul.sync('push', { ws: 'atelier', gen: g1, changes: [old] })).status).toBe(200);
+    expect((await boss.auth('delete_base', { ws: 'atelier', confirm: 'atelier' })).status).toBe(200);
+    await new Promise((r) => setTimeout(r, 1100)); // date de création différente (à la seconde)
+    expect((await boss.auth('admin_create', { ws: 'atelier', name: 'Atelier', email: 'paul@exemple.org', userName: 'Paul' })).status).toBe(200);
+    paul = await login();
+    const g2 = (await paul.sync('gen', undefined, '&ws=atelier')).json.gen as string;
+    expect(g2).toBeTruthy();
+    expect(g2).not.toBe(g1);
+    // un appareil qui a gardé l'ancienne copie : son envoi est refusé, rien n'est écrit
+    const stale = await paul.sync('push', { ws: 'atelier', gen: g1, changes: [old] });
+    expect(stale.status).toBe(409);
+    expect(stale.json).toEqual({ error: 'gen', gen: g2 });
+    const pulled = (await paul.sync('pull', undefined, '&ws=atelier&since=0')).json;
+    expect(pulled.gen).toBe(g2);
+    expect(pulled.changes.some((c: { id: string }) => c.id === 'ancien-projet')).toBe(false);
+    // la nouvelle base fonctionne normalement
+    expect((await paul.sync('push', { ws: 'atelier', gen: g2, changes: [{ ...old, id: 'nouveau', d: { id: 'nouveau', name: 'Nouveau' } }] })).status).toBe(200);
+    // un ancien appareil (sans génération) reste accepté
+    expect((await paul.sync('push', { ws: 'atelier', changes: [{ ...old, id: 'n2', d: { id: 'n2' } }] })).status).toBe(200);
   });
   it('import Rentman (rentman.php) : clé vérifiée puis gardée sur le serveur, jamais renvoyée ; lecture page par page', async () => {
     const boss = await nico2();
@@ -392,5 +422,14 @@ describe.skipIf(!hasPhp)('serveur FabEvent autonome (auth.php + sync.php)', () =
       const src = readFileSync(resolve('server', f), 'utf8');
       expect(src.includes("interne/_lib"), f).toBe(false);
     }
+  });
+  it('la base par défaut (« principal ») peut être supprimée ; l’administrateur du serveur le reste', async () => {
+    const boss = await nico2();
+    expect((await boss.auth('delete_base', { ws: 'principal', confirm: 'principal' })).status).toBe(200);
+    expect((await boss.sync('pull', undefined, '&ws=principal&since=0')).status).toBe(410);
+    const acc = await boss.auth('account');
+    expect(acc.json.account.superAdmin).toBe(true);
+    expect(acc.json.bases.some((b: { ws: string }) => b.ws === 'principal')).toBe(false);
+    expect((await boss.auth('admin_bases')).status).toBe(200);
   });
 });
