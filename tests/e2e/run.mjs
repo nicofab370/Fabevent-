@@ -770,9 +770,19 @@ await step('Documents : bon de sortie à cocher, export HTML, Peppol taux normal
   await tab('Finances & documents');
   await page.click('button:text-is("+ Facture")');
   await page.waitForSelector('.doc');
-  const [x] = await Promise.all([page.waitForEvent('download'), page.click('text=Peppol (XML)')]);
+  // client particulier sans identifiant Peppol : fenêtre avec un lien vers sa fiche
+  await page.click('text=Peppol (XML)');
+  await page.waitForSelector('.modal .peppol-issues');
+  expect((await page.locator('.modal').innerText()).includes('Mariage Dupont-Lemaire'), 'le client concerné est nommé');
+  const [x] = await Promise.all([page.waitForEvent('download'), page.click('.modal button:text-is("Télécharger quand même")')]);
   const xml = readFileSync(await x.path(), 'utf8');
   expect(xml.includes('<cbc:ID>S</cbc:ID>') && xml.includes('<cbc:Percent>21</cbc:Percent>'), 'catégorie S à 21 %');
+  await page.click('text=Peppol (XML)');
+  await page.click('.modal a:text-is("Ouvrir la fiche du client")');
+  await page.waitForSelector('.modal input[placeholder="0208:0123456789"]');
+  expect(page.url().includes('#/contacts'), 'page Contacts ouverte');
+  expect(await page.locator('.modal input[value="Mariage Dupont-Lemaire (démo)"]').count(), 'fiche du client ouverte, prête à compléter');
+  await page.keyboard.press('Escape');
 });
 
 await step('Transfert manuel définitif : le stock change de dépôt', async () => {

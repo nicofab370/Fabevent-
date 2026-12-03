@@ -1238,3 +1238,7 @@ label.file-btn { display: inline-flex; align-items: center; gap: 6px; cursor: po
 /* Paramètres : sous-menus (rubriques), sur plusieurs lignes plutôt qu'un défilement caché sur téléphone */
 .tabs.set-tabs { flex-wrap: wrap; overflow: visible; }
 .tabs.set-tabs button { white-space: nowrap; }
+
+.peppol-issues { padding-left: 18px; margin: 0 0 12px; }
+.peppol-issues li { margin-bottom: 10px; line-height: 1.4; }
+.peppol-issues a { font-weight: 600; }

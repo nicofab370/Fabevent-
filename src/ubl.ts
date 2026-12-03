@@ -46,19 +46,26 @@ function endpoint(peppolId?: string, vatNumber?: string): { scheme: string; id: 
   return m ? { scheme: m[1], id: m[2] } : null;
 }
 
-export function peppolProblems(doc: Doc): string[] {
+export type PeppolIssue = { text: string; where: 'company' | 'client' | 'project' };
+
+/** Informations manquantes pour Peppol, avec l'endroit où les remplir (lien dans la fenêtre d'avertissement) */
+export function peppolIssues(doc: Doc): PeppolIssue[] {
   const s = doc.snapshot;
-  const out: string[] = [];
-  if (!endpoint(s.company.peppolId, s.company.vatNumber)) out.push(s.company.peppolId
+  const out: PeppolIssue[] = [];
+  if (!endpoint(s.company.peppolId, s.company.vatNumber)) out.push({ where: 'company', text: s.company.peppolId
     ? `Ton identifiant Peppol « ${s.company.peppolId} » n'est pas reconnu (Paramètres → Ma société), ex. 0208:0123456789`
-    : "Ton identifiant Peppol (Paramètres → Ma société), ex. 0208:0123456789, ou ton numéro de TVA belge");
-  if (!s.company.vatNumber) out.push('Ton numéro de TVA (Paramètres)');
-  if (!s.client) out.push('Un client sur le projet');
-  else if (!endpoint(s.client.peppolId, s.client.vatNumber)) out.push(s.client.peppolId
+    : "Ton identifiant Peppol (Paramètres → Ma société), ex. 0208:0123456789, ou ton numéro de TVA belge" });
+  if (!s.company.vatNumber) out.push({ where: 'company', text: 'Ton numéro de TVA (Paramètres)' });
+  if (!s.client) out.push({ where: 'project', text: 'Un client sur le projet' });
+  else if (!endpoint(s.client.peppolId, s.client.vatNumber)) out.push({ where: 'client', text: s.client.peppolId
     ? `L'identifiant Peppol « ${s.client.peppolId} » du client « ${s.client.company} » n'est pas reconnu (Contacts → fiche du client), ex. 0208:0123456789`
-    : `L'identifiant Peppol ou le numéro de TVA du CLIENT « ${s.client.company} » (Contacts → fiche du client ; ce n'est pas ton identifiant des Paramètres). Un particulier sans numéro de TVA ne reçoit pas de facture Peppol.`);
-  if (s.vatRegime === 'autoliquidation' && !s.client?.vatNumber) out.push('Le numéro de TVA du client (obligatoire en autoliquidation)');
+    : `L'identifiant Peppol ou le numéro de TVA du CLIENT « ${s.client.company} » (Contacts → fiche du client ; ce n'est pas ton identifiant des Paramètres). Un particulier sans numéro de TVA ne reçoit pas de facture Peppol.` });
+  if (s.vatRegime === 'autoliquidation' && !s.client?.vatNumber) out.push({ where: s.client ? 'client' : 'project', text: 'Le numéro de TVA du client (obligatoire en autoliquidation)' });
   return out;
+}
+
+export function peppolProblems(doc: Doc): string[] {
+  return peppolIssues(doc).map((i) => i.text);
 }
 
 function party(p: { name: string; peppolId?: string; vatNumber?: string; street?: string; city?: string; postalCode?: string; country: string }) {
