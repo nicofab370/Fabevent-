@@ -28,6 +28,8 @@ Le dossier `fabevent/` peut être déposé seul sur n'importe quel hébergement 
    /fabevent/api/auth.php      (connexion avec les comptes FabEvent)
    /fabevent/api/sync.php
    /fabevent/api/mail.php      (envoi des mails depuis FabEvent)
+   /fabevent/api/inbox.php     (mails reçus rangés dans les projets — optionnel, voir « Mails reçus » plus bas)
+   /fabevent/api/_inbox.php    (bibliothèque des mails reçus — ne s'ouvre pas dans un navigateur)
    /fabevent/api/public.php    (liens des techniciens : réponse de disponibilité, formulaire d'inscription, mot de passe oublié)
    /fabevent/api/oauth.php     (connexion Google / Microsoft / Apple — optionnel, variables d'env, voir README)
    /fabevent/api/lookup.php    (recherche d'entreprise par numéro de TVA)
@@ -138,6 +140,30 @@ destinataires arrivent à l'adresse « Répondre à » réglée dans Paramètres
 3. Vérifie : ouvre un devis → « Envoyer par email » → le bouton « Envoyer » apparaît.
 
 Sans `mail.php` (ou hors connexion), FabEvent propose toujours les autres façons : partage, brouillon .eml, messagerie.
+
+## Mails reçus rangés dans les projets (optionnel)
+
+Une boîte dédiée, par exemple **projets@fabri.live** : mets-la en **Cc** d'un mail, **transfère**-lui un mail ou
+**écris**-lui. Le mail devient une note dans le projet correspondant (fiche projet → « Mails reçus ») et ses pièces
+jointes vont dans les fichiers du projet.
+
+Le projet est trouvé, dans l'ordre :
+1. par son **numéro** dans le sujet (ex. « Re: devis 2026-014 »), dans l'adresse (`projets+2026-014@fabri.live`) ou dans le texte ;
+2. par le **client** : une adresse du mail (destinataire, expéditeur, ou celle du mail transféré) est celle d'un contact
+   ou d'un de ses interlocuteurs → son projet dont le nom est dans le sujet, sinon son projet en cours ou à venir le plus proche ;
+3. sinon le mail attend dans **Emails → Mails reçus à classer** (bulle dans le menu) : tu choisis le projet en un clic.
+
+Seuls les mails envoyés par un compte FabEvent de la base ou par un contact connu sont repris (le spam est ignoré).
+Les mails restent dans la boîte (marqués lus). Tant que FabEvent est ouvert quelque part, la boîte est relevée toutes les 2 minutes.
+
+1. Crée la boîte `projets@fabri.live` chez ton hébergeur.
+2. Ajoute dans `fabevent/api/mail-config.php` le bloc `'inbox'` (modèle dans `mail-config.example.php`) :
+   adresse, serveur IMAP (port 993), identifiant et mot de passe de cette boîte.
+3. Vérifie : ouvre **Emails** dans FabEvent → la section « Mails reçus à classer » donne l'adresse. Envoie-toi un mail
+   avec `projets@fabri.live` en Cc et le numéro d'un projet dans le sujet : il apparaît dans le projet en moins de 2 minutes.
+
+Facultatif : `'base' => 'principal'` limite le rangement à une base ; `'cronKey' => '…'` (16 caractères ou plus) permet une
+relève sans FabEvent ouvert par une tâche planifiée de l'hébergeur : `https://fabri.live/fabevent/api/inbox.php?action=run&key=…`.
 
 ## Dépannage : la synchro ou les mails ne répondent pas
 

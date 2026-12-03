@@ -44,7 +44,7 @@ const PAGES: [string, string][] = [
   ['/projets', 'Projets'], ['/planning', 'Planning'], ['/materiel', 'Matériel'], ['/entrepot', 'Entrepôt'], ['/penuries', 'Pénuries'], ['/souslocations', 'Sous-locations'],
   ['/transferts', 'Transferts'], ['/maintenance', 'Maintenance'], ['/contacts', 'Contacts'], ['/lieux', 'Lieux'], ['/equipe', 'Équipe'], ['/attribution', 'Attribution'],
   ['/vehicules', 'Véhicules'], ['/comptabilite', 'Export comptable'], ['/rapports', 'Rapports'], ['/taches', 'Tâches'], ['/bons-de-commande', 'Bons de commande'],
-  ['/emails', 'Emails envoyés'], ['/checklists', 'Checklists'], ['/inventaire', 'Inventaire'], ['/etiquettes', 'Étiquettes'], ['/parametres', 'Paramètres'],
+  ['/emails', 'Emails'], ['/checklists', 'Checklists'], ['/inventaire', 'Inventaire'], ['/etiquettes', 'Étiquettes'], ['/parametres', 'Paramètres'],
 ];
 
 export function MoreSettings({ s, setS }: Props) {

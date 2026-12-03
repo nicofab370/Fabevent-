@@ -4104,6 +4104,43 @@ await step('Bon de commande : créé, approuvé, montant dépassé → nouvelle 
   expect((await inPage('table.list').innerText()).includes('À approuver'), 'repasse à approuver');
 });
 
+await step('Mails reçus : rangés dans le projet, « à classer » avec bulle, rangement en un clic', async () => {
+  await resetDemo();
+  await go('projets');
+  await page.evaluate(async () => {
+    const open = () => new Promise((r) => { const q = indexedDB.open('fabevent_' + (localStorage.getItem('fabevent.workspace') || 'principal')); q.onsuccess = () => r(q.result); });
+    const d = await open();
+    const all = (t) => new Promise((r) => { const q = d.transaction(t).objectStore(t).getAll(); q.onsuccess = () => r(q.result); });
+    const p = (await all('projects')).find((x) => x.name.includes('Mariage Dupont'));
+    const t = new Date().toISOString();
+    const put = (m) => new Promise((r) => { const tx = d.transaction('mails', 'readwrite'); tx.objectStore('mails').put(m); tx.oncomplete = r; });
+    await put({ id: 'in-test-1', createdAt: t, updatedAt: t, incoming: true, ok: true, from: 'claire@exemple.be', fromName: 'Claire Dupont', to: ['projets@fabri.live'], subject: 'Plan de table définitif', text: 'Bonjour,\nvoici le plan de table.\nMerci', projectId: p.id, matchedBy: 'client', attachments: ['plan.pdf'] });
+    await put({ id: 'in-test-2', createdAt: t, updatedAt: t, incoming: true, ok: true, from: 'inconnu@exemple.be', to: ['projets@fabri.live'], subject: 'Demande de prix sono', text: 'Quel est votre tarif ?' });
+  });
+  await page.reload();
+  await page.waitForSelector('.sidebar nav');
+  const badge = page.locator('.sidebar a[href="#/emails"] .nav-badge');
+  if (!await badge.count()) await page.locator('.sidebar .nav-group-btn', { has: page.locator('.nav-badge') }).last().click();
+  expect((await page.locator('.sidebar a[href="#/emails"] .nav-badge').getAttribute('aria-label')) === '1 mail reçu à classer', 'bulle « 1 mail reçu à classer »');
+  await go('emails');
+  await page.waitForSelector('#a-classer .rmail');
+  expect((await page.locator('#a-classer h2').innerText()).includes('(1)'), 'un mail à classer');
+  expect((await page.locator('main').innerText()).includes('Plan de table définitif'), 'le mail rangé figure dans la liste');
+  const sel = page.locator('#a-classer select[aria-label="Ranger dans"]');
+  const val = await sel.locator('option', { hasText: 'Mariage Dupont' }).first().getAttribute('value');
+  await sel.selectOption(val);
+  // sans serveur (démo) : la section disparaît quand il n'y a plus rien à classer
+  await page.locator('#a-classer').waitFor({ state: 'detached', timeout: 5000 });
+  await openProject('Mariage Dupont-Lemaire');
+  const card = page.locator('.card', { has: page.locator('h2', { hasText: 'Mails reçus' }) });
+  await card.waitFor();
+  const txt = await card.innerText();
+  expect(txt.includes('Mails reçus (2)') && txt.includes('Plan de table définitif') && txt.includes('Demande de prix sono'), 'les deux mails dans le projet');
+  expect(txt.includes('Claire Dupont') && txt.includes('voici le plan de table') && txt.includes('plan.pdf'), 'expéditeur, texte, pièces jointes');
+  expect(txt.includes("rangé par l'adresse du client"), 'comment le mail a été rangé');
+  await resetDemo();
+});
+
 await step('Disponibilité rapide : article et période → quantité libre', async () => {
   await page.locator('.topbar button[aria-label="Vérifier la disponibilité d\'un article"]').click();
   await page.waitForSelector('.modal');

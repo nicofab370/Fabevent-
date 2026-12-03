@@ -85,7 +85,7 @@ const NAV: (NavItem | [string, IconName, NavItem[]])[] = [
   ['Gestion', 'receipt', [
     ['/comptabilite', 'Export comptable', 'receipt'],
     ['/bons-de-commande', 'Bons de commande', 'file'],
-    ['/emails', 'Emails envoyés', 'mail'],
+    ['/emails', 'Emails', 'mail'],
     ['/rapports', 'Rapports', 'chart'],
   ]],
   ['Configuration', 'sliders', [
@@ -169,9 +169,13 @@ export default function App() {
     const portals = () => { void import('./ownerPortal').then((m) => m.publishOwnerPortals()).catch(() => undefined); };
     const p0 = setTimeout(portals, 5000);
     const pt = setInterval(portals, 600_000);
+    // boîte des projets (mails en Cc ou transférés) : relevée à l'ouverture puis toutes les 2 minutes
+    const inbox = () => { void import('./inbox').then((m) => m.pollInbox()).catch(() => undefined); };
+    const i0 = setTimeout(inbox, 6000);
+    const it = setInterval(inbox, 120_000);
     const t0 = setTimeout(run, 3000);
     const t = setInterval(run, 3600_000);
-    return () => { clearTimeout(t0); clearInterval(t); clearTimeout(p0); clearInterval(pt); };
+    return () => { clearTimeout(t0); clearInterval(t); clearTimeout(p0); clearInterval(pt); clearTimeout(i0); clearInterval(it); };
   }, [locked]);
   useEffect(() => {
     const on = () => setOnline(true), off = () => setOnline(false);

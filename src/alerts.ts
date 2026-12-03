@@ -7,7 +7,7 @@ import { RESERVING } from './types';
 import { allTasks } from './tasks';
 import { inspectionsDue, toLocalInput } from './utils';
 
-export interface Alerts { penuries: number; manques: number; aRacheter: number; enRetard: number; controles: number; postes: number; taches: number; bons: number }
+export interface Alerts { penuries: number; manques: number; aRacheter: number; enRetard: number; controles: number; postes: number; taches: number; bons: number; aClasser: number }
 
 /**
  * Compteurs d'alertes pour les badges du menu :
@@ -34,7 +34,8 @@ export function useAlerts(): Alerts {
   const today = now.slice(0, 10);
   const taches = allTasks(projects, freeTasks).filter((r) => !r.task.done && r.due && r.due < today).length;
   const bons = useLiveQuery(() => db.purchaseOrders.where('status').equals('a_approuver').count(), []) || 0;
-  return { penuries, manques, aRacheter: toBuy, enRetard, controles, postes, taches, bons };
+  const aClasser = useLiveQuery(() => db.mails.filter((m) => !!m.incoming && !m.projectId).count(), []) || 0;
+  return { aClasser, penuries, manques, aRacheter: toBuy, enRetard, controles, postes, taches, bons };
 }
 
 const plural = (n: number, one: string, many: string) => `${n} ${n > 1 ? many : one}`;
@@ -55,6 +56,8 @@ export function alertBadges(a: Alerts): Record<string, Badge> {
       detail: 'Postes prévus sur des projets réservés (option ou confirmés), pas encore terminés, auxquels aucun technicien n\'est attribué.' },
     '/taches': { n: a.taches, text: plural(a.taches, 'tâche en retard', 'tâches en retard'),
       detail: 'Tâches non cochées dont l\'échéance est passée (tâches des projets et tâches libres).' },
+    '/emails': { n: a.aClasser, text: plural(a.aClasser, 'mail reçu à classer', 'mails reçus à classer'),
+      detail: 'Mails arrivés sur la boîte des projets sans projet trouvé (pas de numéro de projet dans le sujet, pas de projet pour ce client). Choisis le projet sous chaque mail.' },
     '/bons-de-commande': { n: a.bons, text: plural(a.bons, 'bon de commande à approuver', 'bons de commande à approuver'),
       detail: 'Bons de commande en attente d\'approbation.' },
   };

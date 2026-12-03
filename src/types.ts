@@ -1229,6 +1229,15 @@ export interface MailLog extends Base {
   ok: boolean;
   error?: string;
   attachments?: string[];
+  /** mail reçu sur la boîte des projets (Cc, transfert…) : rangé dans un projet, ou à classer */
+  incoming?: boolean;
+  from?: string;
+  fromName?: string;
+  text?: string;
+  /** comment le projet a été trouvé : numéro du projet, ou adresse du client ; absent = à classer */
+  matchedBy?: 'numero' | 'client' | 'manuel';
+  /** pièces jointes rangées dans les fichiers du projet */
+  fileIds?: ID[];
 }
 
 export type PurchaseStatus = 'brouillon' | 'a_approuver' | 'approuve' | 'envoye' | 'termine' | 'refuse' | 'annule';

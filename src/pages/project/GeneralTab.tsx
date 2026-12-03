@@ -8,6 +8,7 @@ import { createDocument } from '../../documents';
 import type { Contact, DocType, Project, ProjectNote, ProjectStatus, Task, VatRegime } from '../../types';
 import { dueOf, relLabel } from '../../tasks';
 import { MailHistory } from '../EmailsPage';
+import { ProjectMails } from '../../components/ReceivedMails';
 import { CONFIRMED, LANG_LABELS, STATUS_LABELS, VENUE_INFO_LABELS, type VenueInfo, VAT_REGIME_LABELS, type Lang } from '../../types';
 import { CustomFieldsEditor, TagInput } from '../../components/extra';
 import { blockPeriod, fmtDate, fmtRange, patch, save, sortPeriods, uid, usageDays } from '../../utils';
@@ -267,6 +268,7 @@ export default function GeneralTab({ d, goTab }: { d: ProjectData; goTab: (t: st
           <p className="muted" style={{ marginBottom: 0 }}>Visibles sur la feuille de route et le bon de sortie.</p>
           <NoteList project={project} />
         </div>
+        <ProjectMails projectId={project.id} number={project.number} />
         <Files projectId={project.id} />
       </div>
 
