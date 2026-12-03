@@ -202,10 +202,12 @@ function fe_json(int $status, array $data): void {
 }
 
 /** API : compte connecté (personnel : admin ou entrepôt) sur cette base, sinon 401 / 403 en JSON. */
-function fe_require(?string $ws): array {
+function fe_require(?string $ws, bool $subcontractor = false): array {
     $u = $ws ? fe_session($ws) : fe_any_session();
     if (!$u) fe_json(401, ['error' => 'auth']);
-    if (!in_array((string)($u['role'] ?? ''), FE_STAFF, true)) fe_json(403, ['error' => 'role']);
+    // sous-traitant : seulement là où c'est prévu (sync.php lui sert ses jobs, nettoyés)
+    $ok = in_array((string)($u['role'] ?? ''), FE_STAFF, true) || ($subcontractor && $ws && ($u['role'] ?? '') === 'subcontractor');
+    if (!$ok) fe_json(403, ['error' => 'role']);
     return $u;
 }
 

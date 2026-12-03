@@ -56,8 +56,8 @@ export function ProjectMails({ projectId, number }: { projectId: string; number:
   const list = useLiveQuery(() => db.mails.where('projectId').equals(projectId).toArray().then((l) => l.filter((m) => m.incoming).sort((a, b) => b.createdAt.localeCompare(a.createdAt))), [projectId]) || [];
   if (!address && !list.length) return null;
   return (
-    <div className="card">
-      <h2>Mails reçus ({list.length})</h2>
+    <div className="project-mails">
+      <h3>Mails reçus ({list.length})</h3>
       {address && (
         <p className="muted" style={{ marginTop: 0 }}>
           Mets <strong className="copyable">{address}</strong> en Cc de tes mails, ou transfère-lui un mail : il arrive ici.

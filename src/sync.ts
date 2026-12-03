@@ -102,7 +102,7 @@ async function call(action: string, body?: unknown, params: Record<string, strin
     }
     throw Object.assign(new Error('Cette base a été supprimée du serveur.'), { gone: true });
   }
-  if (r.status === 403) throw new Error('ce compte (sous-traitant) ne synchronise pas toute la base');
+  if (r.status === 403) throw new Error('action réservée au personnel (administrateur, entrepôt)');
   // envoi refusé : cette copie appartient à une ancienne base du même nom
   if (r.status === 409) { const j = await r.json().catch(() => ({})); if (j.error === 'gen') throw Object.assign(new Error('Base recréée sur le serveur'), { gen: String(j.gen || '') }); }
   // le serveur renvoie la page de l'app (réécriture SPA) : l'API n'est pas au bon endroit
@@ -185,7 +185,19 @@ async function pull() {
     const since = get(K.seq()) || '0';
     const j = await call('pull', undefined, { ws: ws(), since });
     const changes: { t: string; id: string; d: Record<string, unknown> | null; u: string }[] = j.changes || [];
-    if (changes.length) {
+    // sous-traitant : le serveur envoie toute sa vue (ses jobs, nettoyés) ; elle remplace la copie de l'appareil
+    if (j.snapshot) {
+      await db.transaction('rw', SYNCED.map((t) => db.table(t)), async (tx) => {
+        (tx as unknown as { __remote: boolean }).__remote = true;
+        for (const t of SYNCED) {
+          await db.table(t).clear();
+          const rows = changes.filter((c) => c.t === t && c.d).map((c) => decode(t, c.d!));
+          if (rows.length) await db.table(t).bulkPut(rows);
+        }
+      });
+      pending = {}; savePending();
+      n += changes.length || 1;
+    } else if (changes.length) {
       const p = loadPending();
       const tables = Array.from(new Set(changes.map((c) => c.t))).filter((t) => (SYNCED as readonly string[]).includes(t));
       await db.transaction('rw', tables.map((t) => db.table(t)), async (tx) => {

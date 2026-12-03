@@ -55,8 +55,9 @@ if ($bodyWs !== null && isset($_GET['ws']) && (string)$bodyWs !== (string)$_GET[
 $WSR = ws_of($wsReq);
 // base supprimée du serveur : l'appareil efface sa copie (rien n'est renvoyé au serveur)
 if (fe_base_deleted($WSR)) out(410, ['error' => 'deleted']);
-$U = fe_require($WSR);
+$U = fe_require($WSR, true);
 $ADMIN = ($U['role'] ?? '') === 'admin';
+$SUB = ($U['role'] ?? '') === 'subcontractor';
 $space = FE_SPACE;
 
 $action = $_GET['action'] ?? '';
@@ -103,6 +104,9 @@ function user_push(string $id, $d, ?array $old, array $U, bool $admin) {
     if (!$mine) foreach (USER_SECRETS as $k) { if ($old && array_key_exists($k, $old)) $d[$k] = $old[$k]; else unset($d[$k]); }
     return $d;
 }
+
+// sous-traitant : sa fiche (envoi), ses jobs (réception, nettoyés) ; rien d'autre
+if ($SUB && !in_array($action, ['gen', 'ping', 'push', 'pull'], true)) out(403, ['error' => 'role']);
 
 if ($action === 'gen') out(200, ['gen' => $GEN]);
 if ($action === 'ping') out(200, ['ok' => true, 'user' => (string)($U['email'] ?? ''), 'ws' => (string)$U['ws']]);
@@ -179,6 +183,18 @@ if ($action === 'push' && $_SERVER['REQUEST_METHOD'] === 'POST') {
         out(500, ['error' => 'write']);
     }
     out(200, ['ok' => true, 'applied' => $applied, 'skipped' => $skipped, 'gen' => $GEN]);
+}
+
+if ($action === 'pull' && $SUB) {
+    require __DIR__ . '/_soustraitant.php';
+    $key = fe_key($WSR);
+    $since = max(0, (int)($_GET['since'] ?? 0));
+    $q = $db->prepare('SELECT MAX(seq) FROM changes WHERE space = ?');
+    $q->execute([$key]);
+    $max = (int)($q->fetchColumn() ?: 0);
+    // rien de nouveau dans la base : rien à renvoyer ; sinon, toute sa vue (elle remplace sa copie)
+    if ($since >= $max && $since > 0) out(200, ['changes' => [], 'seq' => $max, 'more' => false, 'gen' => $GEN]);
+    out(200, ['snapshot' => true, 'changes' => sub_snapshot($db, $key, $U), 'seq' => $max, 'more' => false, 'gen' => $GEN]);
 }
 
 if ($action === 'pull') {

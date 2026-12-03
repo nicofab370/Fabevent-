@@ -101,9 +101,9 @@ export function goToAccountBase(): boolean {
 export interface ServerBase { ws: string; name: string; role: Role; userId: string; email?: string }
 const BASES = 'fab.bases';
 function keepBases(list: ServerBase[]) { try { localStorage.setItem(BASES, JSON.stringify(list)); } catch { /* sans stockage */ } }
-/** Bases connues (dernière liste reçue du serveur) ; un sous-traitant ne synchronise pas : ses bases ne sont pas proposées. */
+/** Bases connues (dernière liste reçue du serveur) ; un sous-traitant y reçoit seulement ses jobs. */
 export function knownBases(): ServerBase[] {
-  try { return (JSON.parse(localStorage.getItem(BASES) || '[]') as ServerBase[]).filter((b) => b.role !== 'subcontractor'); } catch { return []; }
+  try { return (JSON.parse(localStorage.getItem(BASES) || '[]') as ServerBase[]); } catch { return []; }
 }
 /** Liste à jour des bases ouvertes dans ce navigateur. */
 export async function refreshBases(): Promise<ServerBase[]> {

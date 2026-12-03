@@ -4,9 +4,10 @@ import type { CustomRole, Permission, Role, User } from './types';
 const ROLE_PATHS: Record<Role, string[]> = {
   admin: ['/'],
   warehouse: ['/entrepot', '/checklists', '/inventaire', '/materiel', '/plans', '/transferts', '/penuries', '/q/'],
-  subcontractor: ['/attribution', '/planning', '/materiel', '/q/'],
+  // sous-traitant : ses jobs (lieu, horaires, matériel, notes publiques) et son planning ; rien d'autre
+  subcontractor: ['/mes-jobs', '/planning'],
 };
-export const ROLE_DEFAULT: Record<Role, string> = { admin: '/', warehouse: '/entrepot', subcontractor: '/attribution' };
+export const ROLE_DEFAULT: Record<Role, string> = { admin: '/', warehouse: '/entrepot', subcontractor: '/mes-jobs' };
 
 /** Rôles personnalisés (Paramètres), mis à jour par l'application quand les paramètres changent. */
 let customRoles: CustomRole[] = [];

@@ -65,7 +65,7 @@ jobs:
           php -l paquet/fabevent/api/_site.php
           # rien ne doit manquer : chaque fichier attendu est dans le paquet
           for f in index.html sw.js manifest.webmanifest .htaccess api/_fabevent.php api/_specs.php api/auth.php api/sync.php \
-                   api/mail.php api/inbox.php api/_inbox.php api/public.php api/oauth.php api/lookup.php api/rentman.php api/mcp.php api/diag.php api/_site.php \
+                   api/mail.php api/inbox.php api/_inbox.php api/_soustraitant.php api/public.php api/oauth.php api/lookup.php api/rentman.php api/mcp.php api/diag.php api/_site.php \
                    api/fabevent-config.example.php api/mail-config.example.php api/api-htaccess.example api/index.html assets/index.html; do
             [ -e "paquet/fabevent/$f" ] || { echo "::error::Fichier manquant dans le paquet : $f"; exit 1; }
           done

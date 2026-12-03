@@ -362,7 +362,7 @@ await step('Rôles entrepôt et sous-traitant : leurs pages sans défaut (télé
     await p.reload(); await login('admin@exemple.be', 'secret1');
     await addUser('Magasin', 'mag@exemple.be', 'secret2', 'warehouse');
     await addUser('Sam', 'sam@exemple.be', 'secret3', 'subcontractor', 'Sam Moreau (démo)');
-    for (const [email, pw, home] of [['mag@exemple.be', 'secret2', 'entrepot'], ['sam@exemple.be', 'secret3', 'attribution']]) {
+    for (const [email, pw, home] of [['mag@exemple.be', 'secret2', 'entrepot'], ['sam@exemple.be', 'secret3', 'mes-jobs']]) {
       await logout(); await login(email, pw);
       const hrefs = await p.locator('.sidebar nav a').evaluateAll((as) => as.map((a) => a.getAttribute('href')));
       for (const h of hrefs) { await p.goto(U + h); await p.waitForTimeout(450); await check(s, `[${email.split('@')[0]}, ${name}] ${h}`, tactile); }

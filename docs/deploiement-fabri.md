@@ -30,6 +30,7 @@ Le dossier `fabevent/` peut être déposé seul sur n'importe quel hébergement 
    /fabevent/api/mail.php      (envoi des mails depuis FabEvent)
    /fabevent/api/inbox.php     (mails reçus rangés dans les projets — optionnel, voir « Mails reçus » plus bas)
    /fabevent/api/_inbox.php    (bibliothèque des mails reçus — ne s'ouvre pas dans un navigateur)
+   /fabevent/api/_soustraitant.php (ce que reçoit un sous-traitant connecté — ne s'ouvre pas dans un navigateur)
    /fabevent/api/public.php    (liens des techniciens : réponse de disponibilité, formulaire d'inscription, mot de passe oublié)
    /fabevent/api/oauth.php     (connexion Google / Microsoft / Apple — optionnel, variables d'env, voir README)
    /fabevent/api/lookup.php    (recherche d'entreprise par numéro de TVA)
@@ -84,7 +85,7 @@ l'ancien emplacement ensuite. `diag.php` indique si cette reprise a eu lieu (`re
   désactivé), FabEvent affiche un bandeau « Connexion au serveur FabEvent expirée » avec **Se reconnecter**.
   Les modifications restent sur l'appareil et partent après la reconnexion. En attendant, les mails qui contiennent
   des liens (disponibilités, devis…) ne partent pas, pour que le destinataire ne reçoive jamais un lien « expiré ».
-- Rôles : administrateur et entrepôt synchronisent ; un compte sous-traitant ne reçoit pas toute la base.
+- Rôles : administrateur et entrepôt synchronisent toute la base ; un compte sous-traitant ne reçoit que ses jobs (lieu, horaires, matériel, notes publiques ; jamais les prix ni les notes privées). Il faut relier son compte à sa fiche de l'équipe (Paramètres → Bases et utilisateurs).
 - MFA : si le compte a activé le code à 6 chiffres, le serveur le demande aussi.
 
 ## Mises à jour automatiques par FTP
@@ -180,7 +181,7 @@ https://fabri.live/fabevent/api/mail.php?action=status  → {"ok":true,"mode":"s
 - **404** : le dossier `fabevent/api/` n'est pas (ou plus) déposé — reprendre le paquet de l'onglet Actions.
 - **Erreur 500 sur tous les scripts** : `_fabevent.php` manque dans `api/` (il est dans le paquet).
 - **401** : pas de session FabEvent sur ce navigateur pour cette base — FabEvent affiche « Se reconnecter » ; se connecter avec son compte FabEvent.
-- **403** : le compte connecté est un sous-traitant : il ne synchronise pas la base.
+- **403** : action réservée au personnel (le compte connecté est un sous-traitant : il ne reçoit que ses jobs).
 - **{"error":"storage"}** : `pdo_sqlite` absent, ou le dossier de données (`data_dir` dans `diag.php`) non écrivable par PHP.
 - **diag.php en JSON mais une extension à `false`** (`pdo_sqlite`, `curl`, `openssl`…) ou `data_writable: false` : activer l'extension / rendre le dossier écrivable chez l'hébergeur.
 - **Mail** : `?action=status` doit répondre ok ; sinon crée `api/mail-config.php` (SMTP recommandé, voir `mail-config.example.php`). Sans SMTP, la fonction `mail()` de l'hébergement est utilisée (livraison moins fiable).

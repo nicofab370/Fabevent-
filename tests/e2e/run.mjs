@@ -3365,13 +3365,17 @@ await step('Comptes et rôles : verrouillage, admin, entrepôt (sans les prix), 
   await page.waitForSelector('.edit-inline');
   expect((await page.locator('.edit-inline').innerText()).includes("réservé à l'administrateur"), 'prix verrouillés pour l\'entrepôt');
   expect(await page.locator('.edit-inline input[aria-label="Désignation"]').count() === 1, 'mais le reste est modifiable');
-  // sous-traitant : 3 pages, projets interdits (redirection), planning perso
+  // sous-traitant : ses jobs et son planning seulement, projets interdits (redirection), jamais de prix
   await page.click('.side-user');
   await loginAs('sam@fab.be', 'secret3');
-  expect((await page.locator('.sidebar nav a').count()) === 3, 'sous-traitant : 3 entrées de menu');
+  const subNav = await page.locator('.sidebar nav a').allInnerTexts();
+  expect(subNav.map((x) => x.trim()).join('|') === 'Mes jobs|Mon planning', 'sous-traitant : Mes jobs et Mon planning (' + subNav.join(',') + ')');
   await go('projets');
   await page.waitForTimeout(600);
-  expect(page.url().includes('/attribution'), 'projets redirigé vers le planning perso');
+  expect(page.url().includes('/mes-jobs'), 'projets redirigé vers ses jobs');
+  await page.waitForSelector('main h1:has-text("Mes jobs")', { timeout: 5000 });
+  const jobs = await page.locator('main').innerText();
+  expect(!jobs.includes('€') && (jobs.includes('Mes horaires') || jobs.includes('Aucun job prévu')), 'ses jobs (ou aucun), sans prix : ' + jobs.slice(0, 80));
   await go('planning');
   expect(await page.locator('.cal, .calendar, main').count() >= 1, 'planning visible');
 });
@@ -4132,12 +4136,34 @@ await step('Mails reçus : rangés dans le projet, « à classer » avec bulle, 
   // sans serveur (démo) : la section disparaît quand il n'y a plus rien à classer
   await page.locator('#a-classer').waitFor({ state: 'detached', timeout: 5000 });
   await openProject('Mariage Dupont-Lemaire');
-  const card = page.locator('.card', { has: page.locator('h2', { hasText: 'Mails reçus' }) });
+  const card = page.locator('.card.notes-private');
   await card.waitFor();
   const txt = await card.innerText();
   expect(txt.includes('Mails reçus (2)') && txt.includes('Plan de table définitif') && txt.includes('Demande de prix sono'), 'les deux mails dans le projet');
   expect(txt.includes('Claire Dupont') && txt.includes('voici le plan de table') && txt.includes('plan.pdf'), 'expéditeur, texte, pièces jointes');
   expect(txt.includes("rangé par l'adresse du client"), 'comment le mail a été rangé');
+  await resetDemo();
+});
+
+await step('Projet : notes publiques (équipe, sous-traitants) et notes privées (bureau) séparées', async () => {
+  await openProject('Mariage Dupont-Lemaire');
+  const pub = page.locator('.card.notes-public');
+  const priv = page.locator('.card.notes-private');
+  expect(await pub.count() === 1 && await priv.count() === 1, 'deux cartes : notes publiques et notes privées');
+  expect((await priv.innerText()).includes('jamais montrées aux sous-traitants'), 'la carte privée dit qui la voit');
+  await priv.locator('textarea[aria-label="Notes privées"]').fill('Budget serré, ne pas dépasser 3000');
+  await pub.locator('h2').click();
+  await page.waitForTimeout(400);
+  await openProject('Mariage Dupont-Lemaire');
+  expect(await page.locator('.card.notes-private textarea').inputValue() === 'Budget serré, ne pas dépasser 3000', 'note privée enregistrée');
+  await pub.locator('button', { hasText: '+ Note pour les documents' }).click();
+  const item = pub.locator('.note-item').last();
+  await item.waitFor();
+  const vis = item.locator('label', { hasText: "Visible par l'équipe" }).locator('input');
+  expect(!(await vis.isChecked()), 'note de devis : pas visible par l’équipe par défaut');
+  await item.locator('label', { hasText: 'Feuille de route' }).locator('input').click();
+  await page.waitForTimeout(300);
+  expect(await vis.isChecked() && await vis.isDisabled(), 'imprimée sur la feuille de route : forcément visible par l’équipe');
   await resetDemo();
 });
 

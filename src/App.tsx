@@ -50,6 +50,7 @@ import { checkNotifications } from './notify';
 import { QuickAvailability } from './components/QuickAvailability';
 import TasksPage from './pages/TasksPage';
 import EmailsPage from './pages/EmailsPage';
+import MyJobs from './pages/MyJobs';
 import PurchaseOrders from './pages/PurchaseOrders';
 import Plans from './pages/Plans';
 import Owners from './pages/Owners';
@@ -59,6 +60,7 @@ type NavItem = [string, string, IconName];
 /** menu : entrées isolées ou sous-menus repliables [titre, icône, entrées] */
 const NAV: (NavItem | [string, IconName, NavItem[]])[] = [
   ['/', 'Tableau de bord', 'grid'],
+  ['/mes-jobs', 'Mes jobs', 'clock'],
   ['Projets', 'folder', [
     ['/projets', 'Projets', 'folder'],
     ['/planning', 'Planning', 'calendar'],
@@ -163,7 +165,8 @@ export default function App() {
   useEffect(() => setMenu(false), [loc.pathname, loc.search]);
   // notifications : vérifiées au démarrage puis toutes les heures (devis expirés, factures échues, devis en ligne…)
   useEffect(() => {
-    if (locked) return;
+    // sous-traitant : ni alertes du bureau, ni liens des propriétaires, ni boîte des projets
+    if (locked || role === 'subcontractor') return;
     const run = () => { void checkNotifications().catch(() => undefined); };
     // liens des propriétaires : fiche publiée à jour, blocages faits depuis leur lien notifiés (toutes les 10 minutes)
     const portals = () => { void import('./ownerPortal').then((m) => m.publishOwnerPortals()).catch(() => undefined); };
@@ -176,7 +179,7 @@ export default function App() {
     const t0 = setTimeout(run, 3000);
     const t = setInterval(run, 3600_000);
     return () => { clearTimeout(t0); clearInterval(t); clearTimeout(p0); clearInterval(pt); clearTimeout(i0); clearInterval(it); };
-  }, [locked]);
+  }, [locked, role]);
   useEffect(() => {
     const on = () => setOnline(true), off = () => setOnline(false);
     window.addEventListener('online', on);
@@ -197,10 +200,11 @@ export default function App() {
         <button type="button" className="ghost side-close" onClick={() => setMenu(false)} aria-label="Fermer le menu"><Icon name="x" /></button>
         <nav>
           {(() => {
-            const allowed = (to: string) => !role || role === 'admin' || pathAllowed(to, role);
+            // « Mes jobs » : la page du sous-traitant seulement
+            const allowed = (to: string) => (to === '/mes-jobs' ? role === 'subcontractor' : !role || role === 'admin' || pathAllowed(to, role));
             const link = ([to, label, icon]: NavItem, sub?: boolean) => (
               <NavLink key={to} to={to} end={to === '/'} className={sub ? 'nav-sub' : undefined} onClick={() => setMenu(false)}>
-                <Icon name={icon} />{role === 'subcontractor' && to === '/attribution' ? 'Mon planning' : label}
+                <Icon name={icon} />{role === 'subcontractor' && to === '/planning' ? 'Mon planning' : label}
                 {badge[to]?.n > 0 && <span className="nav-badge" title={badge[to].text} aria-label={badge[to].text}>{badge[to].n}</span>}
               </NavLink>
             );
@@ -234,20 +238,22 @@ export default function App() {
         <div className="side-version">v{APP_VERSION} · <a href={APP_PR_URL} target="_blank" rel="noreferrer">PR #{APP_PR}</a></div>
       </aside>
       {menu && <div className="side-backdrop" onClick={() => setMenu(false)} aria-hidden="true" />}
-      <GlobalSearch role={role} />
+      {role !== 'subcontractor' && <GlobalSearch role={role} />}
       <div className="content">
       <div className="topbar">
         <button className="ghost tb-menu" onClick={() => setMenu(!menu)} aria-label={menu ? 'Fermer le menu' : 'Menu'} aria-expanded={menu}><Icon name={menu ? 'x' : 'menu'} /></button>
         <BackButton />
         <div className="brand">Fab<span>Event</span></div>
         <div className="tb-tools">
-          <UndoButton />
-          <QuickAvailability />
-          <NotificationBell />
+          {role !== 'subcontractor' && <>
+            <UndoButton />
+            <QuickAvailability />
+            <NotificationBell />
+          </>}
         </div>
       </div>
       <main className="main">
-        <OpenTabs />
+        {role !== 'subcontractor' && <OpenTabs />}
         <BadgeExplain b={Object.entries(badge).find(([to]) => onPath(loc.pathname, to))?.[1]} />
         {role && role !== 'admin' && !pathAllowed(loc.pathname, role) ? <Navigate to={roleHome(role)} replace /> : null}
         <Routes>
@@ -256,6 +262,7 @@ export default function App() {
           <Route path="/projets/:id" element={<ProjectDetail />} />
           <Route path="/documents/:id" element={<DocumentView />} />
           <Route path="/planning" element={<Calendar />} />
+          <Route path="/mes-jobs" element={<MyJobs />} />
           <Route path="/materiel" element={<EquipmentList />} />
           <Route path="/materiel/:id" element={<EquipmentDetail />} />
           <Route path="/lieux" element={<Venues />} />

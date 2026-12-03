@@ -262,13 +262,18 @@ export default function GeneralTab({ d, goTab }: { d: ProjectData; goTab: (t: st
       <div className="grid">
         <Tasks project={project} />
         <MailHistory projectId={project.id} />
-        <div className="card">
-          <h2>Notes</h2>
+        <div className="card notes-public">
+          <h2>Notes publiques</h2>
           <Notes project={project} />
-          <p className="muted" style={{ marginBottom: 0 }}>Visibles sur la feuille de route et le bon de sortie.</p>
+          <p className="muted" style={{ marginBottom: 0 }}>Vues par l'équipe et les sous-traitants connectés, imprimées sur la feuille de route et le bon de sortie.</p>
           <NoteList project={project} />
         </div>
-        <ProjectMails projectId={project.id} number={project.number} />
+        <div className="card notes-private">
+          <h2>Notes privées</h2>
+          <PrivateNotes project={project} />
+          <p className="muted">Bureau seulement : jamais montrées aux sous-traitants ni imprimées. Les mails reçus pour ce projet s'ajoutent ici.</p>
+          <ProjectMails projectId={project.id} number={project.number} />
+        </div>
         <Files projectId={project.id} />
       </div>
 
@@ -297,7 +302,13 @@ export default function GeneralTab({ d, goTab }: { d: ProjectData; goTab: (t: st
 function Notes({ project }: { project: Project }) {
   const [v, setV] = useState(project.notes || '');
   useEffect(() => setV(project.notes || ''), [project.notes]);
-  return <textarea style={{ minHeight: 140 }} value={v} onChange={(e) => setV(e.target.value)} onBlur={() => v !== (project.notes || '') && patch(db.projects, project.id, { notes: v || undefined })} placeholder="Accès, contraintes du lieu, contacts sur place…" />;
+  return <textarea aria-label="Notes publiques" style={{ minHeight: 140 }} value={v} onChange={(e) => setV(e.target.value)} onBlur={() => v !== (project.notes || '') && patch(db.projects, project.id, { notes: v || undefined })} placeholder="Accès, parking, contraintes du lieu, contacts sur place…" />;
+}
+
+function PrivateNotes({ project }: { project: Project }) {
+  const [v, setV] = useState(project.privateNotes || '');
+  useEffect(() => setV(project.privateNotes || ''), [project.privateNotes]);
+  return <textarea aria-label="Notes privées" style={{ minHeight: 100 }} value={v} onChange={(e) => setV(e.target.value)} onBlur={() => v !== (project.privateNotes || '') && patch(db.projects, project.id, { privateNotes: v || undefined })} placeholder="Négociation, budget du client, remarques internes…" />;
 }
 
 const NOTE_DOCS: [DocType, string][] = [['devis', 'Devis'], ['facture', 'Facture'], ['bon_sortie', 'Bon de sortie'], ['feuille_route', 'Feuille de route']];
@@ -322,7 +333,11 @@ function NoteList({ project }: { project: Project }) {
               {NOTE_DOCS.map(([t, label]) => (
                 <label key={t} className="check-row"><input type="checkbox" checked={n.on.includes(t)} onChange={(e) => upd({ on: e.target.checked ? [...n.on, t] : n.on.filter((x) => x !== t) })} /> {label}</label>
               ))}
-              {!n.on.length && <em>note interne</em>}
+              {(() => {
+                const printed = n.on.includes('feuille_route') || n.on.includes('bon_sortie');
+                return <label className="check-row" title={printed ? 'Imprimée sur un document de l\'équipe : forcément visible par elle' : 'Montrée aux sous-traitants connectés sur leurs jobs'}><input type="checkbox" checked={printed || !!n.public} disabled={printed} onChange={(e) => upd({ public: e.target.checked || undefined })} /> Visible par l'équipe</label>;
+              })()}
+              {!n.on.length && !n.public && <em>note privée</em>}
             </div>
           </div>
         );
