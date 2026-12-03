@@ -26,7 +26,9 @@ function fe_config(): array {
     if ($c !== null) return $c;
     $f = getenv('FABEVENT_CONFIG') ?: __DIR__ . '/fabevent-config.php';
     $v = is_file($f) ? (require $f) : [];
-    return $c = is_array($v) ? $v : [];
+    // _site.php : écrit par la mise en ligne (adresse publique) ; fabevent-config.php l'emporte toujours
+    $site = !getenv('FABEVENT_CONFIG') && is_file(__DIR__ . '/_site.php') ? (require __DIR__ . '/_site.php') : [];
+    return $c = array_merge(is_array($site) ? $site : [], is_array($v) ? $v : []);
 }
 
 function fe_https(): bool {
