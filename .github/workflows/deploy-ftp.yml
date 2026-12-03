@@ -52,6 +52,9 @@ jobs:
           # tous les fichiers de server/ (un nouveau .php ne peut plus être oublié) ; mail-config.php,
           # fabevent-config.php et _donnees/ ne sont pas dans Git, donc jamais dans le paquet
           cp server/*.php server/*.example paquet/fabevent/api/
+          # pages vides : le contenu des dossiers n'est jamais listé, même si l'hébergeur l'autorise
+          : > paquet/fabevent/api/index.html
+          : > paquet/fabevent/assets/index.html
           # adresse publique de FabEvent (liens envoyés par email, connexion Google / Microsoft / Apple) :
           # variable FABEVENT_URL, sinon https://fabri.live/fabevent ; un 'app_url' de fabevent-config.php l'emporte
           url="${FABEVENT_URL%/}"
@@ -63,7 +66,7 @@ jobs:
           # rien ne doit manquer : chaque fichier attendu est dans le paquet
           for f in index.html sw.js manifest.webmanifest .htaccess api/_fabevent.php api/_specs.php api/auth.php api/sync.php \
                    api/mail.php api/public.php api/oauth.php api/lookup.php api/rentman.php api/mcp.php api/diag.php api/_site.php \
-                   api/fabevent-config.example.php api/mail-config.example.php api/api-htaccess.example; do
+                   api/fabevent-config.example.php api/mail-config.example.php api/api-htaccess.example api/index.html assets/index.html; do
             [ -e "paquet/fabevent/$f" ] || { echo "::error::Fichier manquant dans le paquet : $f"; exit 1; }
           done
           for f in paquet/fabevent/api/*.php; do php -l "$f" >/dev/null || { echo "::error::Erreur PHP dans $f"; exit 1; }; done
@@ -129,6 +132,16 @@ jobs:
           # les mails : réglages présents ?
           code=$(curl -s --max-time 30 -o /dev/null -w '%{http_code}' "$base/api/mail.php?action=status")
           [ "$code" = 401 ] && echo "OK  api/mail.php" || echo "::warning::api/mail.php répond $code (attendu 401 sans session)"
+          # aucun fichier privé ou liste de dossier lisible depuis le web
+          for p in api/ assets/ api/mail-config.php api/_donnees/fabevent-sync.sqlite api/.htaccess; do
+            code=$(curl -s --max-time 30 -o page.txt -w '%{http_code}' "$base/$p")
+            if grep -qi "Index of" page.txt || { [ "$code" = 200 ] && [ -s page.txt ] && [ "$p" != api/ ] && [ "$p" != assets/ ]; }; then
+              echo "::error::$base/$p est lisible depuis le web"; ok=0
+            else echo "OK  $p protégé ($code)"; fi
+          done
+          # HTTPS : en-tête de sécurité présent (le .htaccess est appliqué)
+          if curl -sI --max-time 30 "$base/" | grep -qi '^x-content-type-options: nosniff'; then echo "OK  en-têtes de sécurité"
+          else echo "::warning::en-têtes de sécurité absents : l'hébergeur n'applique pas le .htaccess (module headers)"; fi
           # adresse retenue pour les liens envoyés par email
           echo "Adresse des liens envoyés par email : $base (variable FABEVENT_URL ; 'app_url' de fabevent-config.php l'emporte)"
           [ "$ok" = 1 ] || exit 1

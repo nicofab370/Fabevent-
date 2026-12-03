@@ -15,6 +15,9 @@
  *   3. <dossier parent du site>/fabevent-prive (hors du web) ;
  *   4. sinon api/_donnees (protégé par .htaccess).
  */
+
+// la version de PHP n'est pas annoncée aux visiteurs
+if (!headers_sent()) header_remove('X-Powered-By');
 if (realpath((string)($_SERVER['SCRIPT_FILENAME'] ?? '')) === realpath(__FILE__)) { http_response_code(404); exit; }
 
 const FE_SESSION_DAYS = 60;
