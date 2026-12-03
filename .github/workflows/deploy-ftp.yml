@@ -128,7 +128,8 @@ jobs:
           fi
           # la synchro répond (sans session : refus en JSON, pas une page HTML)
           code=$(curl -s --max-time 30 -o sync.json -w '%{http_code}' "$base/api/sync.php?action=ping&ws=principal")
-          if [ "$code" = 401 ] && jq -e '.error' sync.json >/dev/null 2>&1; then echo "OK  api/sync.php"; else echo "::error::api/sync.php répond $code au lieu d'un refus JSON 401"; ok=0; fi
+          # sans session : refus JSON 401, ou 410 si la base « principal » a été supprimée (les deux = serveur en état)
+          if { [ "$code" = 401 ] || [ "$code" = 410 ]; } && jq -e '.error' sync.json >/dev/null 2>&1; then echo "OK  api/sync.php ($code)"; else echo "::error::api/sync.php répond $code au lieu d'un refus JSON (401 ou 410)"; ok=0; fi
           # les mails : réglages présents ?
           code=$(curl -s --max-time 30 -o /dev/null -w '%{http_code}' "$base/api/mail.php?action=status")
           [ "$code" = 401 ] && echo "OK  api/mail.php" || echo "::warning::api/mail.php répond $code (attendu 401 sans session)"
