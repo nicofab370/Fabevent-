@@ -59,8 +59,17 @@ export function setWsMeta(name: string, meta: WsMeta) {
  */
 export async function deleteWorkspace(name: string, opts: { stay?: boolean } = {}) {
   const active = currentWorkspace() === name;
-  if (active) db.close();
-  await Dexie.delete('fabevent_' + name);
+  if (active && opts.stay) {
+    // on reste sur cette base (ex. supprimée du serveur sans autre base) : copie vidée sans fermer la base,
+    // sinon l'application ne peut plus rien lire et reste sur l'écran de chargement
+    await db.transaction('rw', db.tables, async (tx) => {
+      (tx as unknown as { __remote: boolean }).__remote = true;
+      for (const t of db.tables) await t.clear();
+    }).catch(() => undefined);
+  } else {
+    if (active) db.close();
+    await Dexie.delete('fabevent_' + name);
+  }
   if (name === 'principal') safeSet(NO_DEFAULT_KEY, '1');
   safeSet(WS_LIST_KEY, JSON.stringify(listWorkspaces().filter((w) => w !== name && w !== 'principal')));
   try {
