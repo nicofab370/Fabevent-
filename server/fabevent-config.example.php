@@ -17,8 +17,14 @@ return [
     // https://fabri.live/fabevent) : ne la mets ici que pour la remplacer.
     // 'app_url' => 'https://fabri.live/fabevent',
 
-    // super admin (administrateur du serveur : bases, comptes) : son email. Sans réglage, le premier
-    // administrateur de la base « principal », retenu une fois pour toutes.
+    // super admin défini ici, hors de l'application : il se connecte TOUJOURS (même quand le serveur n'a plus
+    // aucune base) avec cet email et ce mot de passe, et crée les bases depuis son accueil. Mot de passe :
+    // 12 caractères min., en clair ou empreinte (php -r 'echo password_hash("…", PASSWORD_DEFAULT);').
+    // Ce mot de passe reste valable même si tu en choisis un autre dans l'application.
+    // 'super_admin' => ['email' => 'ton-email@exemple.be', 'password' => 'UN-MOT-DE-PASSE-LONG', 'name' => 'Ton nom'],
+
+    // autre façon (sans mot de passe ici) : la liste des emails super admin ; le compte doit déjà exister.
+    // Sans aucun des deux réglages : le premier administrateur de la base « principal », retenu une fois pour toutes.
     // 'super_admins' => ['ton-email@exemple.be'],
 
     // recherche de la fiche technique des articles (Matériel → « Chercher la fiche technique ») : sans réglage, FabEvent

@@ -1,4 +1,5 @@
 import Dexie, { type Table } from 'dexie';
+import { reloadApp } from './splash';
 import type {
   CrewRequest, FreeTask, MailLog, Notification, PurchaseOrder, StoragePlan, OwnerBlock, OwnerPortal,
   Appointment, Category, FreeChecklist, Contact, CrewAssignment, Doc, DocStyle, Transfer, Equipment, EquipmentLine, Inspection, LogEntry, Person, Project, ProjectCost, ProjectFile, Repair,
@@ -34,7 +35,7 @@ export function switchWorkspace(name: string) {
   if (!list.includes(name)) safeSet(WS_LIST_KEY, JSON.stringify([...list, name]));
   safeSet(WS_KEY, name);
   location.hash = '#/';
-  location.reload();
+  reloadApp();
 }
 
 /* ---------- métadonnées des bases (ex. « société isolée ») ---------- */

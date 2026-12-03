@@ -54,6 +54,12 @@ Le dossier `fabevent/` peut être déposé seul sur n'importe quel hébergement 
      - celui du fichier `code-installation.txt` du dossier de données (voir `diag.php`, champ `data_dir`) ;
      - ou un code que tu choisis : copie `fabevent-config.example.php` en `fabevent/api/fabevent-config.php` par FTP
        et mets `'setup_code' => 'TON-CODE'` (8 caractères min.). Retire-le une fois le compte créé.
+   **Super admin défini sur le serveur (recommandé)** : dans `api/fabevent-config.php`, ajoute
+   `'super_admin' => ['email' => 'ton-email', 'password' => 'un-mot-de-passe-long', 'name' => 'Ton nom']`
+   (12 caractères min.). Ce compte se connecte **toujours**, même si toutes les bases ont été supprimées :
+   l'écran de connexion le propose, et son accueil permet de créer les bases et d'y ajouter les utilisateurs.
+   Une fois un super admin ou un compte présent, plus personne ne peut créer de « premier compte » sans le code
+   d'installation, et une base supprimée ne peut être recréée que par le super admin.
 4. **Une seule fois**, depuis l'appareil qui contient les bonnes données :
    Paramètres → Synchronisation → « Envoyer toutes les données de cet appareil ».
    Les autres appareils les reçoivent automatiquement.

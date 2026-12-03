@@ -347,7 +347,8 @@ function fe_set_password(string $email, string $pass): int {
     if ($email === '') return 0;
     // compte global (créé s'il n'existe pas encore : invitation)
     // pas de compte créé pour un email qui n'est utilisateur d'aucune base
-    if (!fe_account($email) && !fe_memberships($email)) return 0;
+    $cs = fe_config_super();
+    if (!fe_account($email) && !fe_memberships($email) && !($cs && $cs['email'] === $email)) return 0;
     $salt = bin2hex(random_bytes(16));
     $nm = (string)(fe_account($email)['name'] ?? '');
     if ($nm === '') foreach (fe_accounts($email) as [, $m]) if (!empty($m['name'])) { $nm = (string)$m['name']; break; }
@@ -433,6 +434,16 @@ function fe_check_login(string $email, string $pass): ?array {
     $email = strtolower(trim($email));
     if ($email === '' || $pass === '') return null;
     $a = fe_account($email);
+    // super admin de fabevent-config.php : son mot de passe du fichier ouvre toujours son compte (créé au besoin)
+    $cs = fe_config_super();
+    if ($cs && $cs['email'] === $email && fe_config_super_ok($cs, $pass)) {
+        if (!$a || (string)$a['pass'] === '') {
+            $salt = bin2hex(random_bytes(16));
+            fe_account_save($email, ['name' => $cs['name'] ?: (string)($a['name'] ?? ''), 'salt' => $salt, 'pass' => hash('sha256', $salt . ':' . $pass)]);
+            $a = fe_account($email);
+        }
+        return $a;
+    }
     if ($a && (string)$a['pass'] !== '') return hash_equals((string)$a['pass'], hash('sha256', (string)$a['salt'] . ':' . $pass)) ? $a : null;
     // reprise d'un ancien compte : le mot de passe doit être celui de TOUTES ses fiches qui en ont un
     // (une fiche créée ailleurs avec ton email et un autre mot de passe ne permet pas de prendre ton compte)
@@ -495,9 +506,35 @@ function fe_account_bases(array $a): array {
  * sinon le premier administrateur de la base « principal », retenu une fois pour toutes (un administrateur ajouté plus tard
  * à « principal » ne devient pas super admin).
  */
+/**
+ * Super admin défini sur le serveur, hors de l'application : 'super_admin' => ['email' => …, 'password' => …]
+ * dans fabevent-config.php (déposé par FTP). Il se connecte toujours, même quand le serveur n'a plus aucune base,
+ * et crée les bases. Mot de passe en clair (12 caractères min.) ou empreinte de password_hash().
+ */
+function fe_config_super(): ?array {
+    $s = fe_config()['super_admin'] ?? null;
+    if (!is_array($s)) return null;
+    $e = strtolower(trim((string)($s['email'] ?? '')));
+    $p = (string)($s['password'] ?? '');
+    $hashed = (bool)preg_match('/^\$(2y|argon2i|argon2id)\$/', $p);
+    if (!filter_var($e, FILTER_VALIDATE_EMAIL) || (!$hashed && strlen($p) < 12)) return null;
+    return ['email' => $e, 'password' => $p, 'hashed' => $hashed, 'name' => trim((string)($s['name'] ?? ''))];
+}
+/** mot de passe du super admin de fabevent-config.php */
+function fe_config_super_ok(array $cs, string $pass): bool {
+    if ($pass === '' || strlen($pass) > 200) return false;
+    return $cs['hashed'] ? password_verify($pass, $cs['password']) : hash_equals(hash('sha256', $cs['password']), hash('sha256', $pass));
+}
+/** le serveur a des comptes (ou un super admin défini dans fabevent-config.php) */
+function fe_has_accounts(): bool {
+    return fe_config_super() !== null || (bool)fe_db()->query('SELECT 1 FROM accounts LIMIT 1')->fetchColumn();
+}
+
 function fe_super_admin(?array $a): bool {
     if (!$a) return false;
     $email = strtolower((string)$a['email']);
+    $cs = fe_config_super();
+    if ($cs && $cs['email'] === $email) return true;
     $list = array_map(fn($x) => strtolower(trim((string)$x)), (array)(fe_config()['super_admins'] ?? []));
     if ($list) return in_array($email, $list, true);
     $owner = fe_server_owner();

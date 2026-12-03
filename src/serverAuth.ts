@@ -3,6 +3,7 @@ import { currentWorkspace, db, switchWorkspace } from './db';
 import type { Role, User } from './types';
 import { serverScript } from './mailer';
 import { syncEnabled } from './sync';
+import { reloadApp } from './splash';
 
 /**
  * Connexion au serveur FabEvent (api/auth.php) avec les comptes FabEvent eux-mêmes.
@@ -13,7 +14,7 @@ import { syncEnabled } from './sync';
  * et demande simplement de se reconnecter : les modifications restent sur l'appareil en attendant.
  */
 
-export interface ServerStatus { ok: boolean; session: boolean; user?: User | null; users: boolean; setup: 'open' | 'code' | null; deleted?: boolean; account?: Account | null; bases?: ServerBase[] }
+export interface ServerStatus { ok: boolean; session: boolean; user?: User | null; users: boolean; accounts?: boolean; setup: 'open' | 'code' | null; deleted?: boolean; account?: Account | null; bases?: ServerBase[] }
 /** compte connecté au serveur (un compte = un email, pour toutes ses bases) */
 export interface Account { email: string; name: string; superAdmin: boolean }
 const ACCOUNT = 'fab.account';
@@ -145,7 +146,7 @@ export async function serverLogout() {
 /** Affiche l'écran de connexion (reconnexion au serveur), sans rien effacer sur l'appareil. */
 export function requestLogin() {
   try { sessionStorage.setItem(FLAG, '1'); } catch { /* sans stockage */ }
-  location.reload();
+  reloadApp();
 }
 export const loginRequested = () => { try { return sessionStorage.getItem(FLAG) === '1'; } catch { return false; } };
 export const clearLoginRequest = () => { try { sessionStorage.removeItem(FLAG); } catch { /* sans stockage */ } };
@@ -189,7 +190,7 @@ export const adminRemoveMember = (ws: string, userId: string) => admin('admin_me
 /** supprime définitivement la base du serveur (et de cet appareil si elle y est) */
 export async function deleteBaseOnServer(ws: string, confirm: string) {
   await admin('delete_base', { ws, confirm });
-  if (ws === currentWorkspace()) await baseDeletedOnServer();
+  if (ws === currentWorkspace()) { if (!await baseDeletedOnServer()) reloadApp(); }
   else { const { deleteWorkspace } = await import('./db'); await deleteWorkspace(ws).catch(() => undefined); }
 }
 /** comptes et bases à jour (une base ajoutée apparaît sans se reconnecter) */
@@ -213,12 +214,16 @@ export async function inviteUser(email: string, ws = currentWorkspace()) {
   if (!r.ok || !j.ok) throw new Error(j.error === 'mail_failed' ? `Email non envoyé (${String(j.detail || 'envoi indisponible')})` : 'Invitation impossible pour l\'instant.');
 }
 /** cette base n'existe plus sur le serveur : sa copie locale est effacée, on passe à une autre base du compte */
-export async function baseDeletedOnServer() {
+/** Base supprimée sur le serveur : copie locale effacée, puis une autre base du compte. false = aucune autre base (on reste sur l'écran de connexion). */
+export async function baseDeletedOnServer(): Promise<boolean> {
   const ws = currentWorkspace();
   keepBases(knownBases().filter((b) => b.ws !== ws));
   const { deleteWorkspace, listWorkspaces, switchWorkspace } = await import('./db');
   // copie locale effacée (base par défaut comprise), puis on passe à une autre base du compte
   await deleteWorkspace(ws, { stay: true }).catch(() => undefined);
   const next = knownBases()[0];
-  if (next) openBase(next); else switchWorkspace(listWorkspaces().find((w) => w !== ws) || 'principal');
+  if (next) { openBase(next); return true; }
+  const other = listWorkspaces().find((w) => w !== ws && w !== 'demo');
+  if (other) { switchWorkspace(other); return true; }
+  return false;
 }

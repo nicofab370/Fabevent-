@@ -124,7 +124,7 @@ if ($action === 'push' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $changes = is_array($b['changes'] ?? null) ? array_slice($b['changes'], 0, 500) : [];
     $get = $db->prepare('SELECT u, data FROM changes WHERE space = ? AND tbl = ? AND id = ?');
     $put = $db->prepare('INSERT OR REPLACE INTO changes (space, tbl, id, data, u, who) VALUES (?, ?, ?, ?, ?, ?)');
-    $applied = 0; $skipped = 0; $own = null;
+    $applied = 0; $skipped = 0; $own = null; $ownOld = null;
     $db->exec('BEGIN IMMEDIATE');
     try {
         foreach ($changes as $c) {
@@ -158,12 +158,18 @@ if ($action === 'push' && $_SERVER['REQUEST_METHOD'] === 'POST') {
             $applied++;
             // comptes v2 : TON compte (ta propre fiche) — mot de passe ou MFA changés dans l'application → compte global.
             // La fiche de quelqu'un d'autre ne touche jamais à son compte (un administrateur de base ne prend pas un compte).
-            if ($t === 'users' && $id === (string)$U['id'] && is_array($c['d'] ?? null)) $own = $c['d'];
+            if ($t === 'users' && $id === (string)$U['id'] && is_array($c['d'] ?? null)) { $own = $c['d']; $ownOld = $oldData ?? null; }
         }
         $db->exec('COMMIT');
         if (!empty($own) && strtolower((string)($own['email'] ?? '')) === strtolower((string)($U['email'] ?? ''))) {
             $f = [];
-            if (!empty($own['passHash']) && !empty($own['salt']) && (string)$own['passHash'] !== (string)(fe_account((string)$own['email'])['pass'] ?? '')) { $f['salt'] = (string)$own['salt']; $f['pass'] = (string)$own['passHash']; }
+            $acctPass = (string)(fe_account((string)$own['email'])['pass'] ?? '');
+            if (!empty($own['passHash']) && !empty($own['salt']) && (string)$own['passHash'] !== $acctPass) { $f['salt'] = (string)$own['salt']; $f['pass'] = (string)$own['passHash']; }
+            // la fiche reprend simplement le mot de passe du compte (appareil qui vient de se connecter) : ce n'est pas
+            // un changement de mot de passe, les sessions de cette base restent ouvertes
+            elseif ($acctPass !== '' && (string)($own['passHash'] ?? '') === $acctPass && is_array($ownOld) && fe_pv($ownOld) !== fe_pv($own)) {
+                $db->prepare('UPDATE sessions SET pv = ? WHERE ws = ? AND uid = ? AND pv = ?')->execute([fe_pv($own), (string)$U['ws'], (string)$own['id'], fe_pv($ownOld)]);
+            }
             $f['totp'] = !empty($own['totpOn']) && !empty($own['totpSecret']) ? (string)$own['totpSecret'] : null;
             $f['totp_on'] = $f['totp'] ? 1 : 0;
             fe_account_save((string)$own['email'], $f);

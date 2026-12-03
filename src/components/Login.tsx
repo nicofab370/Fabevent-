@@ -8,6 +8,7 @@ import { oauthAvailable, oauthLogin, OAUTH_PROVIDERS } from '../oauth';
 import { verifyTotp } from '../totp';
 import { serverScript } from '../mailer';
 import type { User } from '../types';
+import { reloadApp, Splash } from '../splash';
 
 /**
  * Écran de verrouillage : si la base a des comptes (sur l'appareil ou sur le serveur FabEvent), il faut se connecter ;
@@ -42,30 +43,52 @@ export function Login() {
   const [fBusy, setFBusy] = useState(false);
   /** compte connecté au serveur, sans aucune base attribuée : accueil simple */
   const [noBase, setNoBase] = useState(false);
+  /** serveur avec des comptes mais base sans utilisateur : créer quand même son premier compte (code d'installation) */
+  const [create, setCreate] = useState(false);
+  /** connexion faite : l'application se recharge (écran de chargement, pas de formulaire entrevu) */
+  const [leaving, setLeaving] = useState(false);
 
   useEffect(() => {
+    let resumeTimer = 0;
     // déjà connecté au serveur dans ce navigateur (ex. base ouverte depuis le sélecteur) : on entre directement
     if (serverOn()) serverStatus().then(async (s) => {
-      if (s?.deleted) { await baseDeletedOnServer(); return; }
+      if (s?.deleted) {
+        if (await baseDeletedOnServer()) return;
+        // plus aucune base : le compte connecté voit l'accueil (super admin : créer une base), sinon on se connecte
+        if (s.account) { setNoBase(true); return; }
+        setSrv({ ...s, users: false, setup: null, accounts: true });
+        return;
+      }
       const u = await serverResume(s).catch(() => null);
-      if (u?.active) return open(u);
+      if (u?.active) {
+        // session déjà valable : le compte est maintenant sur l'appareil, l'application s'ouvre d'elle-même
+        // (sans rechargement) ; rechargement seulement si elle ne s'est pas ouverte
+        setLeaving(true); setSession(u.id); clearLoginRequest();
+        resumeTimer = window.setTimeout(reloadApp, 2000);
+        return;
+      }
       // compte déjà connecté, mais pas dans cette base : une de ses bases, ou l'accueil s'il n'en a aucune
-      if (s?.account) { if (!goToAccountBase()) setNoBase(true); return; }
+      if (s?.account) { if (goToAccountBase()) setLeaving(true); else setNoBase(true); return; }
       setSrv(s);
     });
     // reconnexion : l'email du compte ouvert sur cet appareil est déjà rempli
     const id = sessionUserId();
     if (id) db.users.get(id).then((u) => { if (u) setEmail((e) => e || u.email); });
+    return () => clearTimeout(resumeTimer);
   }, []);
 
   /** la base a des comptes (sur l'appareil ou sur le serveur) : on se connecte ; sinon on crée l'administrateur */
-  const any = anyLocal === true || !!srv?.users;
+  const any = anyLocal === true || !!srv?.users || (!!srv?.accounts && !create);
+  /** cette base n'a encore aucun compte sur le serveur, mais le serveur en a (ex. super admin, toutes les bases supprimées) */
+  const accountOnly = !!srv?.accounts && !srv?.users && anyLocal !== true;
   const needCode = srv?.setup === 'code';
   const reachable = !!srv;
+  /** le code d'installation est demandé : création du premier compte de la base */
+  const showCode = reachable && needCode && !srv?.users && (!any || anyLocal === true);
 
-  const open = (u: User) => { setSession(u.id); clearLoginRequest(); location.reload(); };
+  const open = (u: User) => { setLeaving(true); setSession(u.id); clearLoginRequest(); reloadApp(); };
   /** connecté au compte : la base ouverte s'il y a un compte, sinon une de ses bases, sinon l'accueil */
-  const enter = (u: User | null) => { if (u) return open(u); clearLoginRequest(); if (!goToAccountBase()) setNoBase(true); };
+  const enter = (u: User | null) => { if (u) return open(u); clearLoginRequest(); if (goToAccountBase()) setLeaving(true); else setNoBase(true); };
 
   /** Demande un lien de réinitialisation par email (serveur public.php à côté de sync.php). */
   const requestReset = async () => {
@@ -130,15 +153,17 @@ export function Login() {
     try {
       if (any) {
         if (!reachable) return await loginLocal(false);
-        if (!srv?.users) { // comptes sur l'appareil, pas encore sur le serveur : ce compte y devient le premier
+        const firstHere = async () => { // comptes sur l'appareil, pas encore sur le serveur : ce compte y devient le premier
           if (needCode && !setupCode.trim()) return setErr('Indique le code d’installation (voir ci-dessous).');
           return await loginLocal(true);
-        }
+        };
+        if (!srv?.users && !srv?.accounts) return await firstHere();
         try { enter(await serverLogin(email, pass)); }
         catch (e2) {
           const k = (e2 as AuthError).kind;
           if (k === 'mfa') { setMfa({ server: true, email, pass }); setCode(''); }
           else if (k === 'offline') await loginLocal(false);
+          else if (k === 'bad' && !srv?.users && anyLocal === true) await firstHere();
           else setErr((e2 as Error).message);
         }
       } else {
@@ -174,6 +199,7 @@ export function Login() {
     } catch (e2) { setErr((e2 as Error).message); setBusy(false); }
   };
 
+  if (leaving || srv === undefined) return <Splash />;
   if (noBase) return <AccountHome account={knownAccount()} />;
 
   return (
@@ -183,6 +209,7 @@ export function Login() {
         <p className="muted" style={{ marginTop: 0 }}>
           {srv === undefined ? 'Vérification du serveur FabEvent…'
             : mfa ? `Saisis le code à 6 chiffres de ton application d’authentification (${mfa.email}).`
+            : accountOnly && any ? 'Aucun compte dans cette base : connecte-toi avec ton compte FabEvent (super admin : celui défini dans api/fabevent-config.php) pour ouvrir ou créer une base.'
             : any ? 'Connecte-toi avec ton compte FabEvent.'
             : 'Première utilisation : crée le compte administrateur de cette base.'}
         </p>
@@ -192,18 +219,23 @@ export function Login() {
           {!mfa && <Field label="Mot de passe" full><input type="password" required value={pass} onChange={(e) => setPass(e.target.value)} aria-label="Mot de passe" /></Field>}
           {!any && !mfa && <Field label="Répéter le mot de passe" full><input type="password" required value={pass2} onChange={(e) => setPass2(e.target.value)} aria-label="Répéter le mot de passe" /></Field>}
           {mfa && <Field label="Code à 6 chiffres" full><input inputMode="numeric" autoFocus pattern="[0-9]{6}" maxLength={6} required value={code} onChange={(e) => setCode(e.target.value)} aria-label="Code MFA à 6 chiffres" style={{ fontSize: 22, letterSpacing: 4, textAlign: 'center' }} /></Field>}
-          {!mfa && reachable && needCode && !srv?.users && (
+          {!mfa && showCode && (
             <Field label="Code d’installation" full>
               <input value={setupCode} onChange={(e) => setSetupCode(e.target.value.toUpperCase())} aria-label="Code d’installation" placeholder="10 lettres et chiffres" autoComplete="off" />
             </Field>
           )}
-          {!mfa && reachable && needCode && !srv?.users && <p className="muted field full" style={{ margin: 0, fontSize: 12 }}>Le serveur contient déjà des données : pour créer le premier compte, il faut le code d’installation. Soit celui du fichier <code>code-installation.txt</code> (dossier de données de FabEvent, voir <code>api/diag.php</code>), soit celui que tu choisis dans <code>api/fabevent-config.php</code> (<code>'setup_code' =&gt; '…'</code>, déposé par FTP).</p>}
+          {!mfa && showCode && <p className="muted field full" style={{ margin: 0, fontSize: 12 }}>Le serveur contient déjà des données : pour créer le premier compte, il faut le code d’installation. Soit celui du fichier <code>code-installation.txt</code> (dossier de données de FabEvent, voir <code>api/diag.php</code>), soit celui que tu choisis dans <code>api/fabevent-config.php</code> (<code>'setup_code' =&gt; '…'</code>, déposé par FTP).</p>}
           {serverOn() && srv === null && <p className="muted field full" style={{ margin: 0, fontSize: 12 }}>Serveur FabEvent injoignable : connexion sur cet appareil uniquement ; la synchronisation reprendra après une connexion en ligne.</p>}
           {err && <p className="avail ko field full" style={{ margin: 0 }}>{err}</p>}
           <div className="form-actions">
             <button type="submit" disabled={busy || srv === undefined}>{busy ? '…' : mfa ? 'Vérifier le code' : any ? 'Se connecter' : 'Créer le compte administrateur'}</button>
             {mfa && <button type="button" className="secondary" onClick={() => { setMfa(null); setCode(''); setErr(''); }}>Retour</button>}
           </div>
+          {accountOnly && !mfa && !srv?.deleted && (
+            <p style={{ textAlign: 'center', margin: '12px 0 0' }}>
+              <button type="button" className="ghost small" onClick={() => { setCreate(!create); setErr(''); }}>{create ? 'J’ai déjà un compte : me connecter' : 'Créer le premier compte de cette base (code d’installation)'}</button>
+            </p>
+          )}
           {any && !mfa && !forgot && (
             <p style={{ textAlign: 'center', margin: '12px 0 0' }}>
               <button type="button" className="secondary small" title="Un lien de réinitialisation (valable 2 h) est envoyé par email si un serveur FabEvent est configuré" onClick={() => { setForgot(true); setFEmail(email); setFMsg(''); setFErr(''); }}>Mot de passe oublié ?</button>

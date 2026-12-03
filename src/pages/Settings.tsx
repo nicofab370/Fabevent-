@@ -1,4 +1,5 @@
 import { MoreSettings } from './SettingsMore';
+import { reloadApp } from '../splash';
 import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Field, ListInput, Modal, NumInput, PageHead, useSettings } from '../components/ui';
@@ -88,7 +89,7 @@ export default function SettingsPage() {
         }
       });
       alert('Sauvegarde restaurée.');
-      location.reload();
+      reloadApp();
     } catch (err) {
       alert('Échec de la restauration : ' + (err as Error).message);
     }
@@ -381,7 +382,7 @@ export default function SettingsPage() {
             <>
               <button onClick={async () => {
                 if (!confirm('Effacer la base de démo et recréer les données fictives ?')) return;
-                await seedDemo(); location.hash = '#/'; location.reload();
+                await seedDemo(); location.hash = '#/'; reloadApp();
               }}>Réinitialiser les données de démo</button>
               <button className="secondary" onClick={() => switchWorkspace(listWorkspaces().find((w) => w !== DEMO_WORKSPACE) || 'principal')}>Revenir à ma base</button>
             </>

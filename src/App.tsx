@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useAlerts } from './alerts';
-import { hasUsers, logout, useUser } from './auth';
+import { hasUsers, logout, useUserState } from './auth';
 import { Login } from './components/Login';
 import { GlobalSearch } from './components/GlobalSearch';
 import { pathAllowed, roleHome, setCustomRoles } from './roles';
@@ -52,6 +52,7 @@ import EmailsPage from './pages/EmailsPage';
 import PurchaseOrders from './pages/PurchaseOrders';
 import Plans from './pages/Plans';
 import Owners from './pages/Owners';
+import { reloadApp, showLoading, Splash } from './splash';
 
 type NavItem = [string, string, IconName];
 /** menu : entrées isolées ou sous-menus repliables [titre, icône, entrées] */
@@ -117,7 +118,7 @@ export default function App() {
   useScrollMemory();
   const alerts = useAlerts();
   // comptes utilisateurs : verrouillage de la base + menu restreint par rôle
-  const me = useUser();
+  const { loading: meLoading, user: me } = useUserState();
   const anyUsers = hasUsers();
   const sync = useSyncState();
   // Avec le serveur FabEvent : écran de connexion d'office tant qu'on n'est pas connecté
@@ -175,7 +176,7 @@ export default function App() {
   }, []);
 
   // avec le serveur : rien ne s'affiche avant de savoir si l'on est connecté (pas d'application entrevue)
-  if (anyUsers === undefined && serverOn()) return null;
+  if ((anyUsers === undefined && serverOn()) || meLoading) return <Splash />;
   if (locked) return <Login />;
 
   return (
@@ -219,7 +220,7 @@ export default function App() {
           })()}
         </nav>
         <SyncBadge online={online} />
-        {me && anyUsers === true && <button className="side-user" onClick={async () => { await serverLogout(); logout(); location.reload(); }} title="Se déconnecter">{me.name} · {ROLE_LABELS[me.role].split(' (')[0]} — se déconnecter</button>}
+        {me && anyUsers === true && <button className="side-user" onClick={async () => { showLoading(); await serverLogout(); logout(); reloadApp(); }} title="Se déconnecter">{me.name} · {ROLE_LABELS[me.role].split(' (')[0]} — se déconnecter</button>}
         <div className="side-version">v{APP_VERSION} · <a href={APP_PR_URL} target="_blank" rel="noreferrer">PR #{APP_PR}</a></div>
       </aside>
       {menu && <div className="side-backdrop" onClick={() => setMenu(false)} aria-hidden="true" />}
