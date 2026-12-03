@@ -217,7 +217,8 @@ await step('Téléphone : le menu s’ouvre, chaque entrée ouvre sa page et le 
   await p.waitForSelector('.sidebar.open');
   await openGroups(p);
   const links = await p.locator('.sidebar nav a').evaluateAll((as) => as.map((a) => a.getAttribute('href')));
-  await p.click('.side-backdrop');
+  // fond sombre à droite du menu (au centre, c'est le menu qui est dessus)
+  await p.click('.side-backdrop', { position: { x: (p.viewportSize()?.width || 390) - 10, y: 300 } });
   const before = problems.length;
   for (const h of links) {
     await p.click('.tb-menu');
