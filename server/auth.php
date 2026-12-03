@@ -181,7 +181,10 @@ function active_users(string $ws): array { return array_values(array_filter(fe_u
 /** Création du premier compte : libre sur un serveur vierge, sinon code d'installation (ou admin connecté d'une autre base). */
 function setup_mode(string $ws): ?string {
     if (active_users($ws)) return null;
-    if (!fe_has_data()) return 'open';
+    // libre seulement sur un serveur vraiment vierge : sans données, sans compte et sans base supprimée
+    // (sinon, après la suppression de toutes les bases, n'importe qui pourrait recréer la base principale)
+    if (!fe_has_data() && !fe_has_accounts() && !fe_db()->query('SELECT 1 FROM deleted_bases LIMIT 1')->fetchColumn()) return 'open';
+    if (fe_super_admin(fe_account_session())) return 'open';
     $admin = fe_any_session();
     if ($admin && ($admin['role'] ?? '') === 'admin') return 'open';
     fe_setup_code();
@@ -189,11 +192,11 @@ function setup_mode(string $ws): ?string {
 }
 
 if ($action === 'status') {
-    if (fe_base_deleted($ws)) fe_json(200, ['ok' => true, 'deleted' => true, 'session' => false, 'users' => false, 'setup' => null, 'account' => account_info($acct), 'bases' => $acct ? fe_account_bases($acct) : []]);
+    if (fe_base_deleted($ws)) fe_json(200, ['ok' => true, 'deleted' => true, 'session' => false, 'users' => false, 'accounts' => fe_has_accounts(), 'setup' => null, 'account' => account_info($acct), 'bases' => $acct ? fe_account_bases($acct) : []]);
     // compte connecté : ses bases ont chacune leur session (une base ajoutée depuis apparaît)
     $bases = $acct ? fe_account_bases($acct) : null;
     $u = fe_session($ws);
-    fe_json(200, ['ok' => true, 'session' => (bool)$u, 'user' => $u ? public_user($u) : null, 'users' => (bool)active_users($ws), 'setup' => setup_mode($ws),
+    fe_json(200, ['ok' => true, 'session' => (bool)$u, 'user' => $u ? public_user($u) : null, 'users' => (bool)active_users($ws), 'accounts' => fe_has_accounts(), 'setup' => setup_mode($ws),
         'account' => account_info($acct), 'bases' => $bases ?? fe_open_bases()]);
 }
 
@@ -220,6 +223,8 @@ if ($action === 'login' && $post) {
 }
 
 if ($action === 'setup' && $post) {
+    // base supprimée : seul le super admin la recrée (Administration du serveur)
+    if (fe_base_deleted($ws)) fe_json(409, ['error' => 'deleted', 'detail' => 'Cette base a été supprimée : connecte-toi avec le compte super admin pour créer une base.']);
     $mode = setup_mode($ws);
     if ($mode === null) fe_json(409, ['error' => 'exists']);
     if ($mode === 'code') {

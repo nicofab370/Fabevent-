@@ -1,6 +1,7 @@
 import { currentWorkspace, db, TABLES } from './db';
 import { ensureUnitNumbers } from './unitNumbers';
 import { ensureSerialCodes } from './autoCodes';
+import { reloadApp } from './splash';
 
 /*
  * Synchronisation automatique entre appareils, hors ligne d'abord :
@@ -91,7 +92,7 @@ async function call(action: string, body?: unknown, params: Record<string, strin
   });
   if (r.status === 401) throw Object.assign(new Error('Connexion requise'), { auth: true });
   // base supprimée du serveur : la copie de cet appareil est effacée (rien n'est renvoyé au serveur)
-  if (r.status === 410) { void import('./serverAuth').then((m) => m.baseDeletedOnServer()); throw new Error('Cette base a été supprimée du serveur.'); }
+  if (r.status === 410) { void import('./serverAuth').then((m) => m.baseDeletedOnServer().then((moved) => { if (!moved) reloadApp(); })); throw new Error('Cette base a été supprimée du serveur.'); }
   if (r.status === 403) throw new Error('ce compte (sous-traitant) ne synchronise pas toute la base');
   // envoi refusé : cette copie appartient à une ancienne base du même nom
   if (r.status === 409) { const j = await r.json().catch(() => ({})); if (j.error === 'gen') throw Object.assign(new Error('Base recréée sur le serveur'), { gen: String(j.gen || '') }); }
@@ -219,7 +220,7 @@ export async function syncNow(): Promise<SyncState> {
     if (await pull()) { await ensureUnitNumbers().catch(() => 0); await ensureSerialCodes().catch(() => 0); }
     set(K.last(), new Date().toISOString());
     emit({ status: 'idle', message: recreated ? 'Cette base a été recréée sur le serveur : l’ancienne copie de cet appareil a été remplacée par la nouvelle base.' : undefined });
-    if (recreated) setTimeout(() => location.reload(), 1500);
+    if (recreated) setTimeout(reloadApp, 1500);
   } catch (e) {
     const err = e as Error & { auth?: boolean; gen?: string };
     // envoi refusé (base recréée entre-temps) : on recommence, la vérification efface l'ancienne copie

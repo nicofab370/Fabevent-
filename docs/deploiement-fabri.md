@@ -35,11 +35,13 @@ Le dossier `fabevent/` peut être déposé seul sur n'importe quel hébergement 
    /fabevent/api/mcp.php       (connecter une IA : Claude, ChatGPT… voir Paramètres › Connecter une IA)
    /fabevent/api/_specs.php    (bibliothèque des fiches techniques — ne s'ouvre pas dans un navigateur)
    /fabevent/api/diag.php      (diagnostic : ouvre-le dans un navigateur, il doit répondre en JSON)
+   /fabevent/api/_site.php     (adresse publique, écrite par la mise en ligne)
+   /fabevent/.htaccess         (protections du navigateur et mises à jour immédiates)
    /fabevent/api/mail-config.php   (à créer, voir ci-dessous — jamais dans Git)
    ```
 
    **Vérifie tout de suite** : ouvre `https://fabri.live/fabevent/api/diag.php` dans un navigateur.
-   Il doit répondre en **JSON** (version PHP, extensions, fichiers vus dans `api/`, dossier de données, bases et nombre de comptes).
+   Il doit répondre en **JSON** (version PHP, extensions ; avant le premier compte ou pour le super admin connecté, aussi les fichiers vus dans `api/`, le dossier de données et les bases).
    Si c'est la page HTML de l'application qui s'affiche, le dossier `api/` n'est pas atteint par le serveur :
    dépose `api-htaccess.example` renommé en `.htaccess` dans `api/` (réécriture SPA), et vérifie qu'aucun
    `ErrorDocument 404` ne renvoie vers l'application pour ce dossier.
@@ -52,6 +54,12 @@ Le dossier `fabevent/` peut être déposé seul sur n'importe quel hébergement 
      - celui du fichier `code-installation.txt` du dossier de données (voir `diag.php`, champ `data_dir`) ;
      - ou un code que tu choisis : copie `fabevent-config.example.php` en `fabevent/api/fabevent-config.php` par FTP
        et mets `'setup_code' => 'TON-CODE'` (8 caractères min.). Retire-le une fois le compte créé.
+   **Super admin défini sur le serveur (recommandé)** : dans `api/fabevent-config.php`, ajoute
+   `'super_admin' => ['email' => 'ton-email', 'password' => 'un-mot-de-passe-long', 'name' => 'Ton nom']`
+   (12 caractères min.). Ce compte se connecte **toujours**, même si toutes les bases ont été supprimées :
+   l'écran de connexion le propose, et son accueil permet de créer les bases et d'y ajouter les utilisateurs.
+   Une fois un super admin ou un compte présent, plus personne ne peut créer de « premier compte » sans le code
+   d'installation, et une base supprimée ne peut être recréée que par le super admin.
 4. **Une seule fois**, depuis l'appareil qui contient les bonnes données :
    Paramètres → Synchronisation → « Envoyer toutes les données de cet appareil ».
    Les autres appareils les reçoivent automatiquement.
@@ -91,9 +99,23 @@ Une fois réglé, tu mets en ligne **quand tu le décides**, d'un bouton : GitHu
    - `FTP_DIR` : dossier de FabEvent **tel que FileZilla l'affiche après connexion** (défaut : `www/fabevent`).
      En général un chemin court comme `www/fabevent`, pas `/home/…` ;
    - `FTP_VERIFY_CERT` : `no` seulement si FTPS refuse le certificat de l'hébergeur (nom d'hôte différent).
+   - `FABEVENT_URL` : adresse publique de FabEvent (défaut : `https://fabri.live/fabevent`). Sert aux liens envoyés
+     par email (mot de passe oublié, invitation, agenda), à la connexion Google / Microsoft / Apple et à la vérification
+     après l'envoi. Écrite sur le serveur dans `api/_site.php` ; un `'app_url'` dans `fabevent-config.php` l'emporte.
 3. **Mettre en ligne** : onglet **Actions** → « Mettre en ligne (FTP) » → **Run workflow** → branche `main`
    (case « Lancer les tests avant l'envoi » cochée par défaut) → **Run workflow**. Quelques minutes plus tard, c'est en ligne.
    Sur téléphone : appli GitHub → dépôt → Actions → même workflow → Run workflow.
+
+**Avant l'envoi**, GitHub vérifie que rien ne manque dans le paquet : l'application (`index.html`, `sw.js`, `.htaccess`…),
+chaque fichier PHP de `api/` (sans erreur de syntaxe) et les modèles de réglages. **Après l'envoi**, il vérifie le site
+en ligne : l'application s'ouvre, `api/diag.php` répond en JSON avec les extensions PHP nécessaires (`pdo_sqlite`, `curl`,
+`openssl`, `mbstring`) et un dossier de données accessible en écriture, `api/sync.php` répond. En cas de problème,
+l'exécution est en rouge avec la cause en clair.
+
+Le `.htaccess` envoyé à la racine de `fabevent/` ajoute des protections du navigateur (pas d'affichage dans le cadre
+d'un autre site, types de fichiers respectés) et fait relire la page à chaque ouverture pour que les mises à jour
+arrivent tout de suite. Il ne contient rien qui puisse provoquer une erreur chez l'hébergeur (blocs ignorés si le
+module Apache manque).
 
 Ne sont jamais envoyés ni supprimés : `api/mail-config.php`, `api/fabevent-config.php` et les données
 (`fabevent-prive/` est hors du dossier). Les fichiers de l'application sont remplacés à chaque envoi

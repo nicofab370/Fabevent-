@@ -6,9 +6,20 @@
     <meta name="theme-color" content="#0f172a" />
     <link rel="icon" href="./icon.svg" />
     <title>FabEvent</title>
+    <style>
+      /* écran de chargement : affiché dès la première image, puis pendant chaque rechargement (connexion, changement de base) */
+      .boot { position: fixed; inset: 0; z-index: 99999; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+        background: #f5f6f8; color: #6b7280; font: 14px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+      .boot-logo { font-size: 26px; font-weight: 700; color: #111827; letter-spacing: .2px; }
+      .boot-logo span { color: #d97706; }
+      .boot-spin { width: 28px; height: 28px; border-radius: 50%; border: 3px solid rgba(217,119,6,.25); border-top-color: #d97706; animation: boot-r .8s linear infinite; }
+      @keyframes boot-r { to { transform: rotate(360deg); } }
+      @media (prefers-reduced-motion: reduce) { .boot-spin { animation-duration: 2.4s; } }
+      @media (prefers-color-scheme: dark) { .boot { background: #0b1020; color: #94a3b8; } .boot-logo { color: #e5e7eb; } }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root"><div class="boot" role="status" aria-label="Chargement de FabEvent"><div class="boot-logo">Fab<span>Event</span></div><div class="boot-spin"></div><div>Chargement…</div></div></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

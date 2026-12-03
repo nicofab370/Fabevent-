@@ -17,6 +17,12 @@ import { startAutoTooltips } from './tooltips';
 import { installTableSort } from './tableSort';
 import { installTableColumns } from './tableColumns';
 
+// Toujours en HTTPS en ligne (mot de passe et données jamais envoyés en clair) ; en local, rien ne change
+if (location.protocol === 'http:' && !/^(localhost|127\.|\[::1\]|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(location.hostname)) {
+  location.replace('https://' + location.host + location.pathname + location.search + location.hash);
+  throw new Error('Passage en HTTPS');
+}
+
 // Jamais affiché dans un cadre d'un autre site (on ferait cliquer l'utilisateur sur FabEvent à son insu)
 const framedByOther = (() => { if (window.top === window.self) return false; try { return window.top!.location.origin !== location.origin; } catch { return true; } })();
 if (framedByOther) {

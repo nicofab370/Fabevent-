@@ -48,13 +48,18 @@ const OPEN_ADMIN: User = { id: '', createdAt: '', updatedAt: '', name: 'Base ouv
 
 /** Utilisateur connecté ; admin implicite si la base n'a pas de comptes, null si verrouillée sans session. */
 export function useUser(): User | null {
-  return useLiveQuery(async () => {
+  return useUserState().user;
+}
+/** Idem, avec « loading » tant que la base de l'appareil n'a pas encore été lue (rien à décider avant). */
+export function useUserState(): { loading: boolean; user: User | null } {
+  const r = useLiveQuery(async () => {
     const all = await db.users.toArray();
-    if (all.length === 0) return OPEN_ADMIN;
+    if (all.length === 0) return { u: OPEN_ADMIN };
     const id = sessionUserId();
     const u = id ? all.find((x) => x.id === id) : undefined;
-    return u && u.active ? u : undefined;
-  }, []) || null;
+    return { u: u && u.active ? u : null };
+  }, []);
+  return { loading: r === undefined, user: r?.u ?? null };
 }
 
 export function hasUsers(): boolean | undefined {

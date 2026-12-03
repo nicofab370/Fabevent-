@@ -3,6 +3,7 @@ import { logout } from '../auth';
 import { goToAccountBase, refreshAccount, serverLogout, type Account } from '../serverAuth';
 import { Icon } from './Icon';
 import { ServerAdmin } from './ServerAdmin';
+import { reloadApp, showLoading } from '../splash';
 
 /**
  * Accueil d'un compte sans aucune base attribuée : rien à ouvrir pour l'instant. Dès qu'un administrateur
@@ -24,7 +25,7 @@ export function AccountHome({ account }: { account: Account | null }) {
         {none && <p className="avail ko" role="status">Toujours aucune base pour ce compte.</p>}
         <div className="form-actions" style={{ justifyContent: 'flex-start' }}>
           <button disabled={checking} onClick={async () => { setChecking(true); setNone(false); await refreshAccount(); if (!goToAccountBase()) setNone(true); setChecking(false); }}><Icon name="reset" />{checking ? '…' : 'Vérifier à nouveau'}</button>
-          <button className="secondary" onClick={async () => { await serverLogout(); logout(); location.reload(); }}>Se déconnecter</button>
+          <button className="secondary" onClick={async () => { showLoading(); await serverLogout(); logout(); reloadApp(); }}>Se déconnecter</button>
         </div>
         {account?.superAdmin && (
           <>

@@ -44,13 +44,33 @@ jobs:
         run: npm test
       - run: npm run build
       - name: Préparer le dossier fabevent/
+        env:
+          FABEVENT_URL: ${{ vars.FABEVENT_URL || 'https://fabri.live/fabevent' }}
         run: |
           mkdir -p paquet/fabevent/api
           cp -r dist/. paquet/fabevent/
           # tous les fichiers de server/ (un nouveau .php ne peut plus être oublié) ; mail-config.php,
           # fabevent-config.php et _donnees/ ne sont pas dans Git, donc jamais dans le paquet
           cp server/*.php server/*.example paquet/fabevent/api/
-          ls paquet/fabevent/api/
+          # pages vides : le contenu des dossiers n'est jamais listé, même si l'hébergeur l'autorise
+          : > paquet/fabevent/api/index.html
+          : > paquet/fabevent/assets/index.html
+          # adresse publique de FabEvent (liens envoyés par email, connexion Google / Microsoft / Apple) :
+          # variable FABEVENT_URL, sinon https://fabri.live/fabevent ; un 'app_url' de fabevent-config.php l'emporte
+          url="${FABEVENT_URL%/}"
+          if ! echo "$url" | grep -Eq '^https?://[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9._~/-]*)?$'; then
+            echo "::error::FABEVENT_URL invalide : $url (ex. https://fabri.live/fabevent)"; exit 1
+          fi
+          printf "<?php\n// écrit par la mise en ligne (variable FABEVENT_URL) ; un 'app_url' dans fabevent-config.php l'emporte\nreturn ['app_url' => '%s'];\n" "$url" > paquet/fabevent/api/_site.php
+          php -l paquet/fabevent/api/_site.php
+          # rien ne doit manquer : chaque fichier attendu est dans le paquet
+          for f in index.html sw.js manifest.webmanifest .htaccess api/_fabevent.php api/_specs.php api/auth.php api/sync.php \
+                   api/mail.php api/public.php api/oauth.php api/lookup.php api/rentman.php api/mcp.php api/diag.php api/_site.php \
+                   api/fabevent-config.example.php api/mail-config.example.php api/api-htaccess.example api/index.html assets/index.html; do
+            [ -e "paquet/fabevent/$f" ] || { echo "::error::Fichier manquant dans le paquet : $f"; exit 1; }
+          done
+          for f in paquet/fabevent/api/*.php; do php -l "$f" >/dev/null || { echo "::error::Erreur PHP dans $f"; exit 1; }; done
+          ls -la paquet/fabevent/ paquet/fabevent/api/
       - name: Envoi sur l'hébergement
         env:
           FTP_SERVER: ${{ secrets.FTP_SERVER }}
@@ -85,3 +105,43 @@ jobs:
             echo "::error::Envoi impossible ($proto, $host:$port). Vérifie dans FileZilla le protocole (FTP / FTPS / SFTP), l'hôte et le port, puis règle les variables FTP_PROTOCOL / FTP_PORT (voir docs/deploiement-fabri.md)."
             exit 1
           }
+      - name: Vérifier le site en ligne
+        env:
+          FABEVENT_URL: ${{ vars.FABEVENT_URL || 'https://fabri.live/fabevent' }}
+        run: |
+          base="${FABEVENT_URL%/}"
+          echo "Vérification de $base"
+          ok=1
+          # l'application
+          curl -fsSL --max-time 30 "$base/" -o page.html && grep -q 'id="root"' page.html \
+            && echo "OK  application" || { echo "::error::$base/ ne renvoie pas l'application (FTP_DIR ou FABEVENT_URL à vérifier)"; ok=0; }
+          # le serveur : PHP, extensions, dossier de données
+          if curl -fsS --max-time 30 "$base/api/diag.php" -o diag.json && jq -e '.ok == true' diag.json >/dev/null 2>&1; then
+            echo "OK  api/diag.php (PHP $(jq -r .php diag.json))"
+            for e in pdo_sqlite curl openssl mbstring; do
+              jq -e ".extensions.$e == true" diag.json >/dev/null || { echo "::error::Extension PHP « $e » absente chez l'hébergeur (à activer dans son panneau PHP)"; ok=0; }
+            done
+            jq -e '.lib | startswith("trouvée")' diag.json >/dev/null || { echo "::error::_fabevent.php introuvable dans api/"; ok=0; }
+            jq -e '.data_writable != false' diag.json >/dev/null || { echo "::error::Dossier de données non accessible en écriture par PHP"; ok=0; }
+          else
+            echo "::error::$base/api/diag.php ne répond pas en JSON : le dossier api/ n'est pas atteint (voir docs/deploiement-fabri.md, api-htaccess.example)"; ok=0
+          fi
+          # la synchro répond (sans session : refus en JSON, pas une page HTML)
+          code=$(curl -s --max-time 30 -o sync.json -w '%{http_code}' "$base/api/sync.php?action=ping&ws=principal")
+          if [ "$code" = 401 ] && jq -e '.error' sync.json >/dev/null 2>&1; then echo "OK  api/sync.php"; else echo "::error::api/sync.php répond $code au lieu d'un refus JSON 401"; ok=0; fi
+          # les mails : réglages présents ?
+          code=$(curl -s --max-time 30 -o /dev/null -w '%{http_code}' "$base/api/mail.php?action=status")
+          [ "$code" = 401 ] && echo "OK  api/mail.php" || echo "::warning::api/mail.php répond $code (attendu 401 sans session)"
+          # aucun fichier privé ou liste de dossier lisible depuis le web
+          for p in api/ assets/ api/mail-config.php api/_donnees/fabevent-sync.sqlite api/.htaccess; do
+            code=$(curl -s --max-time 30 -o page.txt -w '%{http_code}' "$base/$p")
+            if grep -qi "Index of" page.txt || { [ "$code" = 200 ] && [ -s page.txt ] && [ "$p" != api/ ] && [ "$p" != assets/ ]; }; then
+              echo "::error::$base/$p est lisible depuis le web"; ok=0
+            else echo "OK  $p protégé ($code)"; fi
+          done
+          # HTTPS : en-tête de sécurité présent (le .htaccess est appliqué)
+          if curl -sI --max-time 30 "$base/" | grep -qi '^x-content-type-options: nosniff'; then echo "OK  en-têtes de sécurité"
+          else echo "::warning::en-têtes de sécurité absents : l'hébergeur n'applique pas le .htaccess (module headers)"; fi
+          # adresse retenue pour les liens envoyés par email
+          echo "Adresse des liens envoyés par email : $base (variable FABEVENT_URL ; 'app_url' de fabevent-config.php l'emporte)"
+          [ "$ok" = 1 ] || exit 1
