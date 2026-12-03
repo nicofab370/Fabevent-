@@ -1,7 +1,7 @@
 {
   "name": "fabevent",
   "private": true,
-"version": "85",
+"version": "86",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -13,6 +13,7 @@
     "test:mobile": "npm run build && node tests/e2e/mobile-audit.mjs --strict",
     "test:calculs": "npm run build && node tests/e2e/calculs.mjs",
     "test:affichage": "npm run build && node tests/e2e/full-audit.mjs",
+    "test:base-supprimee": "npm run build && node tests/e2e/base-supprimee.mjs",
     "test:combinaisons": "npm run build && node tests/e2e/combinaisons.mjs",
     "test:securite": "vitest run tests/unit/securite.test.ts && npm run build && node tests/e2e/xss.mjs"
   },

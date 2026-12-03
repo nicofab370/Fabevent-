@@ -199,8 +199,9 @@ export function Login() {
     } catch (e2) { setErr((e2 as Error).message); setBusy(false); }
   };
 
+  // compte connecté sans aucune base : son accueil (super admin : créer une base), avant tout écran de chargement
+  if (noBase && !leaving) return <AccountHome account={knownAccount()} />;
   if (leaving || srv === undefined) return <Splash />;
-  if (noBase) return <AccountHome account={knownAccount()} />;
 
   return (
     <div className="login-bg">
