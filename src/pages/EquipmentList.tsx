@@ -8,7 +8,7 @@ import type { Category, Equipment, EquipmentOwner, SerialUnit, StockLot } from '
 import { useAvailability } from '../data';
 import { resizeImage } from '../image';
 import { CsvButton, CustomFieldsEditor, exportCsv, TagInput, Tags } from '../components/extra';
-import { reassignOwner } from '../ownerAssign';
+import { moveToDepot, reassignOwner } from '../ownerAssign';
 import { availableQty, inDepot, isFixedKit, isVirtualKit, kitBreakdown, money, save, stockAt, toLocalInput } from '../utils';
 import PrintLabelModal from '../components/PrintLabelModal';
 import { Icon } from '../components/Icon';
@@ -572,6 +572,10 @@ function BulkEdit({ ids, onClose }: { ids: string[]; onClose: (done: boolean) =>
   const owners = useSettings().owners || [];
   const [ownFrom, setOwnFrom] = useState('*');
   const [ownTo, setOwnTo] = useState('');
+  // dépôt : tout le stock des articles y est déplacé (chaque pièce garde son propriétaire)
+  const [depTo, setDepTo] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
   const norm = (k: BulkKey, e: Equipment): unknown => {
     const v = (e as unknown as Record<string, unknown>)[k];
     if (k === 'kind') return v || 'location';
@@ -595,12 +599,15 @@ function BulkEdit({ ids, onClose }: { ids: string[]; onClose: (done: boolean) =>
   const str = (k: BulkKey) => { const g = get(k); return g.mixed ? '' : String(g.value ?? ''); };
 
   const rowProps = (k: BulkKey) => ({ changed: on.has(k), mixed: !on.has(k) && common(k).mixed, onToggle: (c: boolean) => (c ? set(k, get(k).mixed ? norm(k, items[0]) : get(k).value) : reset(k)) });
-  const changes = on.size + customOn.size + (pct ? 1 : 0) + addTags.length + removeTags.length + (ownTo ? 1 : 0);
+  const changes = on.size + customOn.size + (pct ? 1 : 0) + addTags.length + removeTags.length + (ownTo ? 1 : 0) + (depTo ? 1 : 0);
 
   return (
     <Modal title={`Modifier ${ids.length} article(s)`} onClose={() => onClose(false)} wide>
       <form className="form" onSubmit={async (ev) => {
         ev.preventDefault();
+        if (busy) return;
+        setBusy(true); setErr(''); setMsg('');
+        try {
         let n = 0;
         for (const id of ids) {
           const e = await db.equipment.get(id);
@@ -625,8 +632,19 @@ function BulkEdit({ ids, onClose }: { ids: string[]; onClose: (done: boolean) =>
         }
         let moved = 0;
         if (ownTo) moved = await reassignOwner(ids, ownFrom === '*' ? '*' : ownFrom === 'moi' ? undefined : ownFrom, ownTo === 'moi' ? undefined : ownTo);
-        setMsg(`${n} article(s) mis à jour.${ownTo ? ` ${moved} pièce(s) ont changé de propriétaire.` : ''}`);
-        setTimeout(() => onClose(true), 700);
+        let shifted = 0;
+        if (depTo) shifted = await moveToDepot(ids, depTo);
+        const depName = depots.find((d) => d.id === depTo)?.name || '';
+        const ownName = ownTo === 'moi' ? 'moi' : owners.find((o) => o.id === ownTo)?.name || '';
+        setMsg([
+          `${n} article(s) mis à jour.`,
+          ownTo ? (moved ? `${moved} pièce(s) passent à ${ownName}.` : `Aucune pièce n'a changé de propriétaire (pas de stock concerné, ou déjà à ${ownName}).`) : '',
+          depTo ? (shifted ? `${shifted} pièce(s) déplacée(s) vers ${depName}.` : `Aucune pièce à déplacer (déjà à ${depName}, ou pas de stock) ; dépôt de base mis à jour.`) : '',
+        ].filter(Boolean).join(' '));
+        setTimeout(() => onClose(true), 2500);
+        } catch (e2) {
+          setErr('Modification impossible : ' + ((e2 as Error).message || 'erreur inconnue'));
+        } finally { setBusy(false); }
       }}>
         <p className="muted field full" style={{ margin: 0 }}>Les informations identiques pour les {ids.length} articles sont pré-remplies. Seules les informations cochées (modifiées) sont appliquées ; le reste ne change pas.</p>
         <BulkRow {...rowProps('brand')} label="Marque"><input value={str('brand')} placeholder={common('brand').mixed ? 'valeurs différentes' : 'ex. Shure'} onChange={(e) => set('brand', e.target.value)} aria-label="Marque" /></BulkRow>
@@ -639,12 +657,16 @@ function BulkEdit({ ids, onClose }: { ids: string[]; onClose: (done: boolean) =>
           </select>
         </BulkRow>
         {depots.length > 1 && (
-          <BulkRow {...rowProps('homeDepotId')} label="Dépôt de base">
-            <select value={str('homeDepotId')} onChange={(e) => set('homeDepotId', e.target.value)} aria-label="Dépôt de base">
-              {common('homeDepotId').mixed && !on.has('homeDepotId') && <option value="">— valeurs différentes —</option>}
-              {depots.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-            </select>
-          </BulkRow>
+          <div className={'field full bulk-owner' + (depTo ? ' changed' : '')}>
+            <span>Dépôt (tout le stock y est déplacé ; chaque pièce garde son propriétaire)</span>
+            <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+              <span>Mettre au dépôt</span>
+              <select value={depTo} onChange={(e) => setDepTo(e.target.value)} aria-label="Déplacer vers le dépôt">
+                <option value="">— inchangé —</option>
+                {depots.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+              </select>
+            </div>
+          </div>
         )}
         <BulkRow {...rowProps('kind')} label="Type">
           <select value={str('kind')} onChange={(e) => set('kind', e.target.value)} aria-label="Type">
@@ -668,7 +690,7 @@ function BulkEdit({ ids, onClose }: { ids: string[]; onClose: (done: boolean) =>
           </select>
         </BulkRow>
         {owners.length > 0 && (
-          <div className="field full bulk-owner">
+          <div className={'field full bulk-owner' + (ownTo ? ' changed' : '')}>
             <span>Propriétaire (le lieu de chaque pièce ne change pas)</span>
             <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
               <select value={ownFrom} onChange={(e) => setOwnFrom(e.target.value)} aria-label="Pièces de">
@@ -745,11 +767,12 @@ function BulkEdit({ ids, onClose }: { ids: string[]; onClose: (done: boolean) =>
             </div>
           );
         })}
-        {msg && <p className="avail ok field full">{msg}</p>}
+        {msg && <p className="avail ok field full" role="status">{msg}</p>}
+        {err && <p className="avail ko field full" role="alert">{err}</p>}
         <div className="form-actions">
           <span className="muted" style={{ marginRight: 'auto', alignSelf: 'center' }}>{changes ? `${changes} modification(s) à appliquer` : 'Aucune modification'}</span>
           <button type="button" className="secondary" onClick={() => onClose(false)}>Annuler</button>
-          <button type="submit" disabled={!changes || !items.length}>Appliquer à {ids.length} article(s)</button>
+          <button type="submit" disabled={!changes || !items.length || busy || !!msg}>{busy ? 'Application…' : `Appliquer à ${ids.length} article(s)`}</button>
         </div>
       </form>
     </Modal>

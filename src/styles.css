@@ -832,7 +832,7 @@ td:not(.n) .hours-cell { align-items: flex-start; }
 .lt-field.on { background: color-mix(in srgb, var(--ok) 10%, transparent); }
 /* modification groupée : information cochée = appliquée */
 .bulk-field .bulk-head { font-size: 13px; gap: 6px; }
-.bulk-field.changed { background: color-mix(in srgb, var(--accent, #2563eb) 7%, transparent); border-radius: 8px; padding: 4px 6px; margin: -4px -6px; }
+.bulk-field.changed, .bulk-owner.changed { background: color-mix(in srgb, var(--accent, #2563eb) 7%, transparent); border-radius: 8px; padding: 4px 6px; margin: -4px -6px; }
 /* où est le matériel : ce projet, en option / réservé ailleurs, réparation */
 .use-chips { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; margin-top: 3px; padding: 0; background: none; border: 0; cursor: pointer; }
 .use-chip { display: inline-block; font-size: 11px; line-height: 1.5; padding: 0 6px; border-radius: 9px; white-space: nowrap; background: var(--soft); color: var(--muted); }
@@ -1238,3 +1238,7 @@ label.file-btn { display: inline-flex; align-items: center; gap: 6px; cursor: po
 /* Paramètres : sous-menus (rubriques), sur plusieurs lignes plutôt qu'un défilement caché sur téléphone */
 .tabs.set-tabs { flex-wrap: wrap; overflow: visible; }
 .tabs.set-tabs button { white-space: nowrap; }
+
+.peppol-issues { padding-left: 18px; margin: 0 0 12px; }
+.peppol-issues li { margin-bottom: 10px; line-height: 1.4; }
+.peppol-issues a { font-weight: 600; }

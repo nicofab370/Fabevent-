@@ -1,7 +1,7 @@
 import { useNavigate } from 'react-router-dom';
 import { ContactLookup } from '../components/ContactLookup';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Empty, Field, Modal, PageHead, NumInput, useSettings } from '../components/ui';
 import { settingsMoments } from '../invoicing';
 import { db } from '../db';
@@ -164,6 +164,14 @@ export default function Contacts() {
   const [q, setQ] = useFilter('contacts.q', '', hashParam('q'));
   const [type, setType] = useFilter('contacts.type', '');
   const [edit, setEdit] = useState<Draft | null>(null);
+  // lien direct vers une fiche (#/contacts?ouvrir=id), par exemple depuis l'avertissement Peppol d'une facture
+  const [toOpen, setToOpen] = useState(hashParam('ouvrir'));
+  useEffect(() => {
+    if (!toOpen || !contacts.length) return;
+    const c = contacts.find((x) => x.id === toOpen);
+    if (c) setEdit(c);
+    setToOpen(null);
+  }, [toOpen, contacts]);
   const [tag, setTag] = useFilter('contacts.tag', '');
   const [folder, setFolder] = useFilter('contacts.folder', '');
   const allTags = Array.from(new Set(contacts.flatMap((c) => c.tags || []))).sort();

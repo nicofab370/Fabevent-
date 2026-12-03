@@ -42,3 +42,35 @@ export async function reassignOwner(ids: string[], from: OwnerFrom, to: string |
   }
   return moved;
 }
+
+/** lots après le déplacement vers un dépôt : chaque propriétaire garde ses pièces (pur, testable) */
+export function moveLots(lots: StockLot[], depotId: string): StockLot[] {
+  return mergeLots(lots.map((l) => ({ ...l, depotId })));
+}
+
+/**
+ * Déplacer tout le stock des articles choisis vers un dépôt (le propriétaire de chaque pièce ne change pas) ;
+ * le dépôt devient aussi leur dépôt de base. Renvoie le nombre de pièces déplacées.
+ */
+export async function moveToDepot(ids: string[], depotId: string): Promise<number> {
+  const s = await getSettings();
+  const depots = s.depots?.length ? s.depots : [{ id: 'main', name: 'Dépôt' }];
+  let moved = 0;
+  for (const id of ids) {
+    const e = (await db.equipment.get(id)) as Equipment | undefined;
+    if (!e) continue;
+    if (e.trackSerials) {
+      const units = (await db.units.where('equipmentId').equals(id).toArray()).filter((u) => (u.depotId || depots[0].id) !== depotId);
+      for (const u of units) { await save(db.units, { ...u, depotId }); if (u.status === 'ok') moved++; }
+      if (e.homeDepotId !== depotId) await save(db.equipment, { ...e, homeDepotId: depotId });
+      continue;
+    }
+    const before = lotsOf(e, depots);
+    const n = before.filter((l) => l.depotId !== depotId).reduce((a, l) => a + l.qty, 0);
+    if (!n && e.homeDepotId === depotId) continue;
+    const r = fromLots(moveLots(before, depotId), depots);
+    await save(db.equipment, { ...e, quantity: r.quantity, stock: r.stock, lots: r.lots, homeDepotId: depotId });
+    moved += n;
+  }
+  return moved;
+}

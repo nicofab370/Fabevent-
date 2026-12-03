@@ -16,25 +16,60 @@ function countryCode(v?: string, fallback = 'BE'): string {
   return COUNTRIES[t.toLowerCase()] || fallback;
 }
 
-function endpoint(peppolId?: string): { scheme: string; id: string } | null {
-  if (!peppolId) return null;
-  const m = peppolId.trim().match(/^(\d{4}):(.+)$/);
-  return m ? { scheme: m[1], id: m[2].replace(/\s/g, '') } : null;
+/**
+ * Identifiant Peppol utilisable, quelle que soit la façon dont il a été tapé :
+ *  - « 0208:0123456789 » tel quel ;
+ *  - « BE0123456789 », « BE 0123.456.789 », « 0123456789 » ou « 123456789 » → 0208 (numéro d'entreprise belge) ;
+ *  - 14 chiffres → 0009 (SIRET, France) ;
+ *  - rien de tapé : déduit du numéro de TVA belge (en Belgique, l'identifiant Peppol est 0208 + le numéro d'entreprise).
+ */
+export function normalizePeppolId(peppolId?: string, vatNumber?: string): string | undefined {
+  const raw = (peppolId || '').trim();
+  const m = raw.match(/^(\d{4})\s*:\s*(.+)$/);
+  if (m) return `${m[1]}:${m[2].replace(/[\s.]/g, '')}`;
+  const be = (v: string) => {
+    const t = v.replace(/[\s.\-/]/g, '').toUpperCase();
+    const d = t.match(/^(?:BE)?(\d{9,10})$/);
+    return d ? '0208:' + d[1].padStart(10, '0') : undefined;
+  };
+  if (raw) {
+    const t = raw.replace(/[\s.\-]/g, '');
+    if (/^\d{14}$/.test(t)) return '0009:' + t;
+    return be(raw);
+  }
+  return vatNumber ? be(vatNumber) : undefined;
 }
 
-export function peppolProblems(doc: Doc): string[] {
+function endpoint(peppolId?: string, vatNumber?: string): { scheme: string; id: string } | null {
+  const v = normalizePeppolId(peppolId, vatNumber);
+  const m = v?.match(/^(\d{4}):(.+)$/);
+  return m ? { scheme: m[1], id: m[2] } : null;
+}
+
+export type PeppolIssue = { text: string; where: 'company' | 'client' | 'project' };
+
+/** Informations manquantes pour Peppol, avec l'endroit où les remplir (lien dans la fenêtre d'avertissement) */
+export function peppolIssues(doc: Doc): PeppolIssue[] {
   const s = doc.snapshot;
-  const out: string[] = [];
-  if (!endpoint(s.company.peppolId)) out.push("Ton identifiant Peppol (Paramètres → Ma société), ex. 0208:0123456789");
-  if (!s.company.vatNumber) out.push('Ton numéro de TVA (Paramètres)');
-  if (!s.client) out.push('Un client sur le projet');
-  else if (!endpoint(s.client.peppolId)) out.push(`L'identifiant Peppol du client « ${s.client.company} » (fiche contact)`);
-  if (s.vatRegime === 'autoliquidation' && !s.client?.vatNumber) out.push('Le numéro de TVA du client (obligatoire en autoliquidation)');
+  const out: PeppolIssue[] = [];
+  if (!endpoint(s.company.peppolId, s.company.vatNumber)) out.push({ where: 'company', text: s.company.peppolId
+    ? `Ton identifiant Peppol « ${s.company.peppolId} » n'est pas reconnu (Paramètres → Ma société), ex. 0208:0123456789`
+    : "Ton identifiant Peppol (Paramètres → Ma société), ex. 0208:0123456789, ou ton numéro de TVA belge" });
+  if (!s.company.vatNumber) out.push({ where: 'company', text: 'Ton numéro de TVA (Paramètres)' });
+  if (!s.client) out.push({ where: 'project', text: 'Un client sur le projet' });
+  else if (!endpoint(s.client.peppolId, s.client.vatNumber)) out.push({ where: 'client', text: s.client.peppolId
+    ? `L'identifiant Peppol « ${s.client.peppolId} » du client « ${s.client.company} » n'est pas reconnu (Contacts → fiche du client), ex. 0208:0123456789`
+    : `L'identifiant Peppol ou le numéro de TVA du CLIENT « ${s.client.company} » (Contacts → fiche du client ; ce n'est pas ton identifiant des Paramètres). Un particulier sans numéro de TVA ne reçoit pas de facture Peppol.` });
+  if (s.vatRegime === 'autoliquidation' && !s.client?.vatNumber) out.push({ where: s.client ? 'client' : 'project', text: 'Le numéro de TVA du client (obligatoire en autoliquidation)' });
   return out;
 }
 
+export function peppolProblems(doc: Doc): string[] {
+  return peppolIssues(doc).map((i) => i.text);
+}
+
 function party(p: { name: string; peppolId?: string; vatNumber?: string; street?: string; city?: string; postalCode?: string; country: string }) {
-  const ep = endpoint(p.peppolId);
+  const ep = endpoint(p.peppolId, p.vatNumber);
   return `<cac:Party>
       ${ep ? `<cbc:EndpointID schemeID="${esc(ep.scheme)}">${esc(ep.id)}</cbc:EndpointID>` : ''}
       <cac:PostalAddress>
@@ -178,4 +213,22 @@ ${allowances.map((a) => `  <cac:AllowanceCharge>
 ${xmlLines}
 </${root}>
 `.replace(/\n\s*\n/g, '\n');
+}
+
+/**
+ * Identifiants à jour pour l'export : un identifiant Peppol ou un numéro de TVA ajouté après la création de la
+ * facture (fiche du client, Paramètres) est repris ; les montants et le reste du document restent figés.
+ */
+export function withLiveIds(doc: Doc, company: Pick<CompanyInfo, 'peppolId' | 'vatNumber'>, client?: Pick<Contact, 'peppolId' | 'vatNumber'>): Doc {
+  const s = doc.snapshot;
+  const pick = (live?: string, frozen?: string, liveVat?: string, frozenVat?: string) =>
+    endpoint(frozen, frozenVat) ? frozen : endpoint(live, liveVat) ? live : frozen;
+  return {
+    ...doc,
+    snapshot: {
+      ...s,
+      company: { ...s.company, vatNumber: s.company.vatNumber || company.vatNumber, peppolId: pick(company.peppolId, s.company.peppolId, company.vatNumber, s.company.vatNumber) },
+      client: s.client && client ? { ...s.client, vatNumber: s.client.vatNumber || client.vatNumber, peppolId: pick(client.peppolId, s.client.peppolId, client.vatNumber, s.client.vatNumber) } : s.client,
+    },
+  };
 }
