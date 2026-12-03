@@ -92,7 +92,16 @@ async function call(action: string, body?: unknown, params: Record<string, strin
   });
   if (r.status === 401) throw Object.assign(new Error('Connexion requise'), { auth: true });
   // base supprimée du serveur : la copie de cet appareil est effacée (rien n'est renvoyé au serveur)
-  if (r.status === 410) { void import('./serverAuth').then((m) => m.baseDeletedOnServer().then((moved) => { if (!moved) reloadApp(); })); throw new Error('Cette base a été supprimée du serveur.'); }
+  if (r.status === 410) {
+    // une seule fois : plus aucune synchronisation de cette base ; rechargement (écran de connexion / accueil du
+    // compte) seulement si l'application était ouverte, jamais en boucle
+    if (!gone) {
+      gone = true;
+      const onLogin = !!document.querySelector('.login-bg, .boot');
+      void import('./serverAuth').then((m) => m.baseDeletedOnServer().then((moved) => { if (!moved && !onLogin) reloadApp(); }));
+    }
+    throw Object.assign(new Error('Cette base a été supprimée du serveur.'), { gone: true });
+  }
   if (r.status === 403) throw new Error('ce compte (sous-traitant) ne synchronise pas toute la base');
   // envoi refusé : cette copie appartient à une ancienne base du même nom
   if (r.status === 409) { const j = await r.json().catch(() => ({})); if (j.error === 'gen') throw Object.assign(new Error('Base recréée sur le serveur'), { gen: String(j.gen || '') }); }
@@ -206,8 +215,11 @@ export function schedule(ms = 0) {
   timer = window.setTimeout(() => { syncNow().catch(() => {}); }, ms);
 }
 
+/** base supprimée du serveur (réponse 410) : plus aucune synchronisation dans cette page */
+let gone = false;
+
 export async function syncNow(): Promise<SyncState> {
-  if (!syncEnabled()) { emit({ status: 'off', message: undefined }); return state; }
+  if (!syncEnabled() || gone) { emit({ status: 'off', message: undefined }); return state; }
   if (!navigator.onLine) { emit({ status: 'offline' }); return state; }
   if (running) return state;
   running = true;
