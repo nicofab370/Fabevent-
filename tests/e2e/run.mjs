@@ -2495,7 +2495,7 @@ if (hasPhp) {
   for (const f of ['_fabevent.php', 'auth.php', 'sync.php', 'mail.php', 'public.php']) cpSync(join('server', f), join(root, 'api', f));
   const OUTBOX = mkdtempSync(join(tmpdir(), 'fabmail-'));
   const DATA = mkdtempSync(join(tmpdir(), 'fabdata-'));
-  const SPORT = PORT + 700;
+  const SPORT = PORT + 1000; // jamais 5060-5061 (ports refusés par Chrome)
   const php = spawn('php', ['-S', `127.0.0.1:${SPORT}`, '-t', root], {
     env: { ...process.env, FABEVENT_DATA: DATA, FABEVENT_MAIL_OUTBOX: OUTBOX }, stdio: 'ignore',
   });

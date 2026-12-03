@@ -163,9 +163,12 @@ await step('le code injecté reste visible comme du texte (rien n’est avalé)'
 
 await step('intégré dans un cadre d’un autre site (clickjacking) : FabEvent refuse de s’afficher', async () => {
   const p2 = await ctx.newPage();
-  await p2.route('http://autre-site.invalid/', (r) => r.fulfill({ contentType: 'text/html', body: `<iframe src="${U}" width="800" height="600"></iframe>` }));
-  await p2.goto('http://autre-site.invalid/');
-  const f = p2.frames().find((x) => x.url().startsWith(U));
+  // page d'un autre site (autre origine : 127.0.0.1 au lieu de localhost) qui intègre FabEvent dans un cadre
+  const other = `http://127.0.0.1:${PORT}/piege.html`;
+  await p2.route(other, (r) => r.fulfill({ contentType: 'text/html', body: `<iframe src="${U}" width="800" height="600"></iframe>` }));
+  await p2.goto(other);
+  await p2.waitForTimeout(2500);
+  const f = p2.frames().find((x) => x !== p2.mainFrame());
   expect(f, 'cadre non chargé');
   await f.waitForLoadState('load'); await p2.waitForTimeout(1500);
   expect(await f.locator('.layout').count() === 0, 'l’application s’affiche dans le cadre');

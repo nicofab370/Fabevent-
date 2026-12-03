@@ -192,6 +192,14 @@ table.list input, table.list select { padding: 4px 6px; }
   .cal .ev { font-size: 11px; }
 }
 
+/* petit téléphone (320 px) : la barre du haut tient sur une ligne */
+@media screen and (max-width: 380px) {
+  .topbar { padding: 8px 10px; gap: 4px; }
+  .topbar .tb-tools { gap: 4px; }
+  .topbar .tb-tools > button, .topbar .bell-btn, .topbar .tb-back, .topbar .tb-menu { padding: 6px 7px; }
+  .topbar .brand { min-width: 0; overflow: hidden; white-space: nowrap; font-size: 15px; }
+}
+
 @media print {
   .sidebar, .topbar, .side-backdrop, .no-print { display: none !important; }
   body { background: #fff; }
@@ -803,6 +811,7 @@ tr.post-open td:first-child { box-shadow: inset 4px 0 0 #d97706; }
 .cf-actions { display: flex; flex-wrap: wrap; gap: 2px 10px; }
 .cf-actions button { display: inline-flex; align-items: center; gap: 4px; padding: 2px 4px; min-height: 0; font-size: 12px; font-weight: 500; color: var(--muted); }
 .cf-actions button:hover { color: var(--accent); }
+@media screen and (pointer: coarse), screen and (max-width: 820px) { .cf-actions button { min-height: 36px; padding: 4px 6px; } }
 .contact-field .quick-add-list li span.muted { font-size: 12px; }
 .cost-unit { margin-left: 3px; font-size: 12px; }
 .cost-help { margin: -4px 0 4px; font-size: 12px; }

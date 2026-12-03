@@ -11,7 +11,7 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
 
-const PORT = 4800 + Math.floor(Math.random() * 500);
+const PORT = 5100 + Math.floor(Math.random() * 500); // jamais 5060-5061 (ports refusés par Chrome)
 const U = `http://localhost:${PORT}/`;
 const server = spawn('npx', ['vite', 'preview', '--port', String(PORT), '--strictPort'], { stdio: 'ignore' });
 for (let i = 0; i < 60; i++) {

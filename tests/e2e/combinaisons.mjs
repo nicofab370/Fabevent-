@@ -183,15 +183,21 @@ for (const [name, opts, tactile] of [['téléphone', PHONE, true], ['ordinateur'
   });
 }
 
+/** déplie chaque groupe du menu (par position : le texte d'un groupe contient parfois un compteur) */
+async function openGroups(p) {
+  const btns = p.locator('.sidebar .nav-group-btn');
+  for (let i = 0; i < await btns.count(); i++) {
+    const b = btns.nth(i);
+    if (!(await b.isDisabled()) && (await b.getAttribute('aria-expanded')) !== 'true') await b.click();
+  }
+}
+
 console.log('\n— menus, rechargements, navigation —');
 await step('Ordinateur : chaque groupe du menu se déplie, chaque entrée ouvre sa page', async () => {
   const s = await open(DESK);
   const p = s.page;
   const before = problems.length;
-  for (const g of await p.locator('.sidebar .nav-group-btn').allInnerTexts()) {
-    const btn = p.locator('.sidebar .nav-group-btn', { hasText: g.trim() }).first();
-    if (!(await btn.isDisabled()) && (await btn.getAttribute('aria-expanded')) !== 'true') await btn.click();
-  }
+  await openGroups(p);
   const links = await p.locator('.sidebar nav a').evaluateAll((as) => as.map((a) => a.getAttribute('href')));
   expect(links.length >= 20, `toutes les entrées visibles (${links.length})`);
   for (const h of links) {
@@ -209,10 +215,7 @@ await step('Téléphone : le menu s’ouvre, chaque entrée ouvre sa page et le 
   const p = s.page;
   await p.click('.tb-menu');
   await p.waitForSelector('.sidebar.open');
-  for (const g of await p.locator('.sidebar .nav-group-btn').allInnerTexts()) {
-    const btn = p.locator('.sidebar .nav-group-btn', { hasText: g.trim() }).first();
-    if (!(await btn.isDisabled()) && (await btn.getAttribute('aria-expanded')) !== 'true') await btn.click();
-  }
+  await openGroups(p);
   const links = await p.locator('.sidebar nav a').evaluateAll((as) => as.map((a) => a.getAttribute('href')));
   await p.click('.side-backdrop');
   const before = problems.length;
@@ -224,8 +227,7 @@ await step('Téléphone : le menu s’ouvre, chaque entrée ouvre sa page et le 
       await p.locator('.sidebar .nav-group', { has: p.locator(`a[href="${h}"]`) }).locator('.nav-group-btn').click().catch(() => {});
     }
     if (!(await a.isVisible())) {
-      const grp = await p.locator('.sidebar .nav-group-btn').allInnerTexts();
-      for (const g of grp) { const b = p.locator('.sidebar .nav-group-btn', { hasText: g.trim() }).first(); if (!(await b.isDisabled()) && (await b.getAttribute('aria-expanded')) !== 'true') await b.click(); }
+      await openGroups(p);
     }
     await a.click();
     await p.waitForTimeout(400);

@@ -108,9 +108,11 @@ export default function SubrentTab({ d }: { d: ProjectData }) {
                   <td><strong>{o.supplier}</strong></td>
                   <td>{o.lines.map((l, i) => <div key={i} style={{ fontSize: 12 }}>{l.function} — {l.person} · {l.qty}{!l.final && <span className="badge st-option" style={{ marginLeft: 4 }}>provisoire</span>}</div>)}</td>
                   <td className="n">{money(o.total)}</td>
-                  <td style={{ whiteSpace: 'nowrap' }}>
-                    <button className="secondary small" onClick={() => printHrOrder(d, o)}>Bon de commande</button>{' '}
-                    <button className="secondary small" onClick={() => setMailOrder(o)}>Envoyer par email</button>
+                  <td>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                      <button className="secondary small" onClick={() => printHrOrder(d, o)}>Bon de commande</button>
+                      <button className="secondary small" onClick={() => setMailOrder(o)}>Envoyer par email</button>
+                    </div>
                   </td>
                 </tr>
               ))}
