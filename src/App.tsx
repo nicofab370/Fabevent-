@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { useAlerts } from './alerts';
+import { alertBadges, useAlerts } from './alerts';
+import type { Badge } from './alerts';
 import { hasUsers, logout, useUserState } from './auth';
 import { Login } from './components/Login';
 import { GlobalSearch } from './components/GlobalSearch';
@@ -97,6 +98,17 @@ const onPath = (path: string, to: string) => (to === '/' ? path === '/' : path =
 const OPEN_KEY = 'fabevent.menuOpen';
 const readOpen = (): string[] => { try { return JSON.parse(localStorage.getItem(OPEN_KEY) || '[]'); } catch { return []; } };
 
+/** En haut de la page ouverte depuis une bulle du menu : ce que compte le nombre */
+function BadgeExplain({ b }: { b?: Badge }) {
+  if (!b || b.n <= 0) return null;
+  return (
+    <div className="info badge-explain" role="note">
+      <span className="nav-badge">{b.n}</span>
+      <div><strong>{b.text}</strong><br /><span className="muted">{b.detail}</span></div>
+    </div>
+  );
+}
+
 /** Retour à la page précédente (dans FabEvent) */
 function BackButton() {
   const nav = useNavigate();
@@ -130,15 +142,8 @@ export default function App() {
   const role = me?.role;
   const appSettings = useSettings();
   setCustomRoles(appSettings.customRoles, me);
-  /** badge d'alerte par entrée du menu */
-  const badge: Record<string, [number, string]> = {
-    '/penuries': [alerts.penuries, 'manques réels de matériel à venir'],
-    '/comptabilite': [alerts.enRetard, 'factures en retard de paiement'],
-    '/maintenance': [alerts.controles, 'contrôles périodiques à faire dans les 30 jours'],
-    '/attribution': [alerts.postes, 'postes à venir sans technicien'],
-    '/taches': [alerts.taches, 'tâches en retard'],
-    '/bons-de-commande': [alerts.bons, 'bons de commande à approuver'],
-  };
+  /** bulle d'alerte par entrée du menu : le nombre et ce qu'il compte */
+  const badge = alertBadges(alerts);
   // devis accepté en ligne avec des options choisies : les lignes passent en « non optionnelles » (facturées), une seule fois
   const pendingOpts = useLiveQuery(() => db.docs.filter((d) => d.type === 'devis' && d.status === 'accepte' && (d.acceptedOptions || []).length > 0 && !d.optionsApplied).toArray(), []) || [];
   useEffect(() => {
@@ -192,7 +197,7 @@ export default function App() {
             const link = ([to, label, icon]: NavItem, sub?: boolean) => (
               <NavLink key={to} to={to} end={to === '/'} className={sub ? 'nav-sub' : undefined} onClick={() => setMenu(false)}>
                 <Icon name={icon} />{role === 'subcontractor' && to === '/attribution' ? 'Mon planning' : label}
-                {badge[to]?.[0] > 0 && <span className="nav-badge" title={badge[to][1]}>{badge[to][0]}</span>}
+                {badge[to]?.n > 0 && <span className="nav-badge" title={badge[to].text} aria-label={badge[to].text}>{badge[to].n}</span>}
               </NavLink>
             );
             const entries = NAV.map((x) => (isGroup(x) ? ([x[0], x[1], x[2].filter(([to]) => allowed(to))] as [string, IconName, NavItem[]]) : x)).filter((x) => (isGroup(x) ? x[2].length > 0 : allowed(x[0])));
@@ -205,12 +210,13 @@ export default function App() {
               if (items.length === 1) return link(items[0]);
               const here = items.some(([to]) => onPath(loc.pathname, to));
               const open = here || openGroups.includes(title);
-              const alerts = items.reduce((n, [to]) => n + (badge[to]?.[0] || 0), 0);
+              const inside = items.filter(([to]) => badge[to]?.n > 0).map(([to]) => badge[to].text);
+              const alerts = items.reduce((n, [to]) => n + (badge[to]?.n || 0), 0);
               return (
                 <div key={title} className={'nav-group' + (open ? ' open' : '') + (here ? ' here' : '')}>
                   <button type="button" className="nav-group-btn" aria-expanded={open} onClick={() => toggleGroup(title)} disabled={here} title={here ? undefined : open ? 'Replier' : 'Déplier'}>
                     <Icon name={icon} />{title}
-                    {!open && alerts > 0 && <span className="nav-badge">{alerts}</span>}
+                    {!open && alerts > 0 && <span className="nav-badge" title={inside.join('\n')} aria-label={inside.join(', ')}>{alerts}</span>}
                     <Icon name={open ? 'chevron-down' : 'chevron-right'} />
                   </button>
                   {open && <div className="nav-items">{items.map((it) => link(it, true))}</div>}
@@ -238,6 +244,7 @@ export default function App() {
       </div>
       <main className="main">
         <OpenTabs />
+        <BadgeExplain b={Object.entries(badge).find(([to]) => onPath(loc.pathname, to))?.[1]} />
         {role && role !== 'admin' && !pathAllowed(loc.pathname, role) ? <Navigate to={roleHome(role)} replace /> : null}
         <Routes>
           <Route path="/" element={<Dashboard />} />

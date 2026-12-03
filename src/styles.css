@@ -1242,3 +1242,7 @@ label.file-btn { display: inline-flex; align-items: center; gap: 6px; cursor: po
 .peppol-issues { padding-left: 18px; margin: 0 0 12px; }
 .peppol-issues li { margin-bottom: 10px; line-height: 1.4; }
 .peppol-issues a { font-weight: 600; }
+
+/* bandeau en haut d'une page ouverte depuis une bulle du menu : ce que compte le nombre */
+.badge-explain { display: flex; gap: 10px; align-items: flex-start; border-left: 3px solid var(--danger, #dc2626); }
+.badge-explain .nav-badge { flex: none; margin-top: 1px; background: var(--danger, #dc2626); color: #fff; border-radius: 99px; font-size: 11px; line-height: 1; padding: 3px 6px; font-weight: 700; }

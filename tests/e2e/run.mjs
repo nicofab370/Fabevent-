@@ -158,6 +158,28 @@ await step('Démo : chargement et tableau de bord', async () => {
   expect(stats.includes('documents du personnel à renouveler'), 'alerte document du personnel attendue');
 });
 
+await step('Menu : chaque bulle dit ce qu\'elle compte, et la page ouverte l\'explique', async () => {
+  await page.goto(U + '#/');
+  await page.waitForSelector('.sidebar nav');
+  const groups = page.locator('.sidebar .nav-group-btn .nav-badge');
+  for (let i = 0; i < await groups.count(); i++) expect(((await groups.nth(i).getAttribute('title')) || '').length > 5, 'bulle de sous-menu expliquée');
+  // déplie les sous-menus pour voir les bulles des pages
+  for (let i = 0; i < 20; i++) { const b = page.locator('.sidebar .nav-group:not(.open) .nav-group-btn').first(); if (!await b.count()) break; await b.click(); }
+  const bubbles = page.locator('.sidebar nav a .nav-badge');
+  const n = await bubbles.count();
+  expect(n > 0, 'au moins une bulle dans la démo');
+  for (let i = 0; i < n; i++) {
+    const b = bubbles.nth(i);
+    const nb = (await b.innerText()).trim();
+    const label = (await b.getAttribute('aria-label')) || '';
+    expect(label.startsWith(nb + ' ') || label.includes(' + '), `bulle ${nb} expliquée : « ${label} »`);
+    await b.click();
+    await page.locator('.badge-explain', { hasText: label }).waitFor({ timeout: 5000 });
+    const banner = await page.locator('.badge-explain').innerText();
+    expect(banner.includes(nb) && banner.length > label.length + 20, `bandeau en haut de la page (${label}) : ${JSON.stringify(banner)}`);
+  }
+});
+
 await step('Dépôts v2 : disponibilité tous dépôts confondus, propriétaire et ses dates, où aller chercher', async () => {
   // plus de transfert proposé : la disponibilité compte Liège et Namur ensemble
   await openProject('Festival des Lumières');
