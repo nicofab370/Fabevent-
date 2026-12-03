@@ -1117,7 +1117,7 @@ await step('Export CSV et modification groupée des prix', async () => {
   await page.click('text=Modifier en groupe…');
   await page.locator('.modal .field', { hasText: 'Variation des prix' }).locator('input').fill('20');
   await page.click('.modal button[type=submit]');
-  await page.waitForTimeout(1200);
+  await page.waitForSelector('.modal', { state: 'detached', timeout: 6000 });
   expect(before.startsWith('5,00') && (await price('Micro Shure SM58')).startsWith('6,00'), `prix 5 € → 6 € (+20 %) (${before} → ${await price('Micro Shure SM58')})`);
 });
 await step('Modification groupée : infos communes pré-remplies, seules les infos modifiées sont appliquées', async () => {
@@ -1137,13 +1137,31 @@ await step('Modification groupée : infos communes pré-remplies, seules les inf
   expect(await m.locator('input[aria-label="Modifier : Emplacement dépôt"]').isChecked(), 'case cochée en modifiant');
   expect((await m.locator('.form-actions').innerText()).includes('2 modification(s)'), 'compte des modifications');
   await m.locator('button[type=submit]').click();
-  await page.waitForTimeout(1200);
+  await page.waitForSelector('.modal', { state: 'detached', timeout: 6000 });
   await row('Câble XLR 5 m').locator('td').nth(1).click();
   await page.waitForTimeout(400);
   const fiche = await page.locator('main').innerText();
   expect(fiche.includes('Bac câbles B2'), 'emplacement appliqué');
   await go('materiel');
   expect(/Câblage/.test(await row('Câble XLR 5 m').innerText()), 'catégorie inchangée');
+});
+await step('Modification groupée : changer de dépôt (stock déplacé) et de propriétaire, résultat affiché', async () => {
+  await go('materiel');
+  const row = (n) => page.locator('table.list tr:not(.kit-child)', { hasText: n });
+  for (const n of ['Amplificateur LA4X', 'Boîte de direct DI passive']) await row(n).locator('input[type=checkbox]').check();
+  await page.click('text=Modifier en groupe…');
+  const m = page.locator('.modal');
+  await m.locator('select[aria-label="Déplacer vers le dépôt"]').selectOption({ label: 'Dépôt Namur' });
+  await m.locator('select[aria-label="Nouveau propriétaire"]').selectOption({ index: 2 });
+  await m.locator('button[type=submit]').click();
+  const msg = await m.locator('.avail.ok').innerText({ timeout: 4000 });
+  expect(/pièce\(s\) déplacée\(s\) vers Dépôt Namur/.test(msg) && /pièce\(s\) passent à/.test(msg), `résultat affiché (${msg})`);
+  await page.waitForSelector('.modal', { state: 'detached', timeout: 6000 });
+  await row('Amplificateur LA4X').locator('td').nth(1).click();
+  await page.waitForTimeout(500);
+  const fiche = await page.locator('main').innerText();
+  expect(fiche.includes('Dépôt Namur') && !/Dépôt Liège/.test(fiche.split('N° de série')[1] || ''), 'unités numérotées au nouveau dépôt');
+  await resetDemo();
 });
 console.log('\n  — lot 3 : relecture du manuel Rentman —');
 const statusOf = async (name) => { await openProject(name); return field('Statut').locator('select').first().inputValue(); };

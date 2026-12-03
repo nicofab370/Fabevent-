@@ -7,11 +7,11 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { DOC_CSS, DocRender } from '../components/DocRender';
 import { Modal, PageHead } from '../components/ui';
 import { setStatusDeep } from '../documents';
-import { db } from '../db';
+import { db, getSettings } from '../db';
 import { createDocument } from '../documents';
 import type { Doc, DocStatus, SnapshotSub } from '../types';
 import { DOC_LABELS, DOC_STATUS_LABELS, INVOICE_TYPES } from '../types';
-import { buildUbl, peppolProblems } from '../ubl';
+import { buildUbl, peppolProblems, withLiveIds } from '../ubl';
 import { download, fmtDate, fmtRange, money, orderedSubprojects, parseNumber, save, subKey } from '../utils';
 import { newToken, quoteLink, quotePasswordFor } from '../mailer';
 import { Icon } from '../components/Icon';
@@ -81,10 +81,14 @@ export default function DocumentView() {
     [keys[i], keys[j]] = [keys[j], keys[i]];
     await save(db.docs, { ...doc, subOrder: keys });
   };
-  const exportPeppol = () => {
-    const problems = peppolProblems(doc);
-    if (problems.length && !confirm('Informations manquantes pour Peppol :\n- ' + problems.join('\n- ') + '\n\nLe document a été figé sans elles. Corrige-les puis génère une nouvelle facture, ou télécharge quand même ?')) return;
-    download(`${doc.number}.xml`, buildUbl(doc), 'application/xml');
+  const exportPeppol = async () => {
+    // identifiants à jour (fiche du client, Paramètres), même s'ils ont été ajoutés après la création de la facture
+    const st = await getSettings();
+    const cl = doc.snapshot.client?.id ? await db.contacts.get(doc.snapshot.client.id) : undefined;
+    const d = withLiveIds(doc, st.company, cl);
+    const problems = peppolProblems(d);
+    if (problems.length && !confirm('Informations manquantes pour Peppol :\n- ' + problems.join('\n- ') + '\n\nComplète-les puis réessaie (inutile de refaire la facture), ou télécharge quand même ?')) return;
+    download(`${doc.number}.xml`, buildUbl(d), 'application/xml');
   };
   const makeCreditNote = async () => {
     const answer = prompt(`Montant HT à créditer (laisser vide = avoir total de ${doc.snapshot.totalHT.toFixed(2)} €)`, '');
@@ -106,8 +110,10 @@ export default function DocumentView() {
   const attachments = async (): Promise<Attachment[]> => {
     const list = [await makePdf()];
     // facture : le XML Peppol (UBL) est joint s'il est complet
-    const st = await db.settings.get('main');
-    if (isInvoice && st?.attachUbl !== false && !peppolProblems(doc).length) list.push({ name: `${doc.number}.xml`, type: 'application/xml', blob: new Blob([buildUbl(doc)], { type: 'application/xml' }) });
+    const st = await getSettings();
+    const cl = doc.snapshot.client?.id ? await db.contacts.get(doc.snapshot.client.id) : undefined;
+    const d = withLiveIds(doc, st.company, cl);
+    if (isInvoice && st.attachUbl !== false && !peppolProblems(d).length) list.push({ name: `${doc.number}.xml`, type: 'application/xml', blob: new Blob([buildUbl(d)], { type: 'application/xml' }) });
     return list;
   };
   /** client : « Bonjour Madame Dupont » (formule d'appel + nom), sinon « Madame, Monsieur » ; jamais le prénom seul */
