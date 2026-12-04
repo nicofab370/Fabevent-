@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { db, nextNumber } from '../db';
 import { fetchPlan, stockLots } from '../lots';
 import type { Equipment, SerialUnit, Transfer } from '../types';
@@ -53,6 +54,7 @@ export function RegroupModal({ projectId, label, lines, end, equipment, units, d
         <div className="info" style={{ marginBottom: 10 }}>
           Déjà regroupé : {mine.map((t) => (
             <span key={t.id} style={{ marginRight: 10 }}>{t.lines.map((l) => `${l.qty} ${eqMap.get(l.equipmentId)?.name || '?'}`).join(', ')} depuis {depotName(t.fromDepotId)} le {fmtDate(t.start)}{' '}
+              <Link to={`/transferts/${t.id}/liste`} onClick={onClose}>liste à scanner</Link>{' '}
               <button type="button" className="ghost small" onClick={() => patch(db.transfers, t.id, { status: 'annule' })} aria-label="Annuler ce regroupement"><Icon name="x" /></button></span>
           ))}
         </div>

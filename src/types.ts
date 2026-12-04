@@ -295,7 +295,12 @@ export interface Transfer extends Base {
   end?: string;
   status: TransferStatus;
   /** unitIds : unités choisies (articles sérialisés), rangées au dépôt d'arrivée quand le transfert définitif est effectué */
-  lines: { equipmentId: ID; qty: number; unitIds?: ID[] }[];
+  lines: { equipmentId: ID; qty: number; unitIds?: ID[];
+    /** liste à scanner : comptés au départ (chargement) et au retour à sa place, n° de série scannés */
+    outQty?: number; inQty?: number; outSerials?: string[]; inSerials?: string[] }[];
+  /** liste à scanner : étape affichée, pertes déjà déclarées */
+  checkPhase?: 'sortie' | 'retour';
+  lostSent?: string[];
   /** transfert définitif effectué : le stock a été déplacé (stock propre des dépôts, unités choisies) */
   applied?: boolean;
   projectId?: ID;

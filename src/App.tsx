@@ -28,7 +28,7 @@ import Labels from './pages/Labels';
 import Templates from './pages/Templates';
 import Transfers from './pages/Transfers';
 import Warehouse from './pages/Warehouse';
-import FreeChecklists, { FreeChecklistPage, ProjectChecklist } from './pages/Checklist';
+import FreeChecklists, { FreeChecklistPage, ProjectChecklist, TransferChecklist } from './pages/Checklist';
 import ProjectDetail from './pages/ProjectDetail';
 import Projects from './pages/Projects';
 import SettingsPage from './pages/Settings';
@@ -291,6 +291,7 @@ export default function App() {
           <Route path="/souslocations/:id" element={<SubrentalDetail />} />
           <Route path="/maintenance" element={<Maintenance />} />
           <Route path="/transferts" element={<Transfers />} />
+          <Route path="/transferts/:id/liste" element={<TransferChecklist />} />
           <Route path="/modeles" element={<Templates />} />
           <Route path="/etiquettes" element={<Labels />} />
           <Route path="/inventaire" element={<Inventory />} />

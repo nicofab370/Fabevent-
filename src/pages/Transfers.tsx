@@ -1,6 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { DOC_CSS } from '../components/DocRender';
 import { Empty, Field, Modal, NumInput, PageHead, useSettings } from '../components/ui';
 import { useAvailability } from '../data';
@@ -79,6 +79,7 @@ export default function Transfers() {
 
 function TransferModal({ initial, onClose }: { initial: Partial<Transfer>; onClose: () => void }) {
   const av = useAvailability();
+  const nav = useNavigate();
   const settings = useSettings();
   const [t, setT] = useState(initial);
   const [temporary, setTemporary] = useState(!!initial.end || !initial.id);
@@ -196,6 +197,7 @@ function TransferModal({ initial, onClose }: { initial: Partial<Transfer>; onClo
             await db.transfers.delete(t.id!); onClose();
           }}>Supprimer</button>}
           <button type="button" className="secondary" onClick={print} disabled={!lines.length}>Bon de transfert</button>
+          {t.id && <button type="button" className="secondary" onClick={() => nav(`/transferts/${t.id}/liste`)} disabled={!lines.length}><Icon name="scan" />Liste à scanner</button>}
           <button type="button" className="secondary" onClick={onClose}>Annuler</button>
           <button type="submit">Enregistrer</button>
         </div>

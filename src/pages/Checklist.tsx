@@ -9,7 +9,7 @@ import { addExtraCode, contentsText, findByCode, setUnitState, unitState, type C
 import { useAvailability } from '../data';
 import { db, nextNumber } from '../db';
 import { importFile, rowsFromText, type ImportedList } from '../importList';
-import type { Equipment, EquipmentLine, FreeChecklist, FreeLine, Project, SerialUnit, Subproject } from '../types';
+import type { Equipment, EquipmentLine, FreeChecklist, FreeLine, Project, SerialUnit, Subproject, Transfer } from '../types';
 import { fmtDate, fold, isFixedKit, isVirtualKit, nowIso, patch, save, uid } from '../utils';
 import { RepairModal } from './Maintenance';
 import { ItemSheet, beep } from './Inventory';
@@ -81,6 +81,10 @@ interface ChecklistSource {
   addExtra?: (equipmentId: string, n: number, serial?: string) => Promise<void>;
   /** une ligne de plus sur une ligne existante */
   bumpQty: (key: string, n: number) => Promise<void>;
+  /** noms des deux étapes (par défaut Sortie / Retour) */
+  phaseNames?: { sortie: string; retour: string };
+  /** ne pas indiquer dans quel dépôt prendre chaque ligne (liste de regroupement : on est déjà au bon dépôt) */
+  noWhere?: boolean;
   /** actions en plus dans le menu ⋯ */
   menuExtra?: { label: string; run: () => void; icon?: IconName }[];
   /** checklist libre : modifier les lignes et la liste */
@@ -108,6 +112,7 @@ interface Flash { ok: boolean; msg: string; actions?: { label: string; run: () =
 interface Ask { title: string; body?: ReactNode; qty?: { def: number; max?: number }; okLabel: string; onOk: (n: number) => void | Promise<void> }
 
 function ChecklistView({ src }: { src: ChecklistSource }) {
+  const phName = (p: Phase) => src.phaseNames?.[p] || (p === 'sortie' ? 'Sortie' : 'Retour');
   const av = useAvailability();
   const [code, setCode] = useState('');
   const [camera, setCamera] = useState(false);
@@ -254,7 +259,7 @@ function ChecklistView({ src }: { src: ChecklistSource }) {
         return false;
       }
       await src.setSerials(line.key, ph, [...serials, unit.serial]);
-      say({ ok: true, msg: `${ph === 'sortie' ? 'Sortie' : 'Retour'} : ${name} — ${serials.length + 1}/${t}${fixNote}${contentNote}` });
+      say({ ok: true, msg: `${phName(ph)} : ${name} — ${serials.length + 1}/${t}${fixNote}${contentNote}` });
       return true;
     }
     // vrac (ou étiquette de l'article lui-même)
@@ -269,14 +274,14 @@ function ChecklistView({ src }: { src: ChecklistSource }) {
     }
     if (perScan || isSerial(line)) {
       await setN(line, cur + 1);
-      say({ ok: true, msg: `${ph === 'sortie' ? 'Sortie' : 'Retour'} : ${eq.name} — ${cur + 1}/${t}${contentNote}${isSerial(line) ? ' (étiquette de l\'article : scanne plutôt chaque unité)' : ''}` });
+      say({ ok: true, msg: `${phName(ph)} : ${eq.name} — ${cur + 1}/${t}${contentNote}${isSerial(line) ? ' (étiquette de l\'article : scanne plutôt chaque unité)' : ''}` });
       inputRef.current?.focus();
       return true;
     }
     beep(true);
     setAsk({
       title: `${eq.name} — reste ${t - cur} à ${ph === 'sortie' ? 'sortir' : 'rentrer'}`, qty: { def: t - cur, max: t - cur }, okLabel: ph === 'sortie' ? 'Valider la sortie' : 'Valider le retour',
-      onOk: async (n) => { await setN(line, cur + n); say({ ok: true, msg: `${ph === 'sortie' ? 'Sortie' : 'Retour'} : ${eq.name} — ${cur + n}/${t}${contentNote}` }); },
+      onOk: async (n) => { await setN(line, cur + n); say({ ok: true, msg: `${phName(ph)} : ${eq.name} — ${cur + n}/${t}${contentNote}` }); },
     });
     return true;
   };
@@ -358,7 +363,7 @@ function ChecklistView({ src }: { src: ChecklistSource }) {
           <div className="cl-title">{kid && <Icon name="corner" className="muted" />}<span className="cl-q">{kit ? l.qty : t}×</span> <strong>{l.name}</strong>
             {kit && <span className="tag small">KIT · {kidsOf(l).filter(lineDone).length}/{kidsOf(l).length}</span>}
             {l.extra && <span className="tag small">en plus</span>}</div>
-          {ph === 'sortie' && whereText(l) && <div className="cl-meta cl-where"><Icon name="home" />{whereText(l)}</div>}
+          {ph === 'sortie' && !src.noWhere && whereText(l) && <div className="cl-meta cl-where"><Icon name="home" />{whereText(l)}</div>}
           {(l.code || l.location || l.remark) && <div className="cl-meta">{l.code}{l.location && <span className="loc"><Icon name="pin" />{l.location}</span>}{l.remark && <span>{(l.code || l.location) ? ' · ' : ''}{l.remark}</span>}</div>}
           {l.contents && <div className="cl-meta cl-contents"><Icon name="corner" />avec : {l.contents}</div>}
           {serial && !kit && (
@@ -449,11 +454,22 @@ function ChecklistView({ src }: { src: ChecklistSource }) {
           equipment={av.equipment} units={av.units} depots={av.depots} transfers={av.transfers} onClose={() => setRegroup(false)} />
       )}
       {src.subtitle && <div className="info">{src.subtitle}</div>}
+      {(() => {
+        // regroupements de ce projet : leur propre liste à scanner (chargement au dépôt d'origine)
+        const regs = src.projectId ? av.transfers.filter((t) => t.projectId === src.projectId && t.status !== 'annule' && t.toDepotId === av.mainDepot) : [];
+        return regs.length > 0 && (
+          <div className="info no-print cl-regroup">
+            <Icon name="home" />Regroupé chez moi : {regs.map((t, i) => <span key={t.id}>{i > 0 && ' · '}<Link to={`/transferts/${t.id}/liste`}>liste à scanner {t.number} ({depotName(t.fromDepotId)}, {t.lines.reduce((a, l) => a + l.qty, 0)} pièces)</Link></span>)}
+          </div>
+        );
+      })()}
       <div className="card checklist-scan">
         <div className="cl-phrow">
           <div className="seg cl-phase" role="group" aria-label="Phase">
-            <button type="button" aria-pressed={ph === 'sortie'} onClick={() => { src.setPhase('sortie'); setFlash(null); setAsk(null); setFilter('all'); }}><Icon name="arrow-up" />Sortie</button>
-            <button type="button" aria-pressed={ph === 'retour'} onClick={() => { src.setPhase('retour'); setFlash(null); setAsk(null); setFilter('all'); }}><Icon name="arrow-down" />Retour</button>
+            <button type="button" aria-pressed={ph === 'sortie'} onClick={() => { src.setPhase('sortie'); setFlash(null); setAsk(null); setFilter('all'); }}>
+              <Icon name="arrow-up" />{phName('sortie')}</button>
+            <button type="button" aria-pressed={ph === 'retour'} onClick={() => { src.setPhase('retour'); setFlash(null); setAsk(null); setFilter('all'); }}>
+              <Icon name="arrow-down" />{phName('retour')}</button>
           </div>
           <button type="button" className={infoMode ? '' : 'secondary'} aria-pressed={infoMode} title="Scanner un code pour voir sa fiche, sans rien compter" onClick={() => { setInfoMode(!infoMode); inputRef.current?.focus(); }}><Icon name="info" />Infos</button>
         </div>
@@ -832,6 +848,53 @@ export function ProjectChecklist() {
     bumpQty: async (key, n) => { const l = await db.lines.get(key); if (l) await patch(db.lines, key, { qty: l.qty + n }); },
   };
   return <><div className="no-print" style={{ marginBottom: 6 }}><StatusBadge status={sp.status} /></div><ChecklistView src={src} /></>;
+}
+
+/* ---------- Source : transfert (regroupement chez moi) ---------- */
+
+/**
+ * Liste à scanner d'un transfert, comme une sortie de matériel : on scanne au chargement dans le dépôt d'origine,
+ * puis, pour un regroupement, au moment où le matériel repart à sa place.
+ */
+export function TransferChecklist() {
+  const { id } = useParams();
+  const t = useLiveQuery(() => db.transfers.get(id!), [id]);
+  const av = useAvailability();
+  const project = useLiveQuery(() => (t?.projectId ? db.projects.get(t.projectId) : undefined), [t?.projectId]);
+  const categories = useLiveQuery(() => db.categories.toArray(), []) || [];
+  if (!t) return <p>Chargement…</p>;
+  const catName = new Map(categories.map((c) => [c.id, categoryLabel(categories, c.id)]));
+  const eqMap = new Map(av.equipment.map((e) => [e.id, e]));
+  const depotName = (d: string) => av.depots.find((x) => x.id === d)?.name || 'Dépôt';
+  const setLine = (key: string, c: Partial<Transfer['lines'][number]>) => db.transaction('rw', db.transfers, async () => {
+    const f = await db.transfers.get(t.id);
+    if (f) await patch(db.transfers, t.id, { lines: f.lines.map((l, i) => (String(i) === key ? { ...l, ...c } : l)) });
+  });
+  const regroup = !!t.projectId && !!t.end;
+  const src: ChecklistSource = {
+    title: `${regroup ? 'Regroupement' : 'Transfert'} ${t.number} : ${depotName(t.fromDepotId)} → ${depotName(t.toDepotId)}`,
+    subtitle: [t.end ? `${fmtDate(t.start)} → ${fmtDate(t.end)}` : `le ${fmtDate(t.start)} (définitif)`, project ? `${project.number} ${project.name}` : '', t.notes || ''].filter(Boolean).join(' · '),
+    backTo: project ? { to: '/projets/' + project.id, label: 'Projet' } : { to: '/transferts', label: 'Transferts' },
+    label: `Transfert ${t.number}`,
+    noWhere: true,
+    phaseNames: { sortie: `Chargement à ${depotName(t.fromDepotId)}`, retour: t.end ? `Retour à ${depotName(t.fromDepotId)}` : `Arrivée à ${depotName(t.toDepotId)}` },
+    phase: t.checkPhase || 'sortie',
+    setPhase: (p) => patch(db.transfers, t.id, { checkPhase: p }),
+    lines: t.lines.map((l, i) => {
+      const e = eqMap.get(l.equipmentId);
+      return {
+        key: String(i), name: e?.name || '?', code: e?.code, equipmentId: l.equipmentId, qty: l.qty, out: l.outQty || 0, back: l.inQty || 0,
+        outSerials: l.outSerials || [], inSerials: l.inSerials || [], cat: (e?.categoryId && catName.get(e.categoryId)) || 'Matériel',
+        location: e?.location, contents: contentsText(e) || undefined,
+      };
+    }),
+    lostSent: t.lostSent || [],
+    addLostSent: async (keys) => { const f = await db.transfers.get(t.id); await patch(db.transfers, t.id, { lostSent: [...(f?.lostSent || []), ...keys] }); },
+    setCount: (key, ph, n) => setLine(key, ph === 'sortie' ? { outQty: Math.max(0, n) } : { inQty: Math.max(0, n) }),
+    setSerials: (key, ph, serials) => setLine(key, ph === 'sortie' ? { outSerials: serials, outQty: serials.length } : { inSerials: serials, inQty: serials.length }),
+    bumpQty: (key, n) => setLine(key, { qty: (t.lines[+key]?.qty || 0) + n }),
+  };
+  return <ChecklistView src={src} />;
 }
 
 /* ---------- Source : checklist libre (bon importé) ---------- */
