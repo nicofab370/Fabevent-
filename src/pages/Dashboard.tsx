@@ -5,6 +5,7 @@ import { allTasks } from '../tasks';
 import type { Doc } from '../types';
 import { Link, useNavigate } from 'react-router-dom';
 import { Empty, PageHead, StatusBadge } from '../components/ui';
+import { useUser } from '../auth';
 import { currentWorkspace, db, switchWorkspace } from '../db';
 import { DEMO_WORKSPACE } from '../demo';
 import { DOC_LABELS, DOC_STATUS_LABELS, INVOICE_TYPES } from '../types';
@@ -136,6 +137,7 @@ export default function Dashboard() {
   const [boards, setBoards] = useState<Board[]>(loadBoards);
   const [active, setActive] = useState(0);
   const [editing, setEditing] = useState(false);
+  const me = useUser();
   const saveBoards = (b: Board[]) => { setBoards(b); try { localStorage.setItem(boardsKey(), JSON.stringify(b)); } catch { /* sans stockage */ } };
   const projects = useLiveQuery(() => db.projects.toArray(), []) || [];
   const subs = useLiveQuery(() => db.subprojects.toArray(), []) || [];
@@ -168,15 +170,15 @@ export default function Dashboard() {
   const widgets: Record<WidgetId, () => ReactNode> = {
     stats: () => (
       <div className="stats">
-        <div className="stat"><b>{upcoming.length}</b><span>prestations dans les 30 j</span></div>
-        <div className="stat"><b>{pendingQuotes}</b><span>demandes et devis en attente</span></div>
-        <div className="stat" onClick={() => nav('/penuries')} style={{ cursor: 'pointer' }}><b style={{ color: firmShort ? 'var(--danger)' : undefined }}>{conflicts.length}</b><span>manques de matériel{conflicts.length ? ` (${firmShort} réels)` : ''}</span></div>
-        <div className="stat" onClick={() => nav('/attribution')} style={{ cursor: 'pointer' }}><b style={{ color: unstaffed.length ? 'var(--danger)' : undefined }}>{unstaffed.length}</b><span>postes à pourvoir</span></div>
-        <div className="stat" onClick={() => nav('/maintenance')} style={{ cursor: 'pointer' }}><b style={{ color: dueInspections ? 'var(--danger)' : undefined }}>{dueInspections}</b><span>contrôles à faire (30 j)</span></div>
-        <div className="stat" onClick={() => nav('/maintenance')} style={{ cursor: 'pointer' }}><b>{openRepairs}</b><span>réparations en cours</span></div>
-        {expiringDocs > 0 && <div className="stat" onClick={() => nav('/equipe')} style={{ cursor: 'pointer' }}><b style={{ color: 'var(--danger)' }}>{expiringDocs}</b><span>documents du personnel à renouveler</span></div>}
-        <div className="stat" onClick={() => nav('/comptabilite')} style={{ cursor: 'pointer' }}><b style={{ color: overdue.length ? 'var(--danger)' : undefined }}>{overdue.length}</b><span>factures échues</span></div>
-        <div className="stat" onClick={() => nav('/souslocations')} style={{ cursor: 'pointer' }}><b>{pendingSubrentals}</b><span>sous-locations à confirmer</span></div>
+        <div className="stat"><i className="stat-ico c-blue" aria-hidden="true"><Icon name="calendar" /></i><b>{upcoming.length}</b><span>prestations dans les 30 j</span></div>
+        <div className="stat"><i className="stat-ico c-violet" aria-hidden="true"><Icon name="file" /></i><b>{pendingQuotes}</b><span>demandes et devis en attente</span></div>
+        <div className="stat" onClick={() => nav('/penuries')} style={{ cursor: 'pointer' }}><i className="stat-ico c-red" aria-hidden="true"><Icon name="warning" /></i><b style={{ color: firmShort ? 'var(--danger)' : undefined }}>{conflicts.length}</b><span>manques de matériel{conflicts.length ? ` (${firmShort} réels)` : ''}</span></div>
+        <div className="stat" onClick={() => nav('/attribution')} style={{ cursor: 'pointer' }}><i className="stat-ico c-orange" aria-hidden="true"><Icon name="user-check" /></i><b style={{ color: unstaffed.length ? 'var(--danger)' : undefined }}>{unstaffed.length}</b><span>postes à pourvoir</span></div>
+        <div className="stat" onClick={() => nav('/maintenance')} style={{ cursor: 'pointer' }}><i className="stat-ico c-teal" aria-hidden="true"><Icon name="checklist" /></i><b style={{ color: dueInspections ? 'var(--danger)' : undefined }}>{dueInspections}</b><span>contrôles à faire (30 j)</span></div>
+        <div className="stat" onClick={() => nav('/maintenance')} style={{ cursor: 'pointer' }}><i className="stat-ico c-grey" aria-hidden="true"><Icon name="wrench" /></i><b>{openRepairs}</b><span>réparations en cours</span></div>
+        {expiringDocs > 0 && <div className="stat" onClick={() => nav('/equipe')} style={{ cursor: 'pointer' }}><i className="stat-ico c-pink" aria-hidden="true"><Icon name="user" /></i><b style={{ color: 'var(--danger)' }}>{expiringDocs}</b><span>documents du personnel à renouveler</span></div>}
+        <div className="stat" onClick={() => nav('/comptabilite')} style={{ cursor: 'pointer' }}><i className="stat-ico c-red" aria-hidden="true"><Icon name="receipt" /></i><b style={{ color: overdue.length ? 'var(--danger)' : undefined }}>{overdue.length}</b><span>factures échues</span></div>
+        <div className="stat" onClick={() => nav('/souslocations')} style={{ cursor: 'pointer' }}><i className="stat-ico c-green" aria-hidden="true"><Icon name="swap" /></i><b>{pendingSubrentals}</b><span>sous-locations à confirmer</span></div>
       </div>
 
     ),
@@ -247,7 +249,7 @@ export default function Dashboard() {
   const move = (i: number, dir: -1 | 1) => { const w = [...board.widgets]; const j = i + dir; if (j < 0 || j >= w.length) return; [w[i], w[j]] = [w[j], w[i]]; saveBoards(boards.map((b, k) => (k === active ? { ...b, widgets: w } : b))); };
   return (
     <>
-      <PageHead title="Tableau de bord">
+      <PageHead title="Tableau de bord" subtitle={`${me?.id && me.name ? `Bonjour ${me.name.split(' ')[0]} · ` : ''}${new Date().toLocaleDateString('fr-BE', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}`}>
         <button className="secondary" onClick={() => setEditing(!editing)}>{editing ? 'Terminer' : 'Ajuster la mise en page'}</button>
         <button onClick={() => nav('/projets')}>Projets</button>
       </PageHead>

@@ -54,10 +54,10 @@ export function Empty({ children }: { children: ReactNode }) {
   return <div className="empty">{children}</div>;
 }
 
-export function PageHead({ title, children }: { title: string; children?: ReactNode }) {
+export function PageHead({ title, subtitle, children }: { title: string; subtitle?: string; children?: ReactNode }) {
   return (
     <div className="page-head">
-      <h1>{title}</h1>
+      {subtitle ? <div className="page-title"><h1>{title}</h1><p className="page-sub">{subtitle}</p></div> : <h1>{title}</h1>}
       <div className="actions">{children}</div>
     </div>
   );

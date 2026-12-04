@@ -1,7 +1,7 @@
 {
   "name": "fabevent",
   "private": true,
-"version": "88",
+  "version": "90",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -19,6 +19,7 @@
     "test:securite": "vitest run tests/unit/securite.test.ts && npm run build && node tests/e2e/xss.mjs"
   },
   "dependencies": {
+    "@fontsource-variable/inter": "^5.3.0",
     "dexie": "^4.4.7",
     "dexie-react-hooks": "^4.4.0",
     "html2canvas-pro": "^1.6.4",

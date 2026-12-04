@@ -206,7 +206,7 @@ export function Login() {
   return (
     <div className="login-bg">
       <form className="card login-card" onSubmit={mfa ? submitMfa : submit}>
-        <h1 style={{ margin: '0 0 4px' }}>Fab<span style={{ color: 'var(--accent, #d97706)' }}>Event</span></h1>
+        <h1 style={{ margin: '0 0 4px' }}>Fab<span style={{ color: 'var(--accent)' }}>Event</span></h1>
         <p className="muted" style={{ marginTop: 0 }}>
           {srv === undefined ? 'Vérification du serveur FabEvent…'
             : mfa ? `Saisis le code à 6 chiffres de ton application d’authentification (${mfa.email}).`

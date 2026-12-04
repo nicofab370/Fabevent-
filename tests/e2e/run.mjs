@@ -1372,7 +1372,7 @@ await step('Entrepôt : une salle en attente n’apparaît qu’une fois prête 
 
 await step('Champ en liste déroulante : colonne et filtre des projets', async () => {
   await go('projets');
-  expect((await page.locator('table.list thead').innerText()).includes('Probabilité'), 'colonne affichée');
+  expect((await page.locator('table.list thead').first().innerText()).includes('Probabilité'), 'colonne affichée');
   await page.locator('.toolbar select', { has: page.locator('option', { hasText: 'Probabilité : tous' }) }).selectOption('Forte');
   await page.waitForTimeout(200);
   const rows = await page.locator('table.list tbody tr').allInnerTexts();
