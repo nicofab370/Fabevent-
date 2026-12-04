@@ -1396,10 +1396,10 @@ label.file-btn { display: inline-flex; align-items: center; gap: 6px; cursor: po
 .dash-w > .card > h2:first-child .tabs.inline { border-bottom: 0; margin: 0 0 0 8px; }
 .dash-w > .card > h2:first-child .tabs.inline button { color: rgba(255,255,255,.75); border-bottom-color: transparent; }
 .dash-w > .card > h2:first-child .tabs.inline button.on { color: #fff; border-bottom-color: #fff; }
-/* groupes (sous-projets, groupes de matériel) : titre en couleur, sans liseré sur le côté */
-.sub-head { background: var(--soft); border-radius: var(--radius) var(--radius) 0 0; }
+/* groupes (sous-projets, groupes de matériel, groupes de projets) : en-tête légèrement teinté, sans liseré sur le côté */
+.sub-head { background: var(--accent-soft); border-bottom-color: color-mix(in srgb, var(--accent) 18%, var(--border)); border-radius: var(--radius) var(--radius) 0 0; }
 .sub-head > :first-child, .sub-head h3 { color: var(--accent-text); }
-.eq-group-head { border-bottom-width: 1px; }
+.eq-group-head { border-bottom: 0; background: color-mix(in srgb, #a25ddc 11%, var(--panel)); border-radius: var(--radius-sm); padding: 5px 10px; }
 .eq-group-head strong, .eq-group-head h3 { color: #7a3fc0; }
 /* tableaux : fines séparations verticales entre colonnes */
 table.list th + th, table.list td + td { border-left: 1px solid color-mix(in srgb, var(--border) 70%, transparent); }
@@ -1508,7 +1508,8 @@ table.list td > .badge:is(.st-demande, .st-brouillon, .st-execute, .st-option, .
 .pgroup-toggle:hover { background: transparent !important; }
 .pgroup-toggle .ico { width: 18px; height: 18px; }
 .pgroup-n { color: var(--muted); font-size: 12.5px; font-weight: 500; }
-.pgroup .table-wrap { border: 1px solid var(--border); border-top: 2px solid var(--g); border-radius: 8px; }
+.pgroup .table-wrap { border: 1px solid var(--border); border-radius: 8px; }
+.pgroup-table thead th { background: color-mix(in srgb, var(--g) 10%, var(--panel)); }
 .pgroup-table th:first-child, .pgroup-table th:last-child { border-radius: 0; }
 .pgroup-table tr.click:hover td:first-child { box-shadow: none; }
 
