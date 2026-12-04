@@ -47,8 +47,28 @@ async function newContext() {
 function expect(cond, msg) { if (!cond) throw new Error(msg); }
 /** E2E_ONLY="mot1|mot2" : ne lance que les scénarios dont le nom contient l'un de ces mots (plus le chargement de la démo) */
 const ONLY = process.env.E2E_ONLY ? new RegExp(process.env.E2E_ONLY, 'i') : null;
+/** nombre de scénarios du fichier (hors chargement de la démo et console), pour répartir les parties */
+const TOTAL_STEPS = (readFileSync(new URL(import.meta.url), 'utf8').match(/^\s*await step\('(?!Démo : chargement|Aucune erreur dans la console)/gm) || []).length;
+/** on ne coupe que devant un scénario qui repart d'une démo neuve (ses premières lignes rouvrent ou réinitialisent la démo) */
+const freshStart = (fn) => /newContext\(\)|openDemo\(\)|resetDemo\(\)/.test(String(fn).split('\n').slice(0, 4).join('\n'));
+/**
+ * E2E_SHARD="k/n" : ne lance que la k-ième des n parties (blocs de scénarios qui se suivent, plus le chargement de la démo
+ * et la vérification de la console) — pour lancer les parties en parallèle (tests/e2e/parallele.mjs).
+ * Les coupures se font seulement devant un scénario qui repart d'une démo neuve (il ne dépend pas des précédents).
+ */
+const SHARD = /^(\d+)\/(\d+)$/.exec(process.env.E2E_SHARD || '');
+const ALWAYS = /^Démo : chargement|^Aucune erreur dans la console/;
+let stepIndex = -1;
+let shardNow = 1;
 async function step(name, fn) {
-  if (ONLY && !ONLY.test(name) && !/^Démo : chargement/.test(name)) return;
+  if (ONLY && !ONLY.test(name) && !ALWAYS.test(name)) return;
+  if (SHARD && !ALWAYS.test(name)) {
+    stepIndex++;
+    const n = +SHARD[2];
+    // passe à la partie suivante au premier point de coupure atteint après sa part des scénarios
+    if (shardNow < n && freshStart(fn) && stepIndex >= Math.round((TOTAL_STEPS * shardNow) / n)) shardNow++;
+    if (shardNow !== +SHARD[1]) return;
+  }
   try {
     await fn();
     results.push({ name, ok: true });
@@ -2099,6 +2119,15 @@ await step('Équipement : saisie rapide « 12 sm58 » + Entrée, quantité, flè
   await qa.press('Enter');
   await page.waitForTimeout(400);
   expect(await scene.locator('tr', { hasText: 'Micro Shure SM58' }).locator('input').first().inputValue() === '12', '12 micros ajoutés en une saisie');
+  // la liste défile jusqu'à l'article ajouté et l'éclaire un instant
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await qa.fill('1 rallonge');
+  await qa.press('Enter');
+  const added = page.locator('tr.line-added').first();
+  await added.waitFor({ timeout: 3000 });
+  await page.waitForTimeout(700);
+  const inView = await added.evaluate((el) => { const r = el.getBoundingClientRect(); return r.top >= 0 && r.bottom <= window.innerHeight; });
+  expect(inView, 'ligne ajoutée amenée à l\'écran : ' + (await added.innerText()).slice(0, 60));
   await scene.locator('input[aria-label="Quantité à ajouter"]').fill('5');
   await qa.fill('xlr');
   await qa.press('ArrowDown');
@@ -3417,6 +3446,24 @@ await step('Comptes et rôles : verrouillage, admin, entrepôt (sans les prix), 
   expect(!jobs.includes('€') && (jobs.includes('Mes horaires') || jobs.includes('Aucun job prévu')), 'ses jobs (ou aucun), sans prix : ' + jobs.slice(0, 80));
   await go('planning');
   expect(await page.locator('.cal, .calendar, main').count() >= 1, 'planning visible');
+  // son profil : sa fiche technicien (téléphone…) modifiable, fenêtre sur toute la page (pas enfermée dans la barre du haut)
+  await page.click('.acct-btn');
+  await page.click('.acct-menu button:has-text("Mon profil")');
+  await page.waitForSelector('.modal input[aria-label="Téléphone"]');
+  const box = await page.locator('.modal-bg').boundingBox();
+  expect(box && box.height > 600, 'fenêtre du profil sur toute la page (' + JSON.stringify(box) + ')');
+  expect(/ma fiche technicien/i.test(await page.locator('.modal').innerText()), 'rubrique Ma fiche technicien');
+  expect(await page.locator('.modal input[aria-label*="Tarif"], .modal input[aria-label*="tarif"]').count() === 0, 'jamais ses tarifs');
+  await page.fill('.modal input[aria-label="Téléphone"]', '+32 470 99 88 77');
+  await page.fill('.modal input[aria-label="Ville"]', 'Namur');
+  await page.click('.modal button:text-is("Enregistrer")');
+  await page.waitForSelector('.modal .avail.ok');
+  await page.click('.modal button:text-is("Fermer")');
+  await page.click('.acct-btn');
+  await page.click('.acct-menu button:has-text("Mon profil")');
+  await page.waitForSelector('.modal input[aria-label="Téléphone"]');
+  expect(await page.inputValue('.modal input[aria-label="Téléphone"]') === '+32 470 99 88 77' && await page.inputValue('.modal input[aria-label="Ville"]') === 'Namur', 'fiche technicien enregistrée');
+  await page.click('.modal button:text-is("Fermer")');
 });
 
 await step('MFA (TOTP) : activation par QR + code à 6 chiffres obligatoire à chaque connexion', async () => {
@@ -3708,6 +3755,72 @@ await step('Kits : type d’article simple / kit virtuel / kit fixe (caisse mont
   await page.waitForSelector('.modal', { state: 'detached' });
   const row = page.locator('table.list tbody tr', { hasText: 'Caisse micros test' });
   expect((await row.innerText()).includes('Kit fixe'), 'badge « Kit fixe » dans le catalogue');
+});
+
+await step('Kit fixe dans un projet : son contenu (bloqué dans les caisses) n’est pas compté en manque ni « en réparation »', async () => {
+  await resetDemo();
+  await go('projets');
+  await page.evaluate(async () => {
+    const open = () => new Promise((r) => { const q = indexedDB.open('fabevent_' + (localStorage.getItem('fabevent.workspace') || 'principal')); q.onsuccess = () => r(q.result); });
+    const d = await open();
+    const t = new Date().toISOString();
+    const put = (e) => new Promise((r) => { const tx = d.transaction('equipment', 'readwrite'); tx.objectStore('equipment').put(e); tx.oncomplete = r; });
+    const base = { createdAt: t, updatedAt: t, category: 'Lumière', dailyPrice: 10, isKit: false, kitItems: [] };
+    await put({ ...base, id: 'eq-fresnel-t', name: 'Fresnel test 1kW', quantity: 12 });
+    await put({ ...base, id: 'eq-kitfresnel-t', name: 'Kit Fresnel test', quantity: 2, isKit: true, kitType: 'fixe', kitCheck: true, kitItems: [{ equipmentId: 'eq-fresnel-t', qty: 6 }] });
+  });
+  await page.reload();
+  await page.waitForSelector('.sidebar nav');
+  await openProject('Conférence annuelle');
+  await tab('Équipement');
+  const scene = page.locator('.sub', { hasText: 'Salle plénière' }).locator('.eq-group[data-group="Scène"]');
+  const qa = scene.locator('input[aria-label="Ajouter un article"]');
+  await qa.fill('2 kit fresnel test');
+  await qa.press('Enter');
+  await page.waitForTimeout(600);
+  const kitRow = scene.locator('tr', { hasText: 'Kit Fresnel test' }).first();
+  await kitRow.waitFor({ timeout: 3000 }).catch(() => {});
+  expect(await kitRow.count() === 1, 'kit ajouté : ' + (await scene.innerText()).replace(/\s+/g, ' ').slice(0, 300));
+  const part = scene.locator('tr', { hasText: 'Fresnel test 1kW' }).first();
+  await part.waitFor({ timeout: 3000 });
+  const txt = await part.innerText();
+  expect(!txt.includes('manque') && !txt.includes('réparation'), 'contenu de la caisse : ni « manque » ni « réparation / transfert » (' + txt.replace(/\s+/g, ' ').slice(0, 90) + ')');
+  expect(txt.includes('dans la caisse'), 'contenu signalé « dans la caisse »');
+});
+
+await step('Catégories du matériel : remanier après coup (glisser sous une autre, déplacer plusieurs, fusionner un doublon)', async () => {
+  await resetDemo();
+  const okAll = (d) => d.accept().catch(() => {});
+  page.on('dialog', okAll);
+  await go('materiel');
+  await page.click('main button:text-is("Catégories")');
+  await page.waitForSelector('.modal .cat-tree');
+  const row = (path) => page.locator(`.modal .cat-row[data-path="${path}"]`);
+  // glisser « Lumière › Effets » sur « Son »
+  await row('Lumière › Effets').locator('.cat-grip').dragTo(row('Son'));
+  await row('Son › Effets').waitFor({ timeout: 3000 }).catch(() => {});
+  expect(await row('Son › Effets').count() === 1, 'glissé sous Son : ' + (await page.locator('.modal .cat-row[data-path]').evaluateAll((r) => r.map((x) => x.dataset.path))).join(' | '));
+  expect(await row('Lumière › Effets').count() === 0, 'glissé : Effets rangé sous Son');
+  // cocher deux sous-catégories et les déplacer d'un coup sous Vidéo
+  await row('Son › Effets').locator('input[type=checkbox]').check();
+  await row('Son › Micro').locator('input[type=checkbox]').check();
+  expect((await page.locator('.modal .cat-bulk').innerText()).includes('2 cochée'), 'barre « 2 cochée(s) »');
+  const bulk = page.locator('.modal select[aria-label="Déplacer les catégories cochées dans"]');
+  expect(!(await bulk.innerText()).includes('Son › Micro'), 'on ne propose pas de ranger une catégorie dans elle-même');
+  await bulk.selectOption({ label: 'Dans : Vidéo' });
+  await page.click('.modal .cat-bulk button:text-is("Déplacer")');
+  await row('Vidéo › Micro').waitFor({ timeout: 3000 });
+  expect(await row('Vidéo › Effets').count() === 1 && await row('Son › Micro').count() === 0, 'déplacées ensemble sous Vidéo');
+  // fusionner le doublon « Son › Console » dans « Lumière › Console » : le matériel suit
+  const n = async (path) => Number(((await row(path).locator('.cat-count').innerText()).match(/\d+/) || ['0'])[0]);
+  const a = await n('Son › Console'); const b = await n('Lumière › Console');
+  await row('Son › Console').locator('input[type=checkbox]').check();
+  await bulk.selectOption({ label: 'Dans : Lumière › Console' });
+  await page.click('.modal .cat-bulk button:text-is("Fusionner dedans")');
+  await row('Son › Console').waitFor({ state: 'detached', timeout: 3000 });
+  expect(await n('Lumière › Console') === a + b, `fusion : ${a} + ${b} articles dans Lumière › Console`);
+  page.off('dialog', okAll);
+  await page.keyboard.press('Escape');
 });
 
 await step('Catalogue modifié : rien ne change tout seul dans les projets, mise à jour proposée et choisie', async () => {

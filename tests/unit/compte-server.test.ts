@@ -28,6 +28,13 @@ class Agent {
     }
     return { status: r.status, json: await r.json().catch(() => ({})) as Record<string, any> };
   }
+  async sync(action: string, body?: unknown, params = '') {
+    const r = await fetch(`${root}/sync.php?action=${action}&ws=principal${params}`, {
+      method: body ? 'POST' : 'GET', body: body ? JSON.stringify({ ws: 'principal', ...(body as object) }) : undefined,
+      headers: { 'Content-Type': 'application/json', Cookie: [...this.jar].map(([k, v]) => `${k}=${v}`).join('; ') },
+    });
+    return { status: r.status, json: await r.json().catch(() => ({})) as Record<string, any> };
+  }
   async connected() { return (await this.auth('status')).json.session === true; }
 }
 
@@ -85,5 +92,30 @@ describe.skipIf(!hasPhp)('mon compte : mot de passe et autres appareils', () => 
     expect((await tel.auth('account')).json.account).toBeNull();
     expect(await ordi.connected()).toBe(true);
     expect((await ordi.auth('account')).json.account).toMatchObject({ email: 'nico@exemple.org' });
+  });
+
+  it('ma fiche technicien : lue et modifiée par lui-même (coordonnées seulement), à relire par l’administrateur', async () => {
+    const U = '2026-12-01T10:00:00.000Z';
+    const push = await ordi.sync('push', { changes: [
+      { t: 'people', id: 'p-tech', d: { id: 'p-tech', name: 'Léa Tech', phone: '0470', email: 'lea@exemple.org', dailyRate: 300, costRate: 250, external: true, updatedAt: U }, u: U },
+      { t: 'users', id: 'u-tech', d: { id: 'u-tech', name: 'Léa', email: 'lea@exemple.org', role: 'warehouse', active: true, personId: 'p-tech', salt, passHash: hash('lea-mdp-1'), updatedAt: U }, u: U },
+    ] });
+    expect(push.json.applied).toBe(2);
+    // l'administrateur sans fiche reliée
+    expect((await ordi.auth('my_person')).status).toBe(404);
+    const lea = new Agent();
+    expect((await lea.auth('login', { email: 'lea@exemple.org', password: 'lea-mdp-1' })).status).toBe(200);
+    const got = await lea.auth('my_person');
+    expect(got.json.person).toEqual({ id: 'p-tech', name: 'Léa Tech', phone: '0470', email: 'lea@exemple.org' });   // jamais ses tarifs
+    expect((await lea.auth('my_person', { person: { email: 'pas-un-email' } })).status).toBe(400);
+    const r = await lea.auth('my_person', { person: { phone: '+32 470 11 22 33', city: 'Namur', iban: 'BE71 0961 2345 6769', costRate: 9999, dailyRate: 1 } });
+    expect(r.json).toMatchObject({ review: true, person: { phone: '+32 470 11 22 33', city: 'Namur', iban: 'BE71 0961 2345 6769' } });
+    expect(r.json.changed.sort()).toEqual(['city', 'iban', 'phone']);
+    const pull = await ordi.sync('pull', undefined, '&since=0');
+    const p = pull.json.changes.find((c: any) => c.t === 'people' && c.id === 'p-tech').d;
+    expect(p).toMatchObject({ phone: '+32 470 11 22 33', city: 'Namur', costRate: 250, dailyRate: 300 });
+    expect(p.sheetReview.prev).toEqual({ phone: '0470', city: null, iban: null });
+    // sans session : refusé
+    expect((await new Agent().auth('my_person')).status).toBe(401);
   });
 });
