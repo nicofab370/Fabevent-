@@ -12,7 +12,7 @@ import { Icon } from '../components/Icon';
 import { useFilter } from '../filterMemory';
 
 const COLORS: Record<ProjectStatus, string> = {
-  demande: '#c7d2fe', brouillon: '#e9d5ff', option: '#fde68a', confirme: '#86efac', en_cours: '#67e8f9', execute: '#a5b4fc', termine: '#d1d5db', annule: '#fecaca',
+  demande: '#e6e0ff', brouillon: '#f1e4fb', option: '#ffefcc', confirme: '#d8f3e5', en_cours: '#dcecff', execute: '#e2e3fb', termine: '#eceef2', annule: '#fde2e6',
 };
 const DOW = ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim'];
 

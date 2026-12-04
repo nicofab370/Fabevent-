@@ -16,7 +16,7 @@ export function AccountHome({ account }: { account: Account | null }) {
   return (
     <div className="login-bg account-home">
       <div className="card login-card" style={{ maxWidth: account?.superAdmin ? 760 : 460 }}>
-        <h1 style={{ margin: '0 0 4px' }}>Fab<span style={{ color: 'var(--accent, #d97706)' }}>Event</span></h1>
+        <h1 style={{ margin: '0 0 4px' }}>Fab<span style={{ color: 'var(--accent)' }}>Event</span></h1>
         <p style={{ marginTop: 0 }}>Bonjour{who ? ` ${who.split(' ')[0]}` : ''},</p>
         {account?.superAdmin ? <p className="muted">
           Tu es le super admin de ce serveur. Aucune base ne t'est attribuée pour l'instant : crée une base ci-dessous

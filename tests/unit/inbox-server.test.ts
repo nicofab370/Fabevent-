@@ -4,6 +4,7 @@ import { createServer, type Server } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { testPort } from './port';
 
 /*
  * Boîte des projets (inbox.php) : un faux serveur IMAP sert des mails ; le serveur FabEvent les relève,
@@ -11,7 +12,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
  * laisse « à classer » ce qui ne correspond à rien et ignore les expéditeurs inconnus.
  */
 const hasPhp = spawnSync('php', ['-v']).status === 0;
-const port = 6400 + Math.floor(Math.random() * 300);
+const port = testPort(6400, 300);
 const root = `http://127.0.0.1:${port}`;
 let php: ChildProcess;
 let imap: Server;

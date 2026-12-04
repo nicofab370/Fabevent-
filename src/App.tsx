@@ -5,7 +5,7 @@ import { alertBadges, useAlerts } from './alerts';
 import type { Badge } from './alerts';
 import { hasUsers, logout, useUserState } from './auth';
 import { Login } from './components/Login';
-import { GlobalSearch } from './components/GlobalSearch';
+import { GlobalSearch, openGlobalSearch } from './components/GlobalSearch';
 import { pathAllowed, roleHome, setCustomRoles } from './roles';
 import { useSettings } from './components/ui';
 import { ROLE_LABELS } from './types';
@@ -95,6 +95,8 @@ const NAV: (NavItem | [string, IconName, NavItem[]])[] = [
     ['/parametres', 'Paramètres', 'sliders'],
   ]],
 ];
+/** initiales pour l'avatar (« Nicolas Fabri » → « NF ») */
+const initials = (name = '') => name.trim().split(/\s+/).slice(0, 2).map((w) => w[0] || '').join('').toUpperCase() || '?';
 const isGroup = (x: NavItem | [string, IconName, NavItem[]]): x is [string, IconName, NavItem[]] => Array.isArray(x[2]);
 const onPath = (path: string, to: string) => (to === '/' ? path === '/' : path === to || path.startsWith(to + '/'));
 const OPEN_KEY = 'fabevent.menuOpen';
@@ -205,7 +207,7 @@ export default function App() {
             const link = ([to, label, icon]: NavItem, sub?: boolean) => (
               <NavLink key={to} to={to} end={to === '/'} className={sub ? 'nav-sub' : undefined} onClick={() => setMenu(false)}>
                 <Icon name={icon} />{role === 'subcontractor' && to === '/planning' ? 'Mon planning' : label}
-                {badge[to]?.n > 0 && <span className="nav-badge" title={badge[to].text} aria-label={badge[to].text}>{badge[to].n}</span>}
+                {badge[to]?.n > 0 && <span className="nav-badge" role="img" aria-label={badge[to].text} data-tip={badge[to].text}>{badge[to].n}</span>}
               </NavLink>
             );
             const entries = NAV.map((x) => (isGroup(x) ? ([x[0], x[1], x[2].filter(([to]) => allowed(to))] as [string, IconName, NavItem[]]) : x)).filter((x) => (isGroup(x) ? x[2].length > 0 : allowed(x[0])));
@@ -218,13 +220,14 @@ export default function App() {
               if (items.length === 1) return link(items[0]);
               const here = items.some(([to]) => onPath(loc.pathname, to));
               const open = here || openGroups.includes(title);
-              const inside = items.filter(([to]) => badge[to]?.n > 0).map(([to]) => badge[to].text);
               const alerts = items.reduce((n, [to]) => n + (badge[to]?.n || 0), 0);
+              // détail de la bulle d'un menu replié : chaque alerte avec sa page
+              const detail = items.filter(([to]) => badge[to]?.n > 0).map(([to, label]) => `• ${badge[to].text} (${label})`).join('\n');
               return (
                 <div key={title} className={'nav-group' + (open ? ' open' : '') + (here ? ' here' : '')}>
                   <button type="button" className="nav-group-btn" aria-expanded={open} onClick={() => toggleGroup(title)} disabled={here} title={here ? undefined : open ? 'Replier' : 'Déplier'}>
                     <Icon name={icon} />{title}
-                    {!open && alerts > 0 && <span className="nav-badge" title={inside.join('\n')} aria-label={inside.join(', ')}>{alerts}</span>}
+                    {!open && alerts > 0 && <span className="nav-badge" role="img" aria-label={detail.replace(/\n/g, ' ; ')} data-tip={detail}>{alerts}</span>}
                     <Icon name={open ? 'chevron-down' : 'chevron-right'} />
                   </button>
                   {open && <div className="nav-items">{items.map((it) => link(it, true))}</div>}
@@ -234,7 +237,12 @@ export default function App() {
           })()}
         </nav>
         <SyncBadge online={online} />
-        {me && anyUsers === true && <button className="side-user" onClick={async () => { showLoading(); await serverLogout(); logout(); reloadApp(); }} title="Se déconnecter">{me.name} · {ROLE_LABELS[me.role].split(' (')[0]} — se déconnecter</button>}
+        {me && anyUsers === true && (
+          <button className="side-user side-me" onClick={async () => { showLoading(); await serverLogout(); logout(); reloadApp(); }} title="Se déconnecter">
+            <span className="avatar" aria-hidden="true">{initials(me.name)}</span>
+            <span className="side-me-txt"><strong>{me.name}</strong><small>{ROLE_LABELS[me.role].split(' (')[0]} — se déconnecter</small></span>
+          </button>
+        )}
         <div className="side-version">v{APP_VERSION} · <a href={APP_PR_URL} target="_blank" rel="noreferrer">PR #{APP_PR}</a></div>
       </aside>
       {menu && <div className="side-backdrop" onClick={() => setMenu(false)} aria-hidden="true" />}
@@ -244,12 +252,17 @@ export default function App() {
         <button className="ghost tb-menu" onClick={() => setMenu(!menu)} aria-label={menu ? 'Fermer le menu' : 'Menu'} aria-expanded={menu}><Icon name={menu ? 'x' : 'menu'} /></button>
         <BackButton />
         <div className="brand">Fab<span>Event</span></div>
+        <button type="button" className="tb-search" onClick={openGlobalSearch} aria-label="Rechercher (Ctrl+K)">
+          <Icon name="search" /><span className="tb-search-ph">Rechercher un projet, du matériel, un contact…</span><kbd>Ctrl K</kbd>
+        </button>
         <div className="tb-tools">
           {role !== 'subcontractor' && <>
             <UndoButton />
             <QuickAvailability />
             <NotificationBell />
           </>}
+          {(!role || role === 'admin') && <NavLink to="/projets?nouveau=1" className="tb-create" title="Nouveau projet" aria-label="Nouveau projet"><Icon name="plus" /></NavLink>}
+          {me?.id && me.name && <span className="avatar tb-avatar" title={`${me.name} · ${ROLE_LABELS[me.role].split(' (')[0]}`} aria-hidden="true">{initials(me.name)}</span>}
         </div>
       </div>
       <main className="main">

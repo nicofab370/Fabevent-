@@ -25,8 +25,11 @@ export function GlobalSearch({ role }: { role?: import('../types').Role }) {
         setQ(''); setSel(0);
       }
     };
+    // ouverture depuis le champ de recherche de la barre du haut
+    const onOpen = () => { setOpen(true); setQ(''); setSel(0); setTimeout(() => inputRef.current?.focus(), 30); };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    window.addEventListener('fabevent:search', onOpen);
+    return () => { window.removeEventListener('keydown', onKey); window.removeEventListener('fabevent:search', onOpen); };
   }, []);
 
   const projects = useLiveQuery(() => db.projects.toArray(), []) || [];
@@ -83,3 +86,6 @@ export function GlobalSearch({ role }: { role?: import('../types').Role }) {
     </div>
   );
 }
+
+/** Ouvre la recherche globale (même fenêtre que Ctrl+K). */
+export const openGlobalSearch = () => window.dispatchEvent(new Event('fabevent:search'));
