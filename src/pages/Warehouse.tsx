@@ -1,6 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Link, useNavigate } from 'react-router-dom';
-import { Empty, PageHead, StatusBadge } from '../components/ui';
+import { Empty, PageHead, StatusBadge, Tip } from '../components/ui';
 import { db } from '../db';
 import { FIRM } from '../types';
 import { blockPeriod, fmtDate, fmtRange, save, toLocalInput } from '../utils';
@@ -25,8 +25,8 @@ export default function Warehouse() {
       <PageHead title="Entrepôt">
         <Link to="/checklists"><button className="secondary">Checklists libres (bons importés)</button></Link>
       </PageHead>
-      <div className="info">Choisis une prestation pour préparer la sortie ou pointer le retour, à la douchette ou avec la caméra du téléphone.
-        Les sous-projets confirmés apparaissent ici ; un sous-projet encore en attente apparaît dès qu'il est marqué « prête pour la préparation » (onglet Planning).</div>
+      <Tip id="entrepot">Choisis une prestation pour préparer la sortie ou pointer le retour, à la douchette ou avec la caméra du téléphone.
+        Les sous-projets confirmés apparaissent ici ; un sous-projet encore en attente apparaît dès qu'il est marqué « prête pour la préparation » (onglet Planning).</Tip>
       <label className="check-row" style={{ marginBottom: 8 }}><input type="checkbox" checked={onlyReady} onChange={(e) => setOnlyReady(e.target.checked)} /> Seulement les sous-projets prêts pour la préparation</label>
       {(() => {
         // une liste de colisage par date de départ (montage) ; à défaut : début de la période bloquée

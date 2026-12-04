@@ -1,6 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useNavigate } from 'react-router-dom';
-import { Empty, PageHead, StatusBadge } from '../components/ui';
+import { Empty, PageHead, StatusBadge, Tip } from '../components/ui';
 import { CsvButton, exportCsv } from '../components/extra';
 import { useAvailability } from '../data';
 import { db } from '../db';
@@ -70,11 +70,11 @@ export default function Shortages() {
         <CsvButton onClick={() => exportCsv('penuries', ['Article', 'Manque', 'Type', 'Projet', 'Sous-projet', 'Du', 'Au'], rows)} />
       </PageHead>
       <ConsumablesToBuy />
-      <div className="info">
+      <Tip id="penuries">
         <strong>Manque réel</strong> : même sans compter les demandes et projets en attente, le stock ne suffit pas — sous-loue, transfère ou remplace.
         <br /><strong>Concurrence entre options</strong> : le stock suffit pour les projets confirmés, mais pas pour toutes les options en même temps. Le premier projet confirmé sera servi.
         <br /><strong>Servi en priorité</strong> : projet confirmé (ou matériel réservé) ; ce sont les options qui se chevauchent avec lui qui risquent de manquer.
-      </div>
+      </Tip>
       <div className="toolbar">
         <select value={level} onChange={(e) => setLevel(e.target.value as typeof level)} style={{ width: 'auto' }}>
           <option value="">Tous les manques ({all.length})</option>

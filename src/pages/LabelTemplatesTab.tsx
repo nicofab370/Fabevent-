@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { LabelPreview, LabelTemplateForm } from '../components/LabelTemplateEditor';
 import { Icon } from '../components/Icon';
-import { useSettings } from '../components/ui';
+import { useSettings, Tip } from '../components/ui';
 import { contentsText, labelCode } from '../codes';
 import { categoryLabel } from '../categories';
 import { db, getSettings } from '../db';
@@ -93,10 +93,10 @@ export default function LabelTemplatesTab() {
 
   return (
     <>
-      <div className="info">
+      <Tip id="modeles-etiquettes">
         Un modèle = un format d'étiquette (planche A4 ou rouleau, taille) et sa mise en page. Les modèles standard se dupliquent ; les tiens se modifient librement
         (position et taille du QR ou du code-barres, police, alignements, chaque information, cadre, logo). Ils s'impriment depuis la page <Link to="/etiquettes">Étiquettes</Link>.
-      </div>
+      </Tip>
       <div className="toolbar">
         <button onClick={() => setEditing({ t: emptyTemplate(), existing: false })}>+ Nouveau modèle</button>
         <button className="secondary" onClick={() => setEditing({ t: { ...emptyTemplate(), name: 'Mon modèle libre', layout: 'libre', symbol: 'qr', symbolPos: 'gauche' }, existing: false })}>+ Modèle libre</button>

@@ -1,7 +1,7 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Fragment, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { Empty, Field, Modal, PageHead, StatusBadge } from '../components/ui';
+import { Empty, Field, Modal, PageHead, StatusBadge, Tip } from '../components/ui';
 import { CsvButton, exportCsv } from '../components/extra';
 import { db } from '../db';
 import type { Contact, Project, VenueComment, VenueInfo, VenueSpot } from '../types';
@@ -52,10 +52,10 @@ export default function Venues() {
         <CsvButton onClick={() => csv()} />
         <button onClick={() => setCreating(true)}>+ Nouveau lieu</button>
       </PageHead>
-      <div className="info">
+      <Tip id="lieux">
         Salles, hôtels, parcs… avec leurs infos pratiques (accès, électricité, contact sur place) et les commentaires laissés au fil des projets.
         La recherche porte aussi sur les commentaires (ex. « 63 A », « quai »).
-      </div>
+      </Tip>
       <div className="card">
         <div className="toolbar"><input placeholder="Rechercher un lieu, une ville, un commentaire…" value={q} onChange={(e) => setQ(e.target.value)} /></div>
         <BulkBar sel={sel} noun="lieu(x)">

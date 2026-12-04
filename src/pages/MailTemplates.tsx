@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Empty, Field, PageHead, useSettings } from '../components/ui';
+import { Empty, Field, PageHead, useSettings, Tip } from '../components/ui';
 import { db } from '../db';
 import { DEFAULT_TEMPLATES, MAIL_KINDS, MAIL_VARS, newTemplate } from '../mailer';
 import type { MailKind, MailTemplate } from '../types';
@@ -20,10 +20,10 @@ export default function MailTemplates() {
   return (
     <>
       <PageHead title="Modèles de mail">{saved && <span className="avail ok">{saved}</span>}</PageHead>
-      <div className="info">
+      <Tip id="modeles-mail">
         Un modèle par type d'envoi (ou plusieurs : « relance douce », « relance ferme »…). Le premier du type est proposé d'office dans la fenêtre d'envoi.
         On peut aussi écrire un mail puis cliquer « Enregistrer comme modèle » : les noms, dates et montants deviennent des variables.
-      </div>
+      </Tip>
       <div className="tpl-mail">
         <div className="card">
           <h2 style={{ marginTop: 0 }}>Types d'envoi</h2>

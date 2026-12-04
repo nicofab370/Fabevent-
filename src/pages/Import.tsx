@@ -4,7 +4,7 @@ import { nextUnitCode, suggestCategoryLetter } from '../codegen';
 import { ensureSerialCodes } from '../autoCodes';
 import { composeName } from '../equipmentName';
 import { ensureUnitNumbers } from '../unitNumbers';
-import { Field } from '../components/ui';
+import { Field, Tip } from '../components/ui';
 import { db, getSettings, nextNumber } from '../db';
 import type { Contact, ContactPerson, ContactType, Department, Equipment, InvoiceMoment, Person, PersonRate, ProjectStatus } from '../types';
 import { settingsMoments } from '../invoicing';
@@ -558,13 +558,13 @@ export function ImportCsv() {
   return (
     <div className="csv-import">
       <h2 style={{ margin: '18px 0 8px' }}>Importer des exports CSV de Rentman</h2>
-      <div className="info">
+      <Tip id="import-csv">
         Dans Rentman, exporte chaque liste (Équipement, Contacts, Membres du personnel, Projets) en <strong>CSV</strong>, puis importe-les ici :
         le type d'export et les colonnes sont reconnus automatiquement, tu peux corriger la correspondance avant de valider.
         Importe les contacts avant les projets pour que les clients et leurs interlocuteurs soient reliés.
         Les lignes répétées sont regroupées : une ligne par numéro de série (matériel), par personne de contact (contacts) ou par tarif (équipe).
         Une fiche déjà présente (même code, même nom ou même numéro) n'est pas recréée ; pour le matériel, la référence sert d'identifiant unique et permet de mettre à jour les articles existants.
-      </div>
+      </Tip>
       <div className="card">
         <div className="form">
           <Field label="Que veux-tu importer ?">

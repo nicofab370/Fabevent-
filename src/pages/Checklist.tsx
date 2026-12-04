@@ -2,7 +2,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { unitNo } from '../unitNumbers';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { Empty, Field, Modal, PageHead, StatusBadge, useSettings } from '../components/ui';
+import { Empty, Field, Modal, PageHead, StatusBadge, useSettings, Tip } from '../components/ui';
 import { findShelf, floorName, placeRank } from '../plans';
 import { Scanner } from '../components/Scanner';
 import { addExtraCode, contentsText, findByCode, setUnitState, unitState, type CodeHit } from '../codes';
@@ -1113,10 +1113,10 @@ export default function FreeChecklists() {
         <button className="secondary" onClick={() => setPaste(true)}>Coller du texte</button>
         <button onClick={async () => { const c = await save(db.checklists, { title: 'Nouvelle checklist', meta: {}, plan: [], lines: [], phase: 'sortie' }); nav('/checklists/' + c.id); }}>+ Nouvelle checklist</button>
       </PageHead>
-      <div className="info">
+      <Tip id="checklists">
         Pour les jobs hors FabEvent : importe un bon de préparation (PDF, Word .docx, export HTML/.doc de Rentman, .txt) et il devient une liste à cocher
         à la sortie et au retour. Les articles reconnus par leur code se scannent comme dans un projet. Les projets FabEvent ont leur checklist dans <Link to="/entrepot">Entrepôt</Link>.
-      </div>
+      </Tip>
       <label className={'drop' + (over ? ' on' : '')}
         onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
         onDrop={(e) => { e.preventDefault(); setOver(false); importFiles(e.dataTransfer.files); }}>

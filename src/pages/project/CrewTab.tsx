@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Empty, Modal, NumInput, StatusBadge, useSettings } from '../../components/ui';
+import { Empty, Modal, NumInput, StatusBadge, useSettings, Tip } from '../../components/ui';
 import { mailServer, replyAddress, sendMail, type MailServer } from '../../mailer';
 import { mailtoUrl } from '../../email';
 import { CostCell, PersonSelect, type CrewContext } from '../crewAssign';
@@ -106,10 +106,10 @@ export default function CrewTab({ d }: { d: ProjectData }) {
         <button role="tab" className={mode === 'attribution' ? 'on' : ''} onClick={() => setMode('attribution')}>2. Attribution des techniciens{open.length ? ` (${open.length} à pourvoir)` : ''}</button>
       </div>
       {mode === 'postes' ? (
-        <div className="info">
+        <Tip id="projet-postes">
           Prévois d'abord les <strong>postes</strong> dont le projet a besoin (fonction, nombre, créneau, tarif client) et le transport.
           Les techniciens s'attribuent ensuite dans l'onglet « 2. Attribution », ou pour tous les projets dans le menu <Link to="/attribution">Attribution</Link>.
-        </div>
+        </Tip>
       ) : (
       <div className="card">
         <h2>Planification du personnel</h2>

@@ -1610,3 +1610,16 @@ tr.line-added > td { animation: line-added 2s ease-out; }
 .kit-choice { display: grid; gap: 10px; margin: 12px 0; }
 .kit-choice-opt { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 10px 12px; }
 .kit-choice-opt p { margin: 2px 0 8px; font-size: 12.5px; }
+/* indications réductibles */
+.info.tip { display: flex; align-items: flex-start; gap: 8px; }
+.info.tip .tip-body { flex: 1; min-width: 0; }
+.tip-x { all: unset; cursor: pointer; flex: none; display: inline-flex; padding: 2px; border-radius: 4px; color: var(--tip-text); opacity: .55; }
+.tip-x:hover, .tip-x:focus-visible { opacity: 1; background: color-mix(in srgb, var(--tip-text) 10%, transparent); }
+.tip-x .ico { width: 14px; height: 14px; }
+.tip-min { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--muted); padding: 2px 8px; border-radius: 99px; border: 1px solid var(--border); margin: 0 0 10px; }
+.tip-min:hover, .tip-min:focus-visible { color: var(--tip-text); border-color: var(--tip-line); background: var(--tip-bg); }
+.tip-min .ico { width: 13px; height: 13px; }
+.tip-row { display: flex; align-items: flex-start; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+.tip-row > .info, .tip-row > .tip-min { flex: 1 1 260px; margin: 0; }
+.tip-row > .tip-min { flex: 0 0 auto; }
+.tip-row > button { margin-left: auto; }

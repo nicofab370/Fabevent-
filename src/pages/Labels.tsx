@@ -2,7 +2,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { unitNo } from '../unitNumbers';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Empty, NumInput, PageHead, useSettings } from '../components/ui';
+import { Empty, NumInput, PageHead, useSettings, Tip } from '../components/ui';
 import { useAvailability } from '../data';
 import { db, getSettings } from '../db';
 import { isVirtualKit, save, uid } from '../utils';
@@ -123,9 +123,9 @@ export default function Labels() {
       )}
       {tpl?.device && <LabelDevicePanel t={tpl} total={total} collect={collect} sample={sample} company={settings.company.name} logo={settings.company.logo} qrPayload={payload} />}
       {format === 'ptouch' && <PtouchPanel total={total} collect={collect} linkFor={qrLink ? payload : undefined} company={settings.company.name} />}
-      <div className="info">
+      <Tip id="etiquettes">
         Le QR code se scanne à la douchette ou à la caméra dans l'entrepôt. Les articles sans code-barres en reçoivent un automatiquement à l'impression.
-      </div>
+      </Tip>
       <div className="card label-options">
         <label className="check-row"><input type="checkbox" checked={qrLink} onChange={(e) => db.settings.get('main').then((s) => s && db.settings.put({ ...s, qrLink: e.target.checked }))} />
           QR = lien vers la fiche : scanné avec l'appareil photo de n'importe quel téléphone, il ouvre la fiche (contenu, emplacement, projet en cours). Le scanner FabEvent le lit toujours.</label>

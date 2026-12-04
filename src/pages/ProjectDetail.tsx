@@ -1,7 +1,7 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { PageHead } from '../components/ui';
+import { PageHead, Tip } from '../components/ui';
 import { appBaseUrl, db } from '../db';
 import type { ProjectStatus, Subproject } from '../types';
 import { STATUS_LABELS } from '../types';
@@ -134,8 +134,8 @@ function ProjectPage({ d }: { d: ProjectData }) {
         </div>
       )}
       {['demande', 'brouillon', 'option'].includes(project.status) && !project.isTemplate && !subs.every((x) => x.reserve || x.status === 'annule') && (
-        <div className="info">Statut « {STATUS_LABELS[project.status]} » : le matériel est décompté des disponibilités mais pas réservé ferme — un projet confirmé passera avant.
-          Il sera réservé à la confirmation (devis accepté), ou tout de suite avec « Réserver le matériel » dans l'onglet Planning.</div>
+        <Tip id="statut-attente">Statut « {STATUS_LABELS[project.status]} » : le matériel est décompté des disponibilités mais pas réservé ferme — un projet confirmé passera avant.
+          Il sera réservé à la confirmation (devis accepté), ou tout de suite avec « Réserver le matériel » dans l'onglet Planning.</Tip>
       )}
 
       <div className="tabs project-tabs">

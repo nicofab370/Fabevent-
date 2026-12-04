@@ -2,7 +2,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { DOC_CSS } from '../components/DocRender';
-import { Empty, Field, Modal, NumInput, PageHead, useSettings } from '../components/ui';
+import { Empty, Field, Modal, NumInput, PageHead, useSettings, Tip } from '../components/ui';
 import { useAvailability } from '../data';
 import { db, nextNumber } from '../db';
 import type { Transfer, TransferStatus } from '../types';
@@ -49,10 +49,10 @@ export default function Transfers() {
       <PageHead title="Transferts entre dépôts">
         <button onClick={() => setEdit({ fromDepotId: av.depots[1]?.id, toDepotId: av.depots[0].id, start: toLocalInput(new Date()), status: 'planifie', lines: [] })}>+ Nouveau transfert</button>
       </PageHead>
-      <div className="info">
+      <Tip id="transferts">
         Un transfert <strong>définitif</strong> (sans date de retour) déplace le stock d'un dépôt à l'autre. Un transfert <strong>temporaire</strong> prête
         le matériel jusqu'à la date de retour. Les disponibilités de chaque dépôt en tiennent compte dès qu'il est planifié.
-      </div>
+      </Tip>
       <div className="card">
         {transfers.length === 0 ? <Empty>Aucun transfert.</Empty> : (
           <table className="list">

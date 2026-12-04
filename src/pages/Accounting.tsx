@@ -2,7 +2,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { balanceDue } from '../invoicing';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Empty, PageHead } from '../components/ui';
+import { Empty, PageHead, Tip } from '../components/ui';
 import { BillingRecap } from './BillingRecap';
 import { OverdueInvoices } from './Overdue';
 import { ToInvoice } from './ToInvoice';
@@ -99,10 +99,10 @@ export default function Accounting() {
         <button className="secondary" onClick={exportCsv} disabled={!list.length}>Journal des ventes (CSV)</button>
         <button className="secondary" onClick={exportLedgers} disabled={!list.length} title="Montants HT par compte du grand livre (Paramètres → Comptes comptables)">Ventilation par compte (CSV)</button>
       </PageHead>
-      <div className="info">
+      <Tip id="comptabilite">
         Pour ton comptable (Billy.tech) : « Toutes les factures en PDF » regroupe factures, acomptes et avoirs de la période
         dans un seul PDF (une pièce par page). Le journal CSV sert de récapitulatif. Pour l'envoi Peppol, ouvre la facture → « Peppol (XML) ».
-      </div>
+      </Tip>
       <BillingRecap />
       <ToInvoice />
       <OverdueInvoices />

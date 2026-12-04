@@ -1,7 +1,7 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Empty, NumInput, PageHead, StatusBadge, useSettings } from '../components/ui';
+import { Empty, NumInput, PageHead, StatusBadge, useSettings, Tip } from '../components/ui';
 import { db } from '../db';
 import type { CrewAssignment, CrewFunction, Person, Project, Subproject, Unavailability } from '../types';
 import { RESERVING } from '../types';
@@ -124,11 +124,11 @@ export default function CrewAssignmentPage() {
           {[2, 4, 6, 12, 26].map((w) => <option key={w} value={w}>{w} semaines</option>)}
         </select>
       </PageHead>
-      <div className="info">
+      <Tip id="attribution">
         Les postes se prévoient dans chaque projet (onglet <em>Équipe & transport → Postes à prévoir</em>). Ici, tu attribues les techniciens :
         les disponibles d'abord, du moins cher au plus cher. {openCount} poste(s) à venir à pourvoir au total
         {laterOpen > 0 && <>, dont {laterOpen} après les {weeks} semaines affichées (choisis une période plus longue en haut)</>}.
-      </div>
+      </Tip>
       <div className="toolbar">
         <label className="check-row"><input type="checkbox" checked={onlyOpen} onChange={(e) => setOnlyOpen(e.target.checked)} /> Seulement les postes à pourvoir <span className="muted">(décoche pour voir les postes pourvus et remplacer quelqu'un)</span></label>
         <select value={fn} onChange={(e) => setFn(e.target.value)} style={{ width: 'auto' }}>

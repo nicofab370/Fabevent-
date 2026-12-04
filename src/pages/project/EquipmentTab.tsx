@@ -3,7 +3,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { catalogChanges, resolveCatalogChanges } from '../../catalogChanges';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Empty, Field, Modal, NumInput, StatusBadge } from '../../components/ui';
+import { Empty, Field, Modal, NumInput, StatusBadge, Tip } from '../../components/ui';
 import { db } from '../../db';
 import type { EquipGroup, Equipment, EquipmentLine, Subproject } from '../../types';
 import { availableQty, blockPeriod, confirmDeleteSubproject, factorFor, fmtRange, inDepot, fixedKitBlocked, fixedKitsWith, isFixedKit, isKitPart, isVirtualKit, kitsNeeded, lineBlock, lineDays, lineTotal, money, nowIso, patch, type Reservation, round2, save, sortPeriods, stockAt, uid } from '../../utils';
@@ -63,11 +63,11 @@ export default function EquipmentTab({ d }: { d: ProjectData }) {
       <OptionalAccessories d={d} />
       <KitChoiceAsk />
       <EquipmentExtras d={d} />
-      <div className="info" style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
-        <span style={{ flex: 1, minWidth: 260 }}>
+      <div className="tip-row">
+        <Tip id="projet-groupes">
           Organise le matériel en <strong>groupes</strong> (par type : son, lumière… ; par emplacement : scène, bar… ; ou par jour).
           <strong> Glisse</strong> un article du catalogue vers un groupe, ou une ligne (⠿) vers un autre groupe ou sous-projet.
-        </span>
+        </Tip>
         <button className="secondary small" onClick={toggle}>{showCat ? 'Masquer le catalogue' : 'Afficher le catalogue'}</button>
       </div>
       <div className={'eq-layout' + (showCat ? ' with-cat' : '')}>

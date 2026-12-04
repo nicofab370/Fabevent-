@@ -116,3 +116,24 @@ export function NumInput({ value, onChange, step = 'any', placeholder, ...rest }
     />
   );
 }
+
+/**
+ * Indication (aide, conseil) qu'on peut réduire : réduite, il n'en reste qu'un petit bouton « Indication » pour la rouvrir.
+ * Le choix est retenu sur cet appareil, indication par indication.
+ */
+export function Tip({ id, children, className = '', style }: { id: string; children: ReactNode; className?: string; style?: React.CSSProperties }) {
+  const key = 'fab.tip.' + id;
+  const [min, setMin] = useState(() => { try { return localStorage.getItem(key) === '1'; } catch { return false; } });
+  const set = (v: boolean) => { setMin(v); try { if (v) localStorage.setItem(key, '1'); else localStorage.removeItem(key); } catch { /* stockage indisponible */ } };
+  if (min) return (
+    <button type="button" className="tip-min no-print" data-tip-id={id} onClick={() => set(false)} title="Afficher l'indication" aria-label="Afficher l'indication">
+      <Icon name="info" />Indication
+    </button>
+  );
+  return (
+    <div className={('info tip ' + className).trim()} style={style} data-tip-id={id}>
+      <div className="tip-body">{children}</div>
+      <button type="button" className="tip-x no-print" onClick={() => set(true)} title="Réduire l'indication" aria-label="Réduire l'indication"><Icon name="x" /></button>
+    </div>
+  );
+}

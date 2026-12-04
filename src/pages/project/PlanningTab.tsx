@@ -1,6 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useState } from 'react';
-import { Empty, Field, Modal, NumInput, StatusBadge } from '../../components/ui';
+import { Empty, Field, Modal, NumInput, StatusBadge, Tip } from '../../components/ui';
 import { db } from '../../db';
 import type { Appointment, Period, PeriodKind, Project, ProjectStatus, Subproject } from '../../types';
 import { FIRM, PERIOD_LABELS, STATUS_LABELS } from '../../types';
@@ -23,10 +23,10 @@ export default function PlanningTab({ d, onEditSub }: { d: ProjectData; onEditSu
         <button className="secondary" onClick={() => setShifting(true)}>Décaler le projet…</button>
       </div>
       {shifting && <ShiftModal d={d} onClose={() => setShifting(false)} />}
-      <div className="info">
+      <Tip id="projet-planning">
         Découpe le projet en sous-projets (salle, scène, zone, jour…), puis donne à chacun ses créneaux : montage, jours de prestation, démontage.
         Le matériel est bloqué du premier au dernier créneau ; seuls les jours de prestation sont facturés.
-      </div>
+      </Tip>
       {subs.length === 0 && <Empty>Aucun sous-projet.</Empty>}
       {subs.map((sp) => {
         const [b0, b1] = blockPeriod(sp);

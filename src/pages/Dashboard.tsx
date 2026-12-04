@@ -4,7 +4,7 @@ import { useState, type ReactNode } from 'react';
 import { allTasks } from '../tasks';
 import type { Doc } from '../types';
 import { Link, useNavigate } from 'react-router-dom';
-import { Empty, PageHead, StatusBadge } from '../components/ui';
+import { Empty, PageHead, StatusBadge, Tip } from '../components/ui';
 import { useUser } from '../auth';
 import { currentWorkspace, db, switchWorkspace } from '../db';
 import { DEMO_WORKSPACE } from '../demo';
@@ -295,10 +295,10 @@ export default function Dashboard() {
         </div>
       )}
       {projects.length === 0 && (
-        <div className="info">
+        <Tip id="demarrer">
           Pour démarrer : renseigne ta société dans <Link to="/parametres">Paramètres</Link>, importe ton catalogue et tes contacts
           depuis Rentman dans <Link to="/parametres?rubrique=imports">Paramètres › Imports Rentman</Link>, puis crée ton premier projet.
-        </div>
+        </Tip>
       )}
     </>
   );
