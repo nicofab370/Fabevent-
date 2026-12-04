@@ -1519,3 +1519,12 @@ table.list td > .badge:is(.st-demande, .st-brouillon, .st-execute, .st-option, .
   white-space: pre-line; background: #1f2433; color: #fff; font-size: 12px; font-weight: 500; line-height: 1.4;
   padding: 7px 10px; border-radius: 8px; box-shadow: var(--shadow-lg); pointer-events: none;
 }
+/* portable et petit écran d'ordinateur : la barre du haut tient sur la largeur (boutons en icônes, recherche qui se resserre) */
+.topbar .tb-search { min-width: 0; }
+@media screen and (min-width: 801px) and (max-width: 1280px) {
+  .topbar .tb-search { flex: 1 1 auto; max-width: 420px; margin-right: 8px; }
+}
+@media screen and (max-width: 1280px) {
+  .topbar .tb-label, .topbar .tb-tools > button > span, .topbar .bell-btn > span:not(.nav-badge) { display: none; }
+  .tb-search kbd { display: none; }
+}
