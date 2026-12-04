@@ -1353,6 +1353,8 @@ label.file-btn { display: inline-flex; align-items: center; gap: 6px; cursor: po
 /* tuiles chiffrées : bordure fine et neutre partout, le chiffre porte la couleur */
 .stat b { color: var(--accent-text); }
 .stat b[style*="danger"] { color: var(--danger) !important; }
+/* tuile en alerte : contour fin rouge de même épaisseur partout et fond très légèrement teinté */
+.stat:has(> b[style*="danger"]) { border-color: color-mix(in srgb, var(--danger) 40%, var(--border)) !important; background: color-mix(in srgb, var(--danger) 5%, var(--panel)); }
 /* cartes du tableau de bord : titre sur bandeau bleu */
 .dash-w > .card { padding-top: 0; overflow: hidden; }
 .dash-w > .card > h2:first-child { display: flex; align-items: center; gap: 8px; margin: 0 -18px 14px; padding: 11px 18px; background: var(--band); color: #fff; font-size: 14px; }
