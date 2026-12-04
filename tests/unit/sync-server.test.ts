@@ -4,13 +4,14 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { testPort } from './port';
 
 /*
  * Serveur réel (PHP + SQLite) avec la connexion propre à FabEvent (auth.php) :
  * aucune dépendance aux pages internes du site. Ignoré si PHP n'est pas installé.
  */
 const hasPhp = spawnSync('php', ['-v']).status === 0;
-const port = 5600 + Math.floor(Math.random() * 300);
+const port = testPort(5600, 300);
 const root = `http://127.0.0.1:${port}`;
 let php: ChildProcess;
 let fakeRentman: ChildProcess;

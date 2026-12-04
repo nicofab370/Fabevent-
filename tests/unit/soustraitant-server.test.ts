@@ -4,13 +4,14 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { testPort } from './port';
 
 /*
  * Sous-traitant connecté au serveur : il ne reçoit que ses jobs (lieu, horaires, matériel, notes publiques),
  * jamais les prix, coûts, clients, notes privées, mails, documents, ni les autres projets.
  */
 const hasPhp = spawnSync('php', ['-v']).status === 0;
-const port = 6700 + Math.floor(Math.random() * 300);
+const port = testPort(6700, 300);
 const root = `http://127.0.0.1:${port}`;
 let php: ChildProcess;
 
