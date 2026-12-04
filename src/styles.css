@@ -1462,7 +1462,7 @@ table.list td > .badge:is(.st-demande, .st-brouillon, .st-execute, .st-option, .
 .tb-create { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: 50%; background: var(--accent); color: #fff !important; margin-left: 4px; box-shadow: 0 2px 6px color-mix(in srgb, var(--accent) 35%, transparent); }
 .tb-create:hover { background: var(--accent-hover); text-decoration: none; }
 .tb-create .ico { width: 18px; height: 18px; }
-.avatar { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 34px; height: 34px; border-radius: 50%; background: linear-gradient(135deg, #5b8def, #7e5bef); color: #fff; font-size: 12.5px; font-weight: 700; letter-spacing: .02em; }
+.avatar { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 34px; height: 34px; border-radius: 50%; background: #6c74ee linear-gradient(135deg, #5b8def, #7e5bef); color: #fff; font-size: 12.5px; font-weight: 700; letter-spacing: .02em; }
 .tb-avatar { margin-left: 6px; box-shadow: 0 0 0 2px var(--panel), 0 0 0 3px var(--border); }
 @media screen and (max-width: 800px) {
   .topbar .tb-search { flex: 0 0 auto; width: 40px; height: 40px; margin: 0 0 0 auto; padding: 0; justify-content: center; background: transparent; border-color: transparent; }
