@@ -3790,8 +3790,8 @@ await step('Kit fixe dans un projet : son contenu (bloqué dans les caisses) n�
 
 await step('Catégories du matériel : remanier après coup (glisser sous une autre, déplacer plusieurs, fusionner un doublon)', async () => {
   await resetDemo();
-  page.removeAllListeners('dialog');
-  page.on('dialog', (d) => d.accept());
+  const okAll = (d) => d.accept().catch(() => {});
+  page.on('dialog', okAll);
   await go('materiel');
   await page.click('main button:text-is("Catégories")');
   await page.waitForSelector('.modal .cat-tree');
@@ -3819,7 +3819,7 @@ await step('Catégories du matériel : remanier après coup (glisser sous une au
   await page.click('.modal .cat-bulk button:text-is("Fusionner dedans")');
   await row('Son › Console').waitFor({ state: 'detached', timeout: 3000 });
   expect(await n('Lumière › Console') === a + b, `fusion : ${a} + ${b} articles dans Lumière › Console`);
-  page.removeAllListeners('dialog');
+  page.off('dialog', okAll);
   await page.keyboard.press('Escape');
 });
 
