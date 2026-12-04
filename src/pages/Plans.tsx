@@ -73,6 +73,13 @@ export default function Plans() {
   const highlight = new Set(found.filter((e) => e.place!.planId === plan?.id).map((e) => e.place!.shelfId));
 
   const savePlan = (p: StoragePlan) => save(db.plans, p);
+  /** article glissé dans une case (même étagère ou autre étagère de cet étage) */
+  const moveItem = async (id: string, to: Shelf, level: number, col: number) => {
+    const e = equipment.find((x) => x.id === id);
+    if (!e || !plan) return;
+    if (e.place?.planId === plan.id && e.place.shelfId === to.id && (e.place.level || 1) === level && (e.place.col || 1) === col) return;
+    await placeEquipment(e, plan, to, level, col);
+  };
   const setShelf = async (s: Shelf, refresh = false) => {
     if (!plan) return;
     await savePlan({ ...plan, shelves: plan.shelves.map((x) => (x.id === s.id ? s : x)) });
@@ -171,7 +178,10 @@ export default function Plans() {
                 <label className="check-row">Profondeur <NumInput className="w-qty" value={plan.height / 100} min={2} onChange={(n) => n >= 2 && savePlan({ ...plan, height: Math.round(n * 100) })} aria-label="Profondeur du dépôt en mètres" /> m</label>
               </div>
             )}
-            <DepotPlan plan={plan} editable={editing} selected={sel} highlight={highlight} counts={counts} onSelect={pick} onShelfChange={(s) => setShelf(s)} />
+            <DepotPlan plan={plan} editable={editing} selected={sel} highlight={highlight} counts={counts} onSelect={pick} onShelfChange={(s) => setShelf(s)}
+              onDropItem={(id, shelfId) => { const to = plan.shelves.find((x) => x.id === shelfId); const e = equipment.find((x) => x.id === id); if (!to || !e) return;
+                // lâché sur l'étagère du plan : même niveau et même case si elle les a, sinon la plus proche ; l'étagère s'ouvre pour ajuster
+                void moveItem(id, to, Math.min(e.place?.level || 1, to.levels), Math.min(e.place?.col || 1, to.cols)); setSel(shelfId); }} />
             <p className="muted plan-hint">
               {editing ? 'Glissez une étagère pour la déplacer, la poignée de son coin pour la redimensionner (grille de 1 m, aligné sur 10 cm).' : 'Touchez une étagère pour voir ce qu\'elle contient et y ranger des articles.'}
               {unplaced > 0 && ` ${unplaced} article(s) sans place sur un plan.`}
@@ -208,8 +218,9 @@ export default function Plans() {
                 </div>
               )}
               <ShelfFront shelf={shelf} contents={shelfContents(equipment, plan.id, shelf.id)} onCell={(level, col) => setPlacing({ level, col })} onItem={(e) => nav('/materiel/' + e.id)}
+                onMove={(id, level, col) => moveItem(id, shelf, level, col)}
                 mark={found.find((e) => e.place?.shelfId === shelf.id)?.place} />
-              <p className="muted plan-hint">Touchez une case pour y ranger des articles ; touchez un article pour ouvrir sa fiche.</p>
+              <p className="muted plan-hint">Touchez une case pour y ranger des articles ; touchez un article pour ouvrir sa fiche. Glissez un article dans une autre case, ou sur une autre étagère du plan (gardez-le un instant dessus pour l'ouvrir et choisir la case).</p>
             </div>
           )}
           {!shelf && (

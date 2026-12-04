@@ -3823,6 +3823,40 @@ await step('Catégories du matériel : remanier après coup (glisser sous une au
   await page.keyboard.press('Escape');
 });
 
+await step('Plan des dépôts : glisser un article d’une case à l’autre, puis sur une autre étagère (qui s’ouvre pour choisir la case)', async () => {
+  await resetDemo();
+  await go('plans');
+  await page.locator('g.plan-shelf[data-shelf="Rack S"]').click();
+  await page.waitForSelector('.shelf-card .sf-grid');
+  const cell = (k) => page.locator(`.shelf-card .sf-cell[data-cell="${k}"]`);
+  // un article du rack, dans sa case de départ
+  const from = page.locator('.shelf-card .sf-cell', { has: page.locator('.sf-item') }).first();
+  const k0 = await from.getAttribute('data-cell');
+  const item = from.locator('.sf-item').first();
+  const name = (await item.innerText()).trim();
+  const k1 = k0 === '1:1' ? '2:1' : '1:1';
+  await item.dragTo(cell(k1));
+  await page.waitForTimeout(400);
+  expect((await cell(k1).innerText()).includes(name) && !(await cell(k0).innerText()).includes(name), `« ${name} » glissé de la case ${k0} à ${k1}`);
+  // vers une autre étagère : on garde l'article un instant au-dessus d'elle sur le plan, elle s'ouvre, on lâche dans une case
+  const it = cell(k1).locator('.sf-item', { hasText: name }).first();
+  const b = await it.boundingBox();
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+  await page.mouse.down();
+  const target = await page.locator('g.plan-shelf[data-shelf="Rack L"]').boundingBox();
+  await page.mouse.move(target.x + target.width / 2, target.y + target.height / 2, { steps: 8 });
+  // le navigateur répète le survol tant qu'on reste dessus ; ici on bouge à peine, plusieurs fois
+  for (let i = 1; i <= 6; i++) { await page.waitForTimeout(250); await page.mouse.move(target.x + target.width / 2 + i, target.y + target.height / 2); }
+  expect((await page.locator('.shelf-card h2').innerText()).includes('Rack L'), 'l’étagère survolée s’ouvre');
+  const c3 = await cell('3:1').boundingBox();
+  await page.mouse.move(c3.x + c3.width / 2, c3.y + c3.height / 2, { steps: 8 });
+  await page.mouse.up();
+  await page.waitForTimeout(500);
+  expect((await cell('3:1').innerText()).includes(name), `« ${name} » rangé dans Rack L, niveau 3`);
+  await page.locator('input[aria-label="Trouver un article sur le plan"]').fill(name);
+  expect((await page.locator('p[role=status]').innerText()).includes('Rack L'), 'son emplacement suit : ' + (await page.locator('p[role=status]').innerText()).slice(0, 80));
+});
+
 await step('Catalogue modifié : rien ne change tout seul dans les projets, mise à jour proposée et choisie', async () => {
   await resetDemo();
   // prix de l'enceinte X12 avant / après, dans un projet qui l'utilise
