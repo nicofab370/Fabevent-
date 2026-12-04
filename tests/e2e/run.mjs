@@ -3788,6 +3788,41 @@ await step('Kit fixe dans un projet : son contenu (bloqué dans les caisses) n�
   expect(txt.includes('dans la caisse'), 'contenu signalé « dans la caisse »');
 });
 
+await step('Catégories du matériel : remanier après coup (glisser sous une autre, déplacer plusieurs, fusionner un doublon)', async () => {
+  await resetDemo();
+  page.removeAllListeners('dialog');
+  page.on('dialog', (d) => d.accept());
+  await go('materiel');
+  await page.click('main button:text-is("Catégories")');
+  await page.waitForSelector('.modal .cat-tree');
+  const row = (path) => page.locator(`.modal .cat-row[data-path="${path}"]`);
+  // glisser « Lumière › Effets » sur « Son »
+  await row('Lumière › Effets').locator('.cat-grip').dragTo(row('Son'));
+  await row('Son › Effets').waitFor({ timeout: 3000 }).catch(() => {});
+  expect(await row('Son › Effets').count() === 1, 'glissé sous Son : ' + (await page.locator('.modal .cat-row[data-path]').evaluateAll((r) => r.map((x) => x.dataset.path))).join(' | '));
+  expect(await row('Lumière › Effets').count() === 0, 'glissé : Effets rangé sous Son');
+  // cocher deux sous-catégories et les déplacer d'un coup sous Vidéo
+  await row('Son › Effets').locator('input[type=checkbox]').check();
+  await row('Son › Micro').locator('input[type=checkbox]').check();
+  expect((await page.locator('.modal .cat-bulk').innerText()).includes('2 cochée'), 'barre « 2 cochée(s) »');
+  const bulk = page.locator('.modal select[aria-label="Déplacer les catégories cochées dans"]');
+  expect(!(await bulk.innerText()).includes('Son › Micro'), 'on ne propose pas de ranger une catégorie dans elle-même');
+  await bulk.selectOption({ label: 'Dans : Vidéo' });
+  await page.click('.modal .cat-bulk button:text-is("Déplacer")');
+  await row('Vidéo › Micro').waitFor({ timeout: 3000 });
+  expect(await row('Vidéo › Effets').count() === 1 && await row('Son › Micro').count() === 0, 'déplacées ensemble sous Vidéo');
+  // fusionner le doublon « Son › Console » dans « Lumière › Console » : le matériel suit
+  const n = async (path) => Number(((await row(path).locator('.cat-count').innerText()).match(/\d+/) || ['0'])[0]);
+  const a = await n('Son › Console'); const b = await n('Lumière › Console');
+  await row('Son › Console').locator('input[type=checkbox]').check();
+  await bulk.selectOption({ label: 'Dans : Lumière › Console' });
+  await page.click('.modal .cat-bulk button:text-is("Fusionner dedans")');
+  await row('Son › Console').waitFor({ state: 'detached', timeout: 3000 });
+  expect(await n('Lumière › Console') === a + b, `fusion : ${a} + ${b} articles dans Lumière › Console`);
+  page.removeAllListeners('dialog');
+  await page.keyboard.press('Escape');
+});
+
 await step('Catalogue modifié : rien ne change tout seul dans les projets, mise à jour proposée et choisie', async () => {
   await resetDemo();
   // prix de l'enceinte X12 avant / après, dans un projet qui l'utilise

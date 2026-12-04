@@ -1586,3 +1586,11 @@ table.list td > .badge:is(.st-demande, .st-brouillon, .st-execute, .st-option, .
 @keyframes line-added { from { background-color: color-mix(in srgb, var(--accent) 22%, var(--panel)); } to { background-color: transparent; } }
 tr.line-added > td { animation: line-added 2s ease-out; }
 @media (prefers-reduced-motion: reduce) { tr.line-added > td { animation: none; background-color: color-mix(in srgb, var(--accent) 14%, var(--panel)); } }
+/* catégories : remanier par glisser-déposer ou par lot */
+.cat-row .cat-grip { cursor: grab; color: var(--muted); display: inline-flex; padding: 2px; touch-action: none; }
+.cat-row.dragging { opacity: .45; }
+.cat-row.over, .cat-drop-root.over { background: var(--accent-soft); outline: 2px dashed var(--accent); outline-offset: -2px; border-radius: 6px; }
+.cat-drop-root { border: 2px dashed var(--border); border-radius: 6px; padding: 8px 10px; margin-bottom: 8px; color: var(--muted); font-size: 13px; text-align: center; }
+.cat-drop-root.active { border-color: var(--accent); color: var(--accent-text); }
+.cat-bulk { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px; margin-bottom: 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--soft); position: sticky; top: 0; z-index: 2; }
+.cat-bulk select { width: auto; max-width: 100%; }
