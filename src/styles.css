@@ -1511,3 +1511,11 @@ table.list td > .badge:is(.st-demande, .st-brouillon, .st-execute, .st-option, .
   .topbar .brand { font-size: 0 !important; padding: 0 2px; }
   .topbar .brand::before { display: inline-block !important; margin-right: 0; }
 }
+/* bulles d'alerte du menu : explication au survol (immédiate, sous l'entrée du menu) */
+.sidebar nav a, .nav-group-btn { position: relative; }
+.nav-badge[data-tip] { cursor: help; }
+.sidebar .nav-badge[data-tip]:hover::after {
+  content: attr(data-tip); position: absolute; z-index: 70; left: 8px; right: 8px; top: calc(100% + 2px);
+  white-space: pre-line; background: #1f2433; color: #fff; font-size: 12px; font-weight: 500; line-height: 1.4;
+  padding: 7px 10px; border-radius: 8px; box-shadow: var(--shadow-lg); pointer-events: none;
+}

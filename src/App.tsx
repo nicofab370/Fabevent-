@@ -134,12 +134,12 @@ export default function App() {
   setCustomRoles(appSettings.customRoles, me);
   /** badge d'alerte par entrée du menu */
   const badge: Record<string, [number, string]> = {
-    '/penuries': [alerts.penuries, 'manques réels de matériel à venir'],
-    '/comptabilite': [alerts.enRetard, 'factures en retard de paiement'],
-    '/maintenance': [alerts.controles, 'contrôles périodiques à faire dans les 30 jours'],
-    '/attribution': [alerts.postes, 'postes à venir sans technicien'],
-    '/taches': [alerts.taches, 'tâches en retard'],
-    '/bons-de-commande': [alerts.bons, 'bons de commande à approuver'],
+    '/penuries': [alerts.penuries, 'manque(s) réel(s) de matériel à venir ou consommable(s) à racheter'],
+    '/comptabilite': [alerts.enRetard, 'facture(s) en retard de paiement'],
+    '/maintenance': [alerts.controles, 'contrôle(s) périodique(s) à faire dans les 30 jours'],
+    '/attribution': [alerts.postes, 'poste(s) sans technicien sur les projets confirmés à venir'],
+    '/taches': [alerts.taches, 'tâche(s) en retard'],
+    '/bons-de-commande': [alerts.bons, 'bon(s) de commande à approuver'],
   };
   // devis accepté en ligne avec des options choisies : les lignes passent en « non optionnelles » (facturées), une seule fois
   const pendingOpts = useLiveQuery(() => db.docs.filter((d) => d.type === 'devis' && d.status === 'accepte' && (d.acceptedOptions || []).length > 0 && !d.optionsApplied).toArray(), []) || [];
@@ -194,7 +194,7 @@ export default function App() {
             const link = ([to, label, icon]: NavItem, sub?: boolean) => (
               <NavLink key={to} to={to} end={to === '/'} className={sub ? 'nav-sub' : undefined} onClick={() => setMenu(false)}>
                 <Icon name={icon} />{role === 'subcontractor' && to === '/attribution' ? 'Mon planning' : label}
-                {badge[to]?.[0] > 0 && <span className="nav-badge" title={badge[to][1]}>{badge[to][0]}</span>}
+                {badge[to]?.[0] > 0 && <span className="nav-badge" role="img" aria-label={`${badge[to][0]} ${badge[to][1]}`} data-tip={`${badge[to][0]} ${badge[to][1]}`}>{badge[to][0]}</span>}
               </NavLink>
             );
             const entries = NAV.map((x) => (isGroup(x) ? ([x[0], x[1], x[2].filter(([to]) => allowed(to))] as [string, IconName, NavItem[]]) : x)).filter((x) => (isGroup(x) ? x[2].length > 0 : allowed(x[0])));
@@ -208,11 +208,13 @@ export default function App() {
               const here = items.some(([to]) => onPath(loc.pathname, to));
               const open = here || openGroups.includes(title);
               const alerts = items.reduce((n, [to]) => n + (badge[to]?.[0] || 0), 0);
+              // détail de la bulle d'un menu replié : chaque alerte avec sa page
+              const detail = items.filter(([to]) => badge[to]?.[0] > 0).map(([to, label]) => `• ${badge[to][0]} ${badge[to][1]} (${label})`).join('\n');
               return (
                 <div key={title} className={'nav-group' + (open ? ' open' : '') + (here ? ' here' : '')}>
                   <button type="button" className="nav-group-btn" aria-expanded={open} onClick={() => toggleGroup(title)} disabled={here} title={here ? undefined : open ? 'Replier' : 'Déplier'}>
                     <Icon name={icon} />{title}
-                    {!open && alerts > 0 && <span className="nav-badge">{alerts}</span>}
+                    {!open && alerts > 0 && <span className="nav-badge" role="img" aria-label={detail.replace(/\n/g, ' ; ')} data-tip={detail}>{alerts}</span>}
                     <Icon name={open ? 'chevron-down' : 'chevron-right'} />
                   </button>
                   {open && <div className="nav-items">{items.map((it) => link(it, true))}</div>}
