@@ -134,6 +134,9 @@ export default function Projects() {
   const [q, setQ] = useFilter('projets.q', '', hashParam('q'));
   const [status, setStatus] = useFilter('projets.status', '');
   const [view, setView] = useFilter('projets.view', 'actifs');
+  // affichage : liste unique, groupes par statut (par défaut) ou colonnes kanban
+  const [layout, setLayout] = useFilter('projets.layout', 'groupes');
+  const [folded, setFolded] = useState<string[]>([]);
   const [clientF, setClientF] = useFilter('projets.client', '');
   const [typeF, setTypeF] = useFilter('projets.type', '');
   const [period, setPeriod] = useFilter('projets.period', '');
@@ -141,7 +144,7 @@ export default function Projects() {
   const [searchParams, setSearchParams] = useSearchParams();
   // ?date=AAAA-MM-JJ (clic sur un jour du planning) : nouveau projet pré-rempli à cette date
   const dateParam = searchParams.get('date');
-  const [creating, setCreating] = useState(!!dateParam);
+  const [creating, setCreating] = useState(!!dateParam || searchParams.has('nouveau'));
   const [fromTemplate, setFromTemplate] = useState(false);
   const [showTemplates, setShowTemplates] = useState(false);
   const cMap = new Map(contacts.map((c) => [c.id, c.company]));
@@ -187,6 +190,23 @@ export default function Projects() {
   const csv = (list = filtered) => exportCsv('projets.csv', ['Numéro', 'Projet', 'Type', 'Client', 'Début', 'Fin', 'Lieu', 'Statut', 'Référence client', 'Étiquettes'],
     list.map((p) => [p.number, p.name, p.typeName, p.clientId ? cMap.get(p.clientId) : '', p.start.replace('T', ' '), p.end.replace('T', ' '), p.venue, STATUS_LABELS[p.status], p.externalRef, (p.tags || []).join(', ')]));
 
+  const row = (p: Project) => (
+    <tr key={p.id} className="click" onClick={() => nav('/projets/' + p.id)}>
+      <SelectTd sel={sel} id={p.id} label={p.name} />
+      <td className="muted">{p.number}</td>
+      <td><span className="color-dot" style={{ background: p.color || 'var(--border)' }} /><strong>{p.name}</strong> {p.free && <span className="avail ok">offert</span>} <Tags tags={p.tags} /></td>
+      <td className="muted">{p.typeName}</td>
+      <td>{p.clientId && cMap.get(p.clientId)}</td>
+      <td>{fmtRange(p.start, p.end)}</td>
+      <td>{p.venue}</td>
+      {listFields.map((f) => <td key={f.id}>{customText(f, p.custom?.[f.id])}</td>)}
+      <td><StatusBadge status={p.status} /></td>
+      {!showTemplates && <td className="project-todo">{todo(p, flagsOf(p.id), now).filter((r) => r !== 'à confirmer').map((r) => <span key={r} className={'avail ' + (r === 'à facturer' ? 'warn' : 'ko')}>{r}</span>)}</td>}
+    </tr>
+  );
+  // groupes par statut, dans l'ordre du cycle de vie d'un projet
+  const groups = (Object.keys(STATUS_LABELS) as ProjectStatus[]).map((st) => [st, filtered.filter((p) => p.status === st)] as [ProjectStatus, Project[]]).filter(([, l]) => l.length > 0);
+
   return (
     <>
       <PageHead title={showTemplates ? 'Modèles de projet' : 'Projets'}>
@@ -202,6 +222,11 @@ export default function Projects() {
             <div className="seg" role="group" aria-label="Vue des projets">
               {PROJECT_VIEWS.map(([v, l, t]) => (
                 <button key={v} type="button" aria-pressed={view === v} title={t} onClick={() => setView(v)}>{l} <span className="seg-n">{viewCount(v)}</span></button>
+              ))}
+            </div>
+            <div className="seg layout-seg" role="group" aria-label="Affichage">
+              {([['liste', 'Liste', 'list'], ['groupes', 'Groupes', 'grid'], ['kanban', 'Kanban', 'columns']] as const).map(([v, l, ic]) => (
+                <button key={v} type="button" aria-pressed={layout === v} title={`Affichage : ${l.toLowerCase()}`} onClick={() => setLayout(v)}>{ic === 'columns' ? <span className="ico-cols" aria-hidden="true"><i /><i /><i /></span> : <Icon name={ic} />}{l}</button>
               ))}
             </div>
           </div>
@@ -280,27 +305,60 @@ export default function Projects() {
             sel.clear();
           }}>Supprimer</button>
         </BulkBar>
-        {filtered.length === 0 ? <Empty>{showTemplates ? 'Aucun modèle.' : view === 'a_traiter' ? 'Rien à traiter.' : 'Aucun projet.'}</Empty> : (
+        {filtered.length === 0 ? <Empty>{showTemplates ? 'Aucun modèle.' : view === 'a_traiter' ? 'Rien à traiter.' : 'Aucun projet.'}</Empty>
+          : showTemplates || layout === 'liste' ? (
           <div className="table-wrap">
             <table className="list">
               <thead><tr><SelectAllTh sel={sel} /><th>N°</th><th>Projet</th><th>Type</th><th>Client</th><th>Dates</th><th>Lieu</th>{listFields.map((f) => <th key={f.id}>{f.label}</th>)}<th>Statut</th>{!showTemplates && <th className="no-sort">À faire</th>}</tr></thead>
-              <tbody>
-                {filtered.map((p) => (
-                  <tr key={p.id} className="click" onClick={() => nav('/projets/' + p.id)}>
-                    <SelectTd sel={sel} id={p.id} label={p.name} />
-                    <td className="muted">{p.number}</td>
-                    <td><span className="color-dot" style={{ background: p.color || 'var(--border)' }} /><strong>{p.name}</strong> {p.free && <span className="avail ok">offert</span>} <Tags tags={p.tags} /></td>
-                    <td className="muted">{p.typeName}</td>
-                    <td>{p.clientId && cMap.get(p.clientId)}</td>
-                    <td>{fmtRange(p.start, p.end)}</td>
-                    <td>{p.venue}</td>
-                    {listFields.map((f) => <td key={f.id}>{customText(f, p.custom?.[f.id])}</td>)}
-                    <td><StatusBadge status={p.status} /></td>
-                    {!showTemplates && <td className="project-todo">{todo(p, flagsOf(p.id), now).filter((r) => r !== 'à confirmer').map((r) => <span key={r} className={'avail ' + (r === 'à facturer' ? 'warn' : 'ko')}>{r}</span>)}</td>}
-                  </tr>
-                ))}
-              </tbody>
+              <tbody>{filtered.map(row)}</tbody>
             </table>
+          </div>
+        ) : layout === 'kanban' ? (
+          <div className="kanban" role="list">
+            {groups.map(([st, list]) => (
+              <section key={st} className={'kcol g-' + st} role="listitem" aria-label={`${STATUS_LABELS[st]} : ${list.length} projet(s)`}>
+                <header className="kcol-head"><span className="kcol-title">{STATUS_LABELS[st]}</span><span className="kcol-n">{list.length}</span></header>
+                <div className="kcol-body">
+                  {list.map((p) => {
+                    const todos = todo(p, flagsOf(p.id), now).filter((x) => x !== 'à confirmer');
+                    return (
+                      <button key={p.id} type="button" className="kcard" onClick={() => nav('/projets/' + p.id)}>
+                        <span className="kcard-top"><span className="color-dot" style={{ background: p.color || 'var(--border)' }} /><strong>{p.name}</strong></span>
+                        {p.clientId && <span className="kcard-client">{cMap.get(p.clientId)}</span>}
+                        <span className="kcard-meta"><Icon name="calendar" />{fmtRange(p.start, p.end)}</span>
+                        {p.venue && <span className="kcard-meta"><Icon name="pin" />{p.venue}</span>}
+                        <span className="kcard-foot"><span className="muted">{p.number}</span>{p.typeName && <span className="kcard-type">{p.typeName}</span>}</span>
+                        {todos.length > 0 && <span className="kcard-todo">{todos.map((t) => <span key={t} className={'avail ' + (t === 'à facturer' ? 'warn' : 'ko')}>{t}</span>)}</span>}
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+            ))}
+          </div>
+        ) : (
+          <div className="pgroups">
+            {groups.map(([st, list]) => {
+              const shut = folded.includes(st);
+              return (
+                <section key={st} className={'pgroup g-' + st + (shut ? ' shut' : '')}>
+                  <h3 className="pgroup-title">
+                    <button type="button" className="ghost pgroup-toggle" aria-expanded={!shut} onClick={() => setFolded(shut ? folded.filter((x) => x !== st) : [...folded, st])}>
+                      <Icon name={shut ? 'chevron-right' : 'chevron-down'} />{STATUS_LABELS[st]}
+                    </button>
+                    <span className="pgroup-n">{list.length} projet(s)</span>
+                  </h3>
+                  {!shut && (
+                    <div className="table-wrap">
+                      <table className="list pgroup-table">
+                        <thead><tr><SelectAllTh sel={sel} /><th>N°</th><th>Projet</th><th>Type</th><th>Client</th><th>Dates</th><th>Lieu</th>{listFields.map((f) => <th key={f.id}>{f.label}</th>)}<th>Statut</th>{!showTemplates && <th className="no-sort">À faire</th>}</tr></thead>
+                        <tbody>{list.map(row)}</tbody>
+                      </table>
+                    </div>
+                  )}
+                </section>
+              );
+            })}
           </div>
         )}
       </div>

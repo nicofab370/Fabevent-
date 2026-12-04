@@ -4,7 +4,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { useAlerts } from './alerts';
 import { hasUsers, logout, useUserState } from './auth';
 import { Login } from './components/Login';
-import { GlobalSearch } from './components/GlobalSearch';
+import { GlobalSearch, openGlobalSearch } from './components/GlobalSearch';
 import { pathAllowed, roleHome, setCustomRoles } from './roles';
 import { useSettings } from './components/ui';
 import { ROLE_LABELS } from './types';
@@ -92,6 +92,8 @@ const NAV: (NavItem | [string, IconName, NavItem[]])[] = [
     ['/parametres', 'Paramètres', 'sliders'],
   ]],
 ];
+/** initiales pour l'avatar (« Nicolas Fabri » → « NF ») */
+const initials = (name = '') => name.trim().split(/\s+/).slice(0, 2).map((w) => w[0] || '').join('').toUpperCase() || '?';
 const isGroup = (x: NavItem | [string, IconName, NavItem[]]): x is [string, IconName, NavItem[]] => Array.isArray(x[2]);
 const onPath = (path: string, to: string) => (to === '/' ? path === '/' : path === to || path.startsWith(to + '/'));
 const OPEN_KEY = 'fabevent.menuOpen';
@@ -220,7 +222,12 @@ export default function App() {
           })()}
         </nav>
         <SyncBadge online={online} />
-        {me && anyUsers === true && <button className="side-user" onClick={async () => { showLoading(); await serverLogout(); logout(); reloadApp(); }} title="Se déconnecter">{me.name} · {ROLE_LABELS[me.role].split(' (')[0]} — se déconnecter</button>}
+        {me && anyUsers === true && (
+          <button className="side-user side-me" onClick={async () => { showLoading(); await serverLogout(); logout(); reloadApp(); }} title="Se déconnecter">
+            <span className="avatar" aria-hidden="true">{initials(me.name)}</span>
+            <span className="side-me-txt"><strong>{me.name}</strong><small>{ROLE_LABELS[me.role].split(' (')[0]} — se déconnecter</small></span>
+          </button>
+        )}
         <div className="side-version">v{APP_VERSION} · <a href={APP_PR_URL} target="_blank" rel="noreferrer">PR #{APP_PR}</a></div>
       </aside>
       {menu && <div className="side-backdrop" onClick={() => setMenu(false)} aria-hidden="true" />}
@@ -230,10 +237,15 @@ export default function App() {
         <button className="ghost tb-menu" onClick={() => setMenu(!menu)} aria-label={menu ? 'Fermer le menu' : 'Menu'} aria-expanded={menu}><Icon name={menu ? 'x' : 'menu'} /></button>
         <BackButton />
         <div className="brand">Fab<span>Event</span></div>
+        <button type="button" className="tb-search" onClick={openGlobalSearch} aria-label="Rechercher (Ctrl+K)">
+          <Icon name="search" /><span className="tb-search-ph">Rechercher un projet, du matériel, un contact…</span><kbd>Ctrl K</kbd>
+        </button>
         <div className="tb-tools">
           <UndoButton />
           <QuickAvailability />
           <NotificationBell />
+          {(!role || role === 'admin') && <NavLink to="/projets?nouveau=1" className="tb-create" title="Nouveau projet" aria-label="Nouveau projet"><Icon name="plus" /></NavLink>}
+          {me?.id && me.name && <span className="avatar tb-avatar" title={`${me.name} · ${ROLE_LABELS[me.role].split(' (')[0]}`} aria-hidden="true">{initials(me.name)}</span>}
         </div>
       </div>
       <main className="main">
