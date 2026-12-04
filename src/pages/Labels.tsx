@@ -127,7 +127,7 @@ export default function Labels() {
         Le QR code se scanne à la douchette ou à la caméra dans l'entrepôt. Les articles sans code-barres en reçoivent un automatiquement à l'impression.
       </div>
       <div className="card label-options">
-        <label className="check-row"><input type="checkbox" checked={qrLink} onChange={(e) => db.settings.get('main').then((s) => s && db.settings.put({ ...s, qrLink: e.target.checked }))} />
+        <label className="check-row"><input type="checkbox" checked={qrLink} onChange={(e) => { const on = e.target.checked; /* lu tout de suite : après l'attente, React a déjà remis la case dans son état d'avant */ void getSettings().then((s) => db.settings.put({ ...s, qrLink: on })); }} />
           QR = lien vers la fiche : scanné avec l'appareil photo de n'importe quel téléphone, il ouvre la fiche (contenu, emplacement, projet en cours). Le scanner FabEvent le lit toujours.</label>
         <label className="check-row"><input type="checkbox" checked={showContents} onChange={(e) => setShowContents(e.target.checked)} />
           Imprimer le contenu fourni sur l'étiquette (ex. « + Chargeur, Dock USB-C »)</label>

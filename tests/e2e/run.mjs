@@ -352,6 +352,18 @@ await step('Étiquettes QR imprimables', async () => {
   await popup.close();
 });
 
+await step('Étiquettes : la case « QR = lien vers la fiche » se coche, reste cochée après rechargement, se décoche', async () => {
+  await go('etiquettes');
+  const cb = page.locator('label.check-row', { hasText: 'QR = lien vers la fiche' }).locator('input[type=checkbox]');
+  const start = await cb.isChecked();
+  await cb.click(); await page.waitForTimeout(400);
+  expect((await cb.isChecked()) === !start, 'case changée au clic');
+  await page.reload(); await page.waitForSelector('label.check-row'); await page.waitForTimeout(600);
+  expect((await cb.isChecked()) === !start, 'choix gardé après rechargement');
+  await cb.click(); await page.waitForTimeout(400);
+  expect((await cb.isChecked()) === start, 'case remise comme avant');
+});
+
 await step('Étiquettes : autres mises en page (code-barres) et modèle personnel (créé, imprimé, supprimé)', async () => {
   await go('etiquettes');
   const sel = page.locator('select[aria-label="Format d\'étiquette"]');
