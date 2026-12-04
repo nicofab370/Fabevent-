@@ -190,7 +190,9 @@ export function parseSupplierQuote(rows: string[][], contacts: Contact[] = [], o
   // lignes : tableau avec en-tête, sinon forme des lignes
   let cols: Cols | null = null;
   let headerAt = -1;
+  let firstLine = -1;
   rows.forEach((r, i) => {
+    if (firstLine < 0 && res.lines.length) firstLine = i - 1;
     const cells = r.map((x) => x.trim());
     const h = headerCols(cells);
     if (h && cells.filter(Boolean).length >= 2) { cols = h; headerAt = i; return; }
@@ -241,7 +243,9 @@ export function parseSupplierQuote(rows: string[][], contacts: Contact[] = [], o
   res.supplierId = findSupplier(rows.slice(0, 40).map((r) => r.join(' ')).join('\n') + '\n' + text, contacts, opts.exclude || []);
   if (!res.supplierId) {
     const ex = (opts.exclude || []).map(fold);
-    const first = rows.slice(0, 8).flat().map((x) => x.trim()).find((x) => LETTERS.test(x) && x.length >= 3 && x.length <= 60 && !/devis|offre|offerte|quotation|page|date/i.test(x) && !lineFromShape([x]) && ![HEAD_QTY, HEAD_NAME, HEAD_TOTAL, HEAD_PRICE, HEAD_DAYS, HEAD_REF].some((re) => re.test(x)) && !ex.some((e) => e && fold(x).includes(e)));
+    // en tête du document seulement : avant le tableau et les lignes de matériel
+    const top = Math.min(8, ...[headerAt, firstLine].filter((x) => x >= 0));
+    const first = rows.slice(0, top).flat().map((x) => x.trim()).find((x) => LETTERS.test(x) && x.length >= 3 && x.length <= 60 && !/devis|offre|offerte|quotation|page|date/i.test(x) && !lineFromShape([x]) && ![HEAD_QTY, HEAD_NAME, HEAD_TOTAL, HEAD_PRICE, HEAD_DAYS, HEAD_REF].some((re) => re.test(x)) && !ex.some((e) => e && fold(x).includes(e)));
     if (first) res.supplierGuess = first;
   }
   return res;
