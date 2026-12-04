@@ -18,7 +18,7 @@ npm run test:combinaisons  # base vide, tablette, petit téléphone, thème somb
 npm run test:securite  # tentatives d'attaque sur le serveur et injection de code dans chaque champ de l'application
 ```
 
-**Interface** : thème sobre de logiciel métier (menu bleu nuit, bleu cobalt pour les actions, tableaux denses à en-têtes discrets, statuts en pastilles de couleur), police Inter embarquée (aucun appel externe, fonctionne hors ligne), thème clair ou sombre selon l'appareil. Toutes les couleurs sont des variables CSS en tête de `src/styles.css` (`--accent`, `--side`, `--bg`…).
+**Interface** : thème clair et coloré inspiré des outils de planification modernes (menu latéral blanc, bleu vif pour les actions, statuts en cases de couleur pleine, cartes du tableau de bord à bandeau bleu, groupes à liseré de couleur, planning en pastilles pastel), police Inter embarquée (aucun appel externe, fonctionne hors ligne), thème clair ou sombre selon l’appareil. Toutes les couleurs sont des variables CSS en tête de `src/styles.css` (`--accent`, `--band`, `--side`, `--bg`…).
 
 **Paramètres en sous-menus** : Ma société (en-tête, dépôts, propriétaires), Matériel et équipe (codes, champs personnalisés, fonctions et tarifs, postes, types de projet), Facturation (moments, tarification), Réglages avancés (notifications, devis en ligne, séries, mails, rôles, webhooks…), Synchro et sauvegardes (avec la version), Imports Rentman, Bases et utilisateurs (super admin, démo, bases, comptes), Assistant IA. Un seul bouton « Enregistrer » pour les quatre premières rubriques : passer de l'une à l'autre garde ce qui a été modifié.
 

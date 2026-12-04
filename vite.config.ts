@@ -16,8 +16,8 @@ export default defineConfig({
         lang: 'fr',
         start_url: './',
         display: 'standalone',
-        background_color: '#101b33',
-        theme_color: '#101b33',
+        background_color: '#f5f6fa',
+        theme_color: '#ffffff',
         icons: [{ src: 'icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any' }],
       },
       // tout est mis en cache pour fonctionner hors ligne, y compris le scanner (wasm) et le lecteur de PDF
