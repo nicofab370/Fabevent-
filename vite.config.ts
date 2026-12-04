@@ -16,8 +16,8 @@ export default defineConfig({
         lang: 'fr',
         start_url: './',
         display: 'standalone',
-        background_color: '#0f172a',
-        theme_color: '#0f172a',
+        background_color: '#101b33',
+        theme_color: '#101b33',
         icons: [{ src: 'icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any' }],
       },
       // tout est mis en cache pour fonctionner hors ligne, y compris le scanner (wasm) et le lecteur de PDF
@@ -25,7 +25,7 @@ export default defineConfig({
       // remplacées par l'application en cache : sinon, sur un appareil où FabEvent a déjà été ouvert
       // (ex. Safari sur iPhone), ces liens affichent une page blanche
       workbox: {
-        globPatterns: ['**/*.{js,mjs,css,html,svg,png,ico,wasm,ttf}'],
+        globPatterns: ['**/*.{js,mjs,css,html,svg,png,ico,wasm,ttf,woff2}'],
         maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
         navigateFallbackDenylist: [/\/api\//, /\.php$/],
       },

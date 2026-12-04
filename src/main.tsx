@@ -5,6 +5,7 @@ import { registerSW } from 'virtual:pwa-register';
 import App from './App';
 import { currentWorkspace, db } from './db';
 import { DEMO_WORKSPACE, seedDemo } from './demo';
+import './fonts.css';
 import './styles.css';
 import { serverNumber, startSync } from './sync';
 import { setNumberProvider } from './db';

@@ -3,19 +3,22 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
-    <meta name="theme-color" content="#0f172a" />
+    <meta name="theme-color" content="#101b33" />
+    <meta name="color-scheme" content="light dark" />
     <link rel="icon" href="./icon.svg" />
     <title>FabEvent</title>
     <style>
       /* écran de chargement : affiché dès la première image, puis pendant chaque rechargement (connexion, changement de base) */
-      .boot { position: fixed; inset: 0; z-index: 99999; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
-        background: #f5f6f8; color: #6b7280; font: 14px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
-      .boot-logo { font-size: 26px; font-weight: 700; color: #111827; letter-spacing: .2px; }
-      .boot-logo span { color: #d97706; }
-      .boot-spin { width: 28px; height: 28px; border-radius: 50%; border: 3px solid rgba(217,119,6,.25); border-top-color: #d97706; animation: boot-r .8s linear infinite; }
-      @keyframes boot-r { to { transform: rotate(360deg); } }
-      @media (prefers-reduced-motion: reduce) { .boot-spin { animation-duration: 2.4s; } }
-      @media (prefers-color-scheme: dark) { .boot { background: #0b1020; color: #94a3b8; } .boot-logo { color: #e5e7eb; } }
+      .boot { position: fixed; inset: 0; z-index: 99999; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px;
+        background: #f3f5f9; color: #5d6a80; font: 13px "Inter Variable", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+      .boot-logo { white-space: nowrap; font-size: 22px; font-weight: 700; color: #172034; letter-spacing: -.01em; }
+      .boot-logo::before { content: ''; display: inline-block; vertical-align: -9px; margin-right: 10px; width: 34px; height: 34px; border-radius: 9px; background: #2456d6 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpath d='M20 46V18h24v7H28v5h13v7H28v9z' fill='%23fff'/%3E%3C/svg%3E") center / 30px no-repeat; }
+      .boot-logo span { font-weight: 500; opacity: .6; }
+      .boot-spin { width: 120px; height: 3px; border-radius: 3px; background: rgba(36,86,214,.15); overflow: hidden; position: relative; }
+      .boot-spin::after { content: ''; position: absolute; inset: 0; width: 40%; border-radius: 3px; background: #2456d6; animation: boot-r 1.1s ease-in-out infinite; }
+      @keyframes boot-r { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+      @media (prefers-reduced-motion: reduce) { .boot-spin::after { animation-duration: 3s; } }
+      @media (prefers-color-scheme: dark) { .boot { background: #0c1222; color: #98a4bb; } .boot-logo { color: #e6eaf2; } }
     </style>
   </head>
   <body>
