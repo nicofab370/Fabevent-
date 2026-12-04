@@ -2590,7 +2590,7 @@ if (hasPhp) {
     await B.p.click('.login-card button[type=submit]');
     await B.p.waitForSelector('.layout'); await B.p.waitForTimeout(2500);
     expect((await B.p.locator('.net').innerText()).includes('synchronisé'), 'synchronisé sur le 2e appareil');
-    expect((await B.p.locator('.side-user').innerText()).includes('Nico'), 'connecté avec le compte du serveur');
+    expect(((await B.p.locator('.acct-btn').getAttribute('aria-label')) || '').includes('Nico'), 'connecté avec le compte du serveur');
   });
   await step('Synchro : un contact créé sur un appareil apparaît sur l’autre', async () => {
     await A.p.goto(SU + '#/contacts'); await A.p.waitForTimeout(500);
@@ -2868,7 +2868,7 @@ if (hasPhp) {
     await T.close();
     await C.p.click('button:text-is("Retour")');
     await loginWith(C.p, 'nouveaupass');
-    expect((await C.p.locator('.side-user').innerText()).includes('Nico'), 'connecté avec le nouveau mot de passe');
+    expect(((await C.p.locator('.acct-btn').getAttribute('aria-label')) || '').includes('Nico'), 'connecté avec le nouveau mot de passe');
     await C.c.close();
   });
   await step('Mot de passe oublié sans email : code d’installation (fabevent-config / fichier) puis connexion directe', async () => {
@@ -2885,7 +2885,7 @@ if (hasPhp) {
     await C.p.fill('input[aria-label="Répéter le nouveau mot de passe"]', 'parlecode1');
     await C.p.click('button:has-text("Changer le mot de passe")');
     await C.p.waitForSelector('.layout', { timeout: 15000 });
-    expect((await C.p.locator('.side-user').innerText()).includes('Nico'), 'connecté directement avec le nouveau mot de passe');
+    expect(((await C.p.locator('.acct-btn').getAttribute('aria-label')) || '').includes('Nico'), 'connecté directement avec le nouveau mot de passe');
     await C.c.close();
   });
   await A.c.close(); await B.c.close();
@@ -3355,7 +3355,7 @@ await step('Comptes et rôles : verrouillage, admin, entrepôt (sans les prix), 
   await addUser('Magasin', 'mag@fab.be', 'secret2', 'warehouse');
   await addUser('Sam', 'sam@fab.be', 'secret3', 'subcontractor', 'Sam Moreau (démo)');
   // entrepôt : menu restreint, prix verrouillés
-  await page.click('.side-user');
+  await page.click('.acct-btn'); await page.click('.acct-out');
   await loginAs('mag@fab.be', 'secret2');
   const labels = await page.locator('.sidebar nav a').allInnerTexts();
   expect(labels.some((l) => l.includes('Entrepôt')) && !labels.some((l) => l.includes('Projets')), 'menu entrepôt restreint : ' + labels.join(','));
@@ -3365,8 +3365,47 @@ await step('Comptes et rôles : verrouillage, admin, entrepôt (sans les prix), 
   await page.waitForSelector('.edit-inline');
   expect((await page.locator('.edit-inline').innerText()).includes("réservé à l'administrateur"), 'prix verrouillés pour l\'entrepôt');
   expect(await page.locator('.edit-inline input[aria-label="Désignation"]').count() === 1, 'mais le reste est modifiable');
+  // menu de l'avatar : compte connecté, mot de passe changé (l'actuel est vérifié), reconnexion avec le nouveau
+  expect(await page.locator('.sidebar .side-me').count() === 0, 'plus de déconnexion dans le menu de gauche');
+  await page.click('.acct-btn');
+  const head = await page.locator('.acct-head').innerText();
+  expect(head.includes('Magasin') && head.includes('mag@fab.be') && head.includes('Entrepôt'), 'en-tête du menu : nom, email, rôle (' + head + ')');
+  const items = await page.locator('.acct-menu > button').allInnerTexts();
+  expect(['Mon profil', 'Changer le mot de passe', 'Double authentification', 'Se déconnecter'].every((t) => items.some((x) => x.includes(t))), 'options du compte : ' + items.join(' | '));
+  await page.keyboard.press('Escape');
+  expect(await page.locator('.acct-menu').count() === 0, 'Échap ferme le menu');
+  await page.click('.acct-btn');
+  await page.click('.acct-menu button:has-text("Changer le mot de passe")');
+  await page.fill('input[aria-label="Mot de passe actuel"]', 'faux-mdp');
+  await page.fill('input[aria-label="Nouveau mot de passe"]', 'magasin-2027');
+  await page.fill('input[aria-label="Confirmer le nouveau mot de passe"]', 'magasin-2027');
+  await page.click('.modal button:text-is("Changer le mot de passe")');
+  await page.waitForSelector('.modal .avail.ko');
+  expect((await page.locator('.modal .avail.ko').innerText()).includes('actuel incorrect'), 'mot de passe actuel faux : refusé');
+  await page.fill('input[aria-label="Mot de passe actuel"]', 'secret2');
+  await page.click('.modal button:text-is("Changer le mot de passe")');
+  await page.waitForSelector('.modal .avail.ok');
+  await page.click('.modal button:text-is("Fermer")');
+  // profil : nom affiché
+  await page.click('.acct-btn');
+  await page.click('.acct-menu button:has-text("Mon profil")');
+  await page.fill('input[aria-label="Nom affiché"]', 'Magasin central');
+  await page.click('.modal button:text-is("Enregistrer")');
+  await page.waitForSelector('.modal .avail.ok');
+  await page.click('.modal button:text-is("Fermer")');
+  expect(((await page.locator('.acct-btn').getAttribute('aria-label')) || '').includes('Magasin central'), 'nom affiché changé');
+  await page.click('.acct-btn'); await page.click('.acct-out');
+  await page.waitForSelector('.login-card');
+  await page.locator('input[aria-label="Email"]').fill('mag@fab.be');
+  await page.locator('input[aria-label="Mot de passe"]').fill('secret2');
+  await page.click('button:text-is("Se connecter")');
+  await page.waitForTimeout(500);
+  expect(await page.locator('.login-card').count() === 1, 'ancien mot de passe refusé');
+  await page.locator('input[aria-label="Mot de passe"]').fill('magasin-2027');
+  await page.click('button:text-is("Se connecter")');
+  await page.waitForSelector('.sidebar nav');
   // sous-traitant : ses jobs et son planning seulement, projets interdits (redirection), jamais de prix
-  await page.click('.side-user');
+  await page.click('.acct-btn'); await page.click('.acct-out');
   await loginAs('sam@fab.be', 'secret3');
   const subNav = await page.locator('.sidebar nav a').allInnerTexts();
   expect(subNav.map((x) => x.trim()).join('|') === 'Mes jobs|Mon planning', 'sous-traitant : Mes jobs et Mon planning (' + subNav.join(',') + ')');
@@ -3382,7 +3421,7 @@ await step('Comptes et rôles : verrouillage, admin, entrepôt (sans les prix), 
 
 await step('MFA (TOTP) : activation par QR + code à 6 chiffres obligatoire à chaque connexion', async () => {
   // repasse en admin
-  await page.click('.side-user');
+  await page.click('.acct-btn'); await page.click('.acct-out');
   await page.waitForSelector('.login-card');
   await page.locator('input[aria-label="Email"]').fill('nico@fab.be');
   await page.locator('input[aria-label="Mot de passe"]').fill('secret1');
@@ -3402,7 +3441,7 @@ await step('MFA (TOTP) : activation par QR + code à 6 chiffres obligatoire à c
   await page.waitForTimeout(500);
   expect((await row.locator('button', { hasText: 'MFA…' }).count()) === 1, 'MFA activé sur le compte');
   // déconnexion → reconnexion : code demandé
-  await page.click('.side-user');
+  await page.click('.acct-btn'); await page.click('.acct-out');
   await page.waitForSelector('.login-card');
   await page.locator('input[aria-label="Email"]').fill('nico@fab.be');
   await page.locator('input[aria-label="Mot de passe"]').fill('secret1');
@@ -3417,7 +3456,7 @@ await step('MFA (TOTP) : activation par QR + code à 6 chiffres obligatoire à c
   await page.click('button:text-is("Vérifier le code")');
   await page.waitForLoadState('load');
   await page.waitForSelector('.sidebar nav');
-  expect((await page.locator('.side-user').innerText()).includes('Nicolas'), 'connexion avec MFA réussie');
+  expect(((await page.locator('.acct-btn').getAttribute('aria-label')) || '').includes('Nicolas'), 'connexion avec MFA réussie');
 });
 
 await step('Connexion externe (OAuth) : bouton Google, code à usage unique, rattachement par email (+ MFA)', async () => {
@@ -3444,7 +3483,7 @@ await step('Connexion externe (OAuth) : bouton Google, code à usage unique, rat
   await page.evaluate(() => { try { localStorage.setItem('fab.sync.url', 'http://localhost:9999/api/sync.php'); } catch {} });
   await page.reload();
   await page.waitForSelector('.sidebar nav, .login-card');
-  if (await page.locator('.sidebar nav').count()) { await page.click('.side-user'); await page.waitForSelector('.login-card'); }
+  if (await page.locator('.sidebar nav').count()) { await page.click('.acct-btn'); await page.click('.acct-out'); await page.waitForSelector('.login-card'); }
   const gBtn = page.locator('button[aria-label="Se connecter avec Google"]');
   expect((await gBtn.count()) === 1, 'bouton Google affiché (serveur configuré)');
   const [popup] = await Promise.all([page.waitForEvent('popup'), gBtn.click()]);
@@ -3462,7 +3501,7 @@ await step('Connexion externe (OAuth) : bouton Google, code à usage unique, rat
   await page.click('button:text-is("Vérifier le code")');
   await page.waitForLoadState('load');
   await page.waitForSelector('.sidebar nav');
-  expect((await page.locator('.side-user').innerText()).includes('Nicolas'), 'connecté via Google (rattaché à nico@fab.be) + MFA OK');
+  expect(((await page.locator('.acct-btn').getAttribute('aria-label')) || '').includes('Nicolas'), 'connecté via Google (rattaché à nico@fab.be) + MFA OK');
   await ctx.unroute('**/api/oauth.php**');
   await ctx.unroute('**/api/sync.php**');
   await page.evaluate(() => { try { localStorage.removeItem('fab.sync.url'); } catch {} });
@@ -3481,7 +3520,7 @@ await step('Mot de passe oublié : demande de lien depuis l’écran de connexio
   await page.evaluate(() => { try { localStorage.setItem('fab.sync.url', 'http://localhost:9999/api/sync.php'); } catch {} });
   await page.reload();
   await page.waitForSelector('.sidebar nav, .login-card');
-  if (await page.locator('.sidebar nav').count()) { await page.click('.side-user'); await page.waitForSelector('.login-card'); }
+  if (await page.locator('.sidebar nav').count()) { await page.click('.acct-btn'); await page.click('.acct-out'); await page.waitForSelector('.login-card'); }
   const forgotBtn = page.locator('button:has-text("Mot de passe oublié ?")');
   expect((await forgotBtn.count()) === 1, 'lien « Mot de passe oublié ? » affiché sur l’écran de connexion');
   await forgotBtn.click();

@@ -29,7 +29,7 @@ try {
   await ctx.addInitScript(() => { try { if (!localStorage.getItem('fab.sync.url')) localStorage.setItem('fab.sync.url', 'api/sync.php'); } catch {} });
   const p = await ctx.newPage();
   let loads = 0; p.on('load', () => loads++);
-  const etat = () => p.evaluate(() => document.querySelector('.account-home') ? 'accueil' : document.querySelector('form.login-card') ? 'connexion' : document.querySelector('button.side-user') ? 'application' : document.querySelector('.boot') ? 'chargement' : 'autre');
+  const etat = () => p.evaluate(() => document.querySelector('.account-home') ? 'accueil' : document.querySelector('form.login-card') ? 'connexion' : document.querySelector('button.acct-btn') ? 'application' : document.querySelector('.boot') ? 'chargement' : 'autre');
   const api = (action, body) => p.evaluate(async ([a, b]) => (await fetch('api/auth.php?action=' + a, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) })).status, [action, body]);
 
   await p.goto(B); await p.waitForSelector('form.login-card');
@@ -39,7 +39,7 @@ try {
   await p.reload(); await p.waitForTimeout(4000);
   check(await etat() === 'accueil', 'rechargé sans base : accueil du compte (pas de chargement sans fin)');
   check(await api('admin_create', { ws: 'principal', name: 'Principal', email: 'chef@exemple.org', userName: 'Chef' }) === 200, 'base créée depuis l’accueil');
-  await p.reload(); await p.waitForSelector('button.side-user', { timeout: 15000 }); await p.waitForTimeout(1500);
+  await p.reload(); await p.waitForSelector('button.acct-btn', { timeout: 15000 }); await p.waitForTimeout(1500);
   check(await etat() === 'application', 'la base s’ouvre');
   check(await api('delete_base', { ws: 'principal', confirm: 'principal' }) === 200, 'base supprimée (autre appareil)');
   loads = 0; await p.reload(); await p.waitForTimeout(8000);

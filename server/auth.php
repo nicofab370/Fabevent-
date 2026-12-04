@@ -20,6 +20,8 @@
  *                                                    (administrateurs de cette base, ou le super admin)
  *   GET  ?action=admin_accounts                   → super admin : tous les comptes et leurs bases (rôle dans chacune)
  *   POST ?action=delete_base {ws, confirm}        → supprime la base du serveur (définitif ; ses appareils effacent leur copie)
+ *   POST ?action=password {ws, current, password} → change le mot de passe de SON compte (toutes ses bases ; autres appareils déconnectés)
+ *   POST ?action=logout_others {ws}               → ferme ses sessions sur les autres appareils (pas celles de ce navigateur)
  *
  * Aucune dépendance aux pages internes du site : voir _fabevent.php.
  */
@@ -258,6 +260,41 @@ if ($action === 'recover' && $post) {
     $n = fe_set_password((string)($b['email'] ?? ''), $pass);
     if (!$n) { fe_fail(); fe_json(404, ['error' => 'no_account', 'detail' => 'Aucun compte actif avec cet email sur le serveur.']); }
     fe_json(200, ['ok' => true, 'accounts' => $n]);
+}
+
+/* ---------- mon compte (menu de l'avatar) ---------- */
+// changer son mot de passe : l'actuel est demandé ; toutes ses bases le reprennent, ses autres appareils sont déconnectés
+// (leurs sessions ne correspondent plus) et celui-ci reste connecté (sessions rouvertes)
+if ($action === 'password' && $post) {
+    if (!$acct) fe_json(401, ['error' => 'auth']);
+    $email = (string)$acct['email'];
+    if (fe_too_many_fails($email)) fe_json(429, ['error' => 'too_many']);
+    $cur = (string)($b['current'] ?? '');
+    if (strlen($cur) > 200 || !fe_check_login($email, $cur)) { fe_fail($email); fe_json(401, ['error' => 'bad_current', 'detail' => 'Mot de passe actuel incorrect.']); }
+    $pass = (string)($b['password'] ?? '');
+    if (strlen($pass) < 8 || strlen($pass) > 72) fe_json(400, ['error' => 'bad_password', 'detail' => 'Nouveau mot de passe : 8 à 72 caractères.']);
+    if ($pass === $cur) fe_json(400, ['error' => 'bad_password', 'detail' => 'Le nouveau mot de passe est identique à l\'actuel.']);
+    fe_set_password($email, $pass);
+    fe_db()->prepare("DELETE FROM sessions WHERE ws = '*' AND uid = ?")->execute([$email]);
+    $a = fe_account($email);
+    fe_open_account($a);
+    $bases = fe_account_bases($a);
+    $user = null;
+    foreach (fe_memberships($email) as [$w, $u]) if ($w === $ws) $user = array_merge($u, ['salt' => (string)$a['salt'], 'passHash' => (string)$a['pass']]);
+    fe_json(200, ['ok' => true, 'user' => $user ? public_user($user) : null, 'bases' => $bases, 'account' => account_info($a)]);
+}
+// déconnecter ses autres appareils (navigateurs) : toutes ses sessions sauf celles de ce navigateur
+if ($action === 'logout_others' && $post) {
+    if (!$acct) fe_json(401, ['error' => 'auth']);
+    $email = (string)$acct['email'];
+    $keep = [];
+    foreach ($_COOKIE as $k => $v) if (($k === 'feacct' || strncmp((string)$k, 'fe_', 3) === 0) && is_string($v) && preg_match('/^[a-f0-9]{64}$/', $v)) $keep[] = hash('sha256', $v);
+    $not = $keep ? ' AND h NOT IN (' . implode(',', array_fill(0, count($keep), '?')) . ')' : '';
+    $del = fe_db()->prepare('DELETE FROM sessions WHERE ws = ? AND uid = ?' . $not);
+    $n = 0;
+    $del->execute(array_merge(['*', $email], $keep)); $n += $del->rowCount();
+    foreach (fe_memberships($email) as [$w, $u]) { $del->execute(array_merge([$w, (string)$u['id']], $keep)); $n += $del->rowCount(); }
+    fe_json(200, ['ok' => true, 'closed' => $n]);
 }
 
 if ($action === 'logout' && $post) {

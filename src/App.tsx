@@ -3,12 +3,11 @@ import { Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'reac
 import { useLiveQuery } from 'dexie-react-hooks';
 import { alertBadges, useAlerts } from './alerts';
 import type { Badge } from './alerts';
-import { hasUsers, logout, useUserState } from './auth';
+import { hasUsers, useUserState } from './auth';
 import { Login } from './components/Login';
 import { GlobalSearch, openGlobalSearch } from './components/GlobalSearch';
 import { pathAllowed, roleHome, setCustomRoles } from './roles';
 import { useSettings } from './components/ui';
-import { ROLE_LABELS } from './types';
 import { currentWorkspace, db } from './db';
 import { patch, save } from './utils';
 import { APP_PR, APP_PR_URL, APP_VERSION } from './version';
@@ -37,7 +36,8 @@ import Vehicles from './pages/Vehicles';
 import Shortages from './pages/Shortages';
 import { SyncBadge, useSyncState } from './components/SyncPanel';
 import { BaseSwitcher } from './components/BaseSwitcher';
-import { loginRequested, serverLogout, serverOn } from './serverAuth';
+import { AccountMenu } from './components/AccountMenu';
+import { loginRequested, serverOn } from './serverAuth';
 import Venues, { VenueDetail } from './pages/Venues';
 import CrewAssignmentPage from './pages/crewAssign';
 import QrCard from './pages/QrCard';
@@ -54,7 +54,7 @@ import MyJobs from './pages/MyJobs';
 import PurchaseOrders from './pages/PurchaseOrders';
 import Plans from './pages/Plans';
 import Owners from './pages/Owners';
-import { reloadApp, showLoading, Splash } from './splash';
+import { Splash } from './splash';
 
 type NavItem = [string, string, IconName];
 /** menu : entrées isolées ou sous-menus repliables [titre, icône, entrées] */
@@ -96,7 +96,6 @@ const NAV: (NavItem | [string, IconName, NavItem[]])[] = [
   ]],
 ];
 /** initiales pour l'avatar (« Nicolas Fabri » → « NF ») */
-const initials = (name = '') => name.trim().split(/\s+/).slice(0, 2).map((w) => w[0] || '').join('').toUpperCase() || '?';
 const isGroup = (x: NavItem | [string, IconName, NavItem[]]): x is [string, IconName, NavItem[]] => Array.isArray(x[2]);
 const onPath = (path: string, to: string) => (to === '/' ? path === '/' : path === to || path.startsWith(to + '/'));
 const OPEN_KEY = 'fabevent.menuOpen';
@@ -237,12 +236,6 @@ export default function App() {
           })()}
         </nav>
         <SyncBadge online={online} />
-        {me && anyUsers === true && (
-          <button className="side-user side-me" onClick={async () => { showLoading(); await serverLogout(); logout(); reloadApp(); }} title="Se déconnecter">
-            <span className="avatar" aria-hidden="true">{initials(me.name)}</span>
-            <span className="side-me-txt"><strong>{me.name}</strong><small>{ROLE_LABELS[me.role].split(' (')[0]} — se déconnecter</small></span>
-          </button>
-        )}
         <div className="side-version">v{APP_VERSION} · <a href={APP_PR_URL} target="_blank" rel="noreferrer">PR #{APP_PR}</a></div>
       </aside>
       {menu && <div className="side-backdrop" onClick={() => setMenu(false)} aria-hidden="true" />}
@@ -262,7 +255,7 @@ export default function App() {
             <NotificationBell />
           </>}
           {(!role || role === 'admin') && <NavLink to="/projets?nouveau=1" className="tb-create" title="Nouveau projet" aria-label="Nouveau projet"><Icon name="plus" /></NavLink>}
-          {me?.id && me.name && <span className="avatar tb-avatar" title={`${me.name} · ${ROLE_LABELS[me.role].split(' (')[0]}`} aria-hidden="true">{initials(me.name)}</span>}
+          {me?.id && anyUsers === true && <AccountMenu me={me} />}
         </div>
       </div>
       <main className="main">
