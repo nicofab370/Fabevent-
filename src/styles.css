@@ -23,7 +23,7 @@
   --accent-soft: #e8f0ff;
   --accent-text: #1857d4;
   /* encarts de titre (en-têtes des sous-projets, des groupes) et encarts de conseils / indications */
-  --title-bg: #dce3f0; --title-text: #14244a; --title-line: #c3cde0;
+  --title-bg: #dce3f0; --title-text: #14244a; --title-line: #c3cde0; --group-bg: #eef1f6;
   --tip-bg: #f3faf8; --tip-text: #3d5f5a; --tip-line: #d6ebe6;
   /* bandeau des cartes du tableau de bord */
   --band: #1e4fd8;
@@ -60,7 +60,7 @@
     --accent: #5b8cff; --accent-hover: #7aa2ff; --accent-ink: #0b1430; --accent-soft: #1c2a4f; --accent-text: #8fb0ff;
     --danger: #f2625d; --danger-soft: #3a1c22; --ok: #3ccf86; --ok-soft: #12301f; --warn: #f5a524; --warn-soft: #36270f; --warn-strong: #f5a524;
     --side: #131b2e; --side-2: #1c2a4f; --side-text: #c3cbdb; --side-strong: #ffffff; --side-line: #253150; --side-active: #8fb0ff; --band: #2a4fb8;
-    --title-bg: #1d283f; --title-text: #c8d5f0; --title-line: #2f3d5e; --tip-bg: #13221f; --tip-text: #a6c9c2; --tip-line: #1f3a36;
+    --title-bg: #1d283f; --title-text: #c8d5f0; --title-line: #2f3d5e; --group-bg: #182236; --tip-bg: #13221f; --tip-text: #a6c9c2; --tip-line: #1f3a36;
     --shadow-xs: none; --shadow-sm: 0 1px 2px rgba(0, 0, 0, .3); --shadow-lg: 0 16px 40px rgba(0, 0, 0, .5);
     color-scheme: dark;
   }
@@ -71,7 +71,7 @@
   --accent: #5b8cff; --accent-hover: #7aa2ff; --accent-ink: #0b1430; --accent-soft: #1c2a4f; --accent-text: #8fb0ff;
   --danger: #f2625d; --danger-soft: #3a1c22; --ok: #3ccf86; --ok-soft: #12301f; --warn: #f5a524; --warn-soft: #36270f; --warn-strong: #f5a524;
   --side: #131b2e; --side-2: #1c2a4f; --side-text: #c3cbdb; --side-strong: #ffffff; --side-line: #253150; --side-active: #8fb0ff; --band: #2a4fb8;
-    --title-bg: #1d283f; --title-text: #c8d5f0; --title-line: #2f3d5e; --tip-bg: #13221f; --tip-text: #a6c9c2; --tip-line: #1f3a36;
+    --title-bg: #1d283f; --title-text: #c8d5f0; --title-line: #2f3d5e; --group-bg: #182236; --tip-bg: #13221f; --tip-text: #a6c9c2; --tip-line: #1f3a36;
   --shadow-xs: none; --shadow-sm: 0 1px 2px rgba(0, 0, 0, .3); --shadow-lg: 0 16px 40px rgba(0, 0, 0, .5);
   color-scheme: dark;
 }
@@ -1406,8 +1406,8 @@ label.file-btn { display: inline-flex; align-items: center; gap: 6px; cursor: po
 /* groupes (sous-projets, groupes de matériel, groupes de projets) : en-tête légèrement teinté, sans liseré sur le côté */
 .sub-head { background: var(--title-bg); border-bottom-color: var(--title-line); border-radius: var(--radius) var(--radius) 0 0; }
 .sub-head > :first-child, .sub-head h3 { color: var(--title-text); font-weight: 700; }
-.eq-group-head { border-bottom: 0; background: color-mix(in srgb, #a25ddc 11%, var(--panel)); border-radius: var(--radius-sm); padding: 5px 10px; }
-.eq-group-head strong, .eq-group-head h3 { color: #7a3fc0; }
+.eq-group-head { border-bottom: 0; background: var(--group-bg); border-radius: var(--radius-sm); padding: 5px 10px; }
+.eq-group-head strong, .eq-group-head h3 { color: var(--title-text); }
 /* tableaux : fines séparations verticales entre colonnes */
 table.list th + th, table.list td + td { border-left: 1px solid color-mix(in srgb, var(--border) 70%, transparent); }
 table.list th { text-transform: none; letter-spacing: 0; font-size: 12px; }
