@@ -1575,3 +1575,10 @@ table.list td > .badge:is(.st-demande, .st-brouillon, .st-execute, .st-option, .
   .acct .tb-avatar { display: inline-flex; width: 32px; height: 32px; font-size: 12px; }
   .acct-btn { margin-left: 2px; }
 }
+/* fenêtre « Mon profil » : rubriques Mon compte / Ma fiche technicien */
+.profile-form .profile-sec { margin: 6px 0 -4px; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.profile-form .profile-sec:not(:first-child) { border-top: 1px solid var(--border); padding-top: 14px; margin-top: 6px; }
+/* petit téléphone : la barre du haut garde l'avatar visible (le logo laisse sa place) */
+@media screen and (max-width: 430px) {
+  .topbar > .brand { display: none; }
+}

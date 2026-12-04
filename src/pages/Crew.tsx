@@ -19,6 +19,7 @@ type Draft = Partial<Person> & { name: string; dailyRate: number; external: bool
 const SHEET_FIELD_LABELS: Record<string, string> = {
   name: 'Nom', email: 'Email', phone: 'Téléphone', city: 'Ville', role: 'Fonction', skills: 'Fonctions',
   status: 'Statut', vatNumber: 'N° TVA', costRate: 'Tarif / jour souhaité', notes: 'Notes',
+  emergencyContact: "Contact d'urgence", birthDate: 'Date de naissance', drivingLicense: 'Permis', company: 'Société', iban: 'IBAN',
 };
 
 export default function Crew() {
@@ -105,7 +106,7 @@ export default function Crew() {
       {reviews.length > 0 && (
         <div className="card signup-pending">
           <h2 style={{ marginTop: 0 }}>Fiches mises à jour par les techniciens ({reviews.length})</h2>
-          <p className="muted" style={{ marginTop: 0 }}>Modifications envoyées via le lien « ma fiche » de chaque personne. Garde-les, ou annule pour revenir aux valeurs d'avant.</p>
+          <p className="muted" style={{ marginTop: 0 }}>Modifications envoyées par chaque personne (lien « ma fiche » ou son profil dans FabEvent). Garde-les, ou annule pour revenir aux valeurs d'avant.</p>
           <table className="list"><tbody>{reviews.map((p) => (
             <tr key={p.id}>
               <td><strong>{p.name}</strong>

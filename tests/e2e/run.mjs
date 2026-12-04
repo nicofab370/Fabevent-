@@ -3417,6 +3417,24 @@ await step('Comptes et rôles : verrouillage, admin, entrepôt (sans les prix), 
   expect(!jobs.includes('€') && (jobs.includes('Mes horaires') || jobs.includes('Aucun job prévu')), 'ses jobs (ou aucun), sans prix : ' + jobs.slice(0, 80));
   await go('planning');
   expect(await page.locator('.cal, .calendar, main').count() >= 1, 'planning visible');
+  // son profil : sa fiche technicien (téléphone…) modifiable, fenêtre sur toute la page (pas enfermée dans la barre du haut)
+  await page.click('.acct-btn');
+  await page.click('.acct-menu button:has-text("Mon profil")');
+  await page.waitForSelector('.modal input[aria-label="Téléphone"]');
+  const box = await page.locator('.modal-bg').boundingBox();
+  expect(box && box.height > 600, 'fenêtre du profil sur toute la page (' + JSON.stringify(box) + ')');
+  expect(/ma fiche technicien/i.test(await page.locator('.modal').innerText()), 'rubrique Ma fiche technicien');
+  expect(await page.locator('.modal input[aria-label*="Tarif"], .modal input[aria-label*="tarif"]').count() === 0, 'jamais ses tarifs');
+  await page.fill('.modal input[aria-label="Téléphone"]', '+32 470 99 88 77');
+  await page.fill('.modal input[aria-label="Ville"]', 'Namur');
+  await page.click('.modal button:text-is("Enregistrer")');
+  await page.waitForSelector('.modal .avail.ok');
+  await page.click('.modal button:text-is("Fermer")');
+  await page.click('.acct-btn');
+  await page.click('.acct-menu button:has-text("Mon profil")');
+  await page.waitForSelector('.modal input[aria-label="Téléphone"]');
+  expect(await page.inputValue('.modal input[aria-label="Téléphone"]') === '+32 470 99 88 77' && await page.inputValue('.modal input[aria-label="Ville"]') === 'Namur', 'fiche technicien enregistrée');
+  await page.click('.modal button:text-is("Fermer")');
 });
 
 await step('MFA (TOTP) : activation par QR + code à 6 chiffres obligatoire à chaque connexion', async () => {

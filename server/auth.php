@@ -21,6 +21,7 @@
  *   GET  ?action=admin_accounts                   → super admin : tous les comptes et leurs bases (rôle dans chacune)
  *   POST ?action=delete_base {ws, confirm}        → supprime la base du serveur (définitif ; ses appareils effacent leur copie)
  *   POST ?action=password {ws, current, password} → change le mot de passe de SON compte (toutes ses bases ; autres appareils déconnectés)
+ *   GET|POST ?action=my_person {ws, person}       → sa fiche technicien : coordonnées (jamais tarifs/coûts) ; non-admin : « à relire »
  *   POST ?action=logout_others {ws}               → ferme ses sessions sur les autres appareils (pas celles de ce navigateur)
  *
  * Aucune dépendance aux pages internes du site : voir _fabevent.php.
@@ -282,6 +283,43 @@ if ($action === 'password' && $post) {
     $user = null;
     foreach (fe_memberships($email) as [$w, $u]) if ($w === $ws) $user = array_merge($u, ['salt' => (string)$a['salt'], 'passHash' => (string)$a['pass']]);
     fe_json(200, ['ok' => true, 'user' => $user ? public_user($user) : null, 'bases' => $bases, 'account' => account_info($a)]);
+}
+// sa fiche technicien (compte relié à une personne de l'équipe) : ses coordonnées, lues et modifiées par lui-même.
+// Jamais ses tarifs ni ses coûts. Un non-administrateur envoie ses changements « à relire » (comme « Ma fiche » par lien).
+const MY_PERSON_FIELDS = ['name' => 120, 'phone' => 40, 'email' => 160, 'city' => 80, 'emergencyContact' => 160, 'birthDate' => 10,
+    'drivingLicense' => 60, 'status' => 40, 'company' => 120, 'vatNumber' => 40, 'iban' => 40];
+if ($action === 'my_person') {
+    $U = fe_session($ws);
+    if (!$U) fe_json(401, ['error' => 'auth']);
+    $pid = (string)($U['personId'] ?? '');
+    if ($pid === '') fe_json(404, ['error' => 'no_person', 'detail' => 'Ton compte n\'est relié à aucune fiche de l\'équipe.']);
+    $db = fe_db();
+    $q = $db->prepare("SELECT data FROM changes WHERE space = ? AND tbl = 'people' AND id = ? AND data IS NOT NULL");
+    $q->execute([fe_key($ws), $pid]);
+    $p = json_decode((string)$q->fetchColumn(), true);
+    if (!is_array($p)) fe_json(404, ['error' => 'no_person', 'detail' => 'Ta fiche de l\'équipe est introuvable.']);
+    $mine = fn(array $p) => array_intersect_key($p, MY_PERSON_FIELDS) + ['id' => $pid];
+    if (!$post) fe_json(200, ['ok' => true, 'person' => $mine($p)]);
+    $in = is_array($b['person'] ?? null) ? $b['person'] : [];
+    $prev = [];
+    foreach (MY_PERSON_FIELDS as $k => $max) {
+        if (!array_key_exists($k, $in)) continue;
+        $v = mb_substr(trim(preg_replace('/[\x00-\x1F\x7F]/u', '', (string)$in[$k])), 0, $max);
+        if ($k === 'name' && $v === '') fe_json(400, ['error' => 'bad', 'detail' => 'Indique ton nom.']);
+        if ($k === 'email' && $v !== '' && !filter_var($v, FILTER_VALIDATE_EMAIL)) fe_json(400, ['error' => 'bad', 'detail' => 'Adresse email invalide.']);
+        if ($k === 'birthDate' && $v !== '' && !preg_match('/^\d{4}-\d{2}-\d{2}$/', $v)) fe_json(400, ['error' => 'bad', 'detail' => 'Date de naissance invalide.']);
+        $nv = $v === '' ? null : $v;
+        if (($p[$k] ?? null) !== $nv) { $prev[$k] = $p[$k] ?? null; if ($nv === null) unset($p[$k]); else $p[$k] = $nv; }
+    }
+    if ($prev) {
+        // l'administrateur relit les changements des autres (valeurs d'avant gardées pour annuler)
+        if (($U['role'] ?? '') !== 'admin') $p['sheetReview'] = ['at' => gmdate('Y-m-d\TH:i:s') . '.000Z', 'prev' => array_merge((array)($p['sheetReview']['prev'] ?? []), $prev)];
+        $t = microtime(true);
+        $p['updatedAt'] = gmdate('Y-m-d\TH:i:s', (int)$t) . sprintf('.%03dZ', (int)(($t - floor($t)) * 1000));
+        $db->prepare('INSERT OR REPLACE INTO changes (space, tbl, id, data, u, who) VALUES (?, ?, ?, ?, ?, ?)')
+            ->execute([fe_key($ws), 'people', $pid, json_encode($p, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), $p['updatedAt'], (string)($U['email'] ?? '')]);
+    }
+    fe_json(200, ['ok' => true, 'person' => $mine($p), 'changed' => array_keys($prev), 'review' => $prev && ($U['role'] ?? '') !== 'admin']);
 }
 // déconnecter ses autres appareils (navigateurs) : toutes ses sessions sauf celles de ce navigateur
 if ($action === 'logout_others' && $post) {

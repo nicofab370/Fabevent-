@@ -143,6 +143,13 @@ export async function serverChangePassword(current: string, password: string): P
   if (j.user) await keep(j.user as User);
 }
 
+/** Coordonnées de sa fiche technicien (compte relié à une personne de l'équipe), lues ou modifiées sur le serveur. */
+export type MyPerson = Partial<Record<'name' | 'phone' | 'email' | 'city' | 'emergencyContact' | 'birthDate' | 'drivingLicense' | 'status' | 'company' | 'vatNumber' | 'iban', string>>;
+export async function serverMyPerson(person?: MyPerson): Promise<{ person: MyPerson; review: boolean }> {
+  const j = await call('my_person', person ? { person } : undefined);
+  return { person: (j.person || {}) as MyPerson, review: !!j.review };
+}
+
 /** Ferme les sessions de son compte sur ses autres appareils ; renvoie le nombre de sessions fermées. */
 export async function serverLogoutOthers(): Promise<number> {
   const j = await call('logout_others', {});
