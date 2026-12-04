@@ -1582,3 +1582,7 @@ table.list td > .badge:is(.st-demande, .st-brouillon, .st-execute, .st-option, .
 @media screen and (max-width: 430px) {
   .topbar > .brand { display: none; }
 }
+/* ligne de matériel qui vient d'être ajoutée : la liste défile jusqu'à elle, elle s'éclaire un instant */
+@keyframes line-added { from { background-color: color-mix(in srgb, var(--accent) 22%, var(--panel)); } to { background-color: transparent; } }
+tr.line-added > td { animation: line-added 2s ease-out; }
+@media (prefers-reduced-motion: reduce) { tr.line-added > td { animation: none; background-color: color-mix(in srgb, var(--accent) 14%, var(--panel)); } }

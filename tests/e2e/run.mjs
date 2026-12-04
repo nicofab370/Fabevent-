@@ -2099,6 +2099,15 @@ await step('Équipement : saisie rapide « 12 sm58 » + Entrée, quantité, flè
   await qa.press('Enter');
   await page.waitForTimeout(400);
   expect(await scene.locator('tr', { hasText: 'Micro Shure SM58' }).locator('input').first().inputValue() === '12', '12 micros ajoutés en une saisie');
+  // la liste défile jusqu'à l'article ajouté et l'éclaire un instant
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await qa.fill('1 rallonge');
+  await qa.press('Enter');
+  const added = page.locator('tr.line-added').first();
+  await added.waitFor({ timeout: 3000 });
+  await page.waitForTimeout(700);
+  const inView = await added.evaluate((el) => { const r = el.getBoundingClientRect(); return r.top >= 0 && r.bottom <= window.innerHeight; });
+  expect(inView, 'ligne ajoutée amenée à l\'écran : ' + (await added.innerText()).slice(0, 60));
   await scene.locator('input[aria-label="Quantité à ajouter"]').fill('5');
   await qa.fill('xlr');
   await qa.press('ArrowDown');
