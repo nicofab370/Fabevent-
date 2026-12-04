@@ -16,17 +16,18 @@ import { fmtDate, fmtRange, isFixedKit, isVirtualKit, overlaps, type Reservation
  * option = projet pas encore confirmé ; reserve = projet confirmé (ou réservé à la main) ;
  * autre = réparation, transfert sortant.
  */
-type UseKind = 'ici' | 'sousprojet' | 'option' | 'reserve' | 'autre';
-const USE_KINDS: UseKind[] = ['ici', 'sousprojet', 'option', 'reserve', 'autre'];
+type UseKind = 'ici' | 'sousprojet' | 'option' | 'reserve' | 'kit' | 'autre';
+const USE_KINDS: UseKind[] = ['ici', 'sousprojet', 'option', 'reserve', 'kit', 'autre'];
 const USE_LABEL: Record<UseKind, string> = {
   ici: 'Ailleurs dans ce sous-projet',
   sousprojet: 'Dans un autre sous-projet de ce projet',
   option: 'En option dans un autre projet',
   reserve: 'Réservé (confirmé) dans un autre projet',
+  kit: 'Monté dans un kit fixe (caisse)',
   autre: 'Réparation, transfert',
 };
 /** libellé court d'une pastille : « 3 en option ailleurs » */
-const USE_SHORT: Record<UseKind, string> = { ici: 'autre ligne', sousprojet: 'autre sous-projet', option: 'en option ailleurs', reserve: 'réservé ailleurs', autre: 'réparation / transfert' };
+const USE_SHORT: Record<UseKind, string> = { ici: 'autre ligne', sousprojet: 'autre sous-projet', option: 'en option ailleurs', reserve: 'réservé ailleurs', kit: 'dans les kits fixes', autre: 'réparation / transfert' };
 
 export interface OtherUse extends Reservation { equipmentName: string; kind: UseKind }
 
@@ -43,14 +44,14 @@ export function projectUses(eq: Equipment, equipment: Equipment[], res: Reservat
     .map((r) => ({
       ...r,
       equipmentName: byId.get(r.equipmentId)?.name || '',
-      kind: (r.source !== 'projet' ? 'autre' : ctx.projectId && r.projectId === ctx.projectId ? (r.subprojectId === ctx.subprojectId ? 'ici' : 'sousprojet') : r.firm ? 'reserve' : 'option') as UseKind,
+      kind: (r.source === 'kit' ? 'kit' : r.source !== 'projet' ? 'autre' : ctx.projectId && r.projectId === ctx.projectId ? (r.subprojectId === ctx.subprojectId ? 'ici' : 'sousprojet') : r.firm ? 'reserve' : 'option') as UseKind,
     }))
     .sort((a, b) => a.start.localeCompare(b.start));
 }
 
 /** quantités par type d'utilisation */
 export function usesByKind(uses: OtherUse[]): Record<UseKind, number> {
-  const out = { ici: 0, sousprojet: 0, option: 0, reserve: 0, autre: 0 };
+  const out = { ici: 0, sousprojet: 0, option: 0, reserve: 0, kit: 0, autre: 0 };
   for (const u of uses) out[u.kind] += u.qty;
   return out;
 }
@@ -119,7 +120,7 @@ function OtherUsesList({ uses, kit }: { uses: OtherUse[]; kit?: boolean }) {
             {p ? <Link to={'/projets/' + p.id}>{p.number} {p.name}</Link> : <span>{SOURCE[u.source] || 'Autre'}</span>}
             {p && <StatusBadge status={p.status} />}
             {u.subprojectId && subName.get(u.subprojectId) && <span className="muted">› {subName.get(u.subprojectId)}</span>}
-            {(u.kind !== 'autre' || p) && <span className={'use-chip uk-' + u.kind}>{u.kind === 'ici' ? 'ce sous-projet' : u.kind === 'sousprojet' ? 'ce projet' : u.kind === 'option' ? 'option' : u.kind === 'reserve' ? 'réservé' : SOURCE[u.source] || 'autre'}</span>}
+            {(u.kind !== 'autre' && u.kind !== 'kit' || p) && <span className={'use-chip uk-' + u.kind}>{u.kind === 'ici' ? 'ce sous-projet' : u.kind === 'sousprojet' ? 'ce projet' : u.kind === 'option' ? 'option' : u.kind === 'reserve' ? 'réservé' : SOURCE[u.source] || 'autre'}</span>}
             <span className="muted ou-dates">{u.source === 'kit' ? 'en permanence' : u.end.startsWith('9999') ? `depuis le ${fmtDate(u.start, false)}` : fmtRange(u.start, u.end)}</span>
           </li>
         );

@@ -6,7 +6,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { Empty, Field, Modal, NumInput, StatusBadge } from '../../components/ui';
 import { db } from '../../db';
 import type { EquipGroup, Equipment, EquipmentLine, Subproject } from '../../types';
-import { availableQty, blockPeriod, confirmDeleteSubproject, factorFor, fmtRange, inDepot, isFixedKit, isVirtualKit, lineBlock, lineDays, lineTotal, money, nowIso, patch, type Reservation, round2, save, sortPeriods, stockAt, uid } from '../../utils';
+import { availableQty, blockPeriod, confirmDeleteSubproject, factorFor, fmtRange, inDepot, isFixedKit, isKitPart, isVirtualKit, lineBlock, lineDays, lineTotal, money, nowIso, patch, type Reservation, round2, save, sortPeriods, stockAt, uid } from '../../utils';
 import { isPerPiece, type ProjectData } from './shared';
 import { codeFromScan, findByCode } from '../../codes';
 import { Icon } from '../../components/Icon';
@@ -220,7 +220,12 @@ function RoomEquipment({ d, sp, onDrop, target, setTarget }: { d: ProjectData; s
                         const [b0, b1] = lineBlock(l, sp);
                         // chaque ligne (contenu d'un kit compris) porte sa propre réservation : c'est elle qu'on retire du calcul
                         // kit : ses éléments sont réservés par ses propres lignes de contenu, qui ne comptent donc pas contre lui
-                        const avail = eq && !eq.accessoryOnly ? availableQty(eq, av.equipment, av.res, b0, b1, [l.id, ...lines.filter((c) => c.parentLineId === l.id).map((c) => c.id)], d.depot) : null;
+                        // contenu d'un kit fixe (caisse montée) : il voyage dans la caisse, c'est elle qui est réservée et disponible ;
+                        // ses éléments sont bloqués dans les caisses, ils ne se comptent pas une 2e fois ici
+                        const parentLine = l.parentLineId ? lines.find((x) => x.id === l.parentLineId) : undefined;
+                        const parentEq = parentLine?.equipmentId ? eqMap.get(parentLine.equipmentId) : undefined;
+                        const inFixedKit = !!parentEq && isFixedKit(parentEq) && isKitPart(l, parentEq);
+                        const avail = eq && !eq.accessoryOnly && !inFixedKit ? availableQty(eq, av.equipment, av.res, b0, b1, [l.id, ...lines.filter((c) => c.parentLineId === l.id).map((c) => c.id)], d.depot) : null;
                         // kit : ce qui manque dans son contenu (le kit n'est pas « manquant » en entier pour autant)
                         const kitShort = eq && isVirtualKit(eq) && !l.optional
                           ? eq.kitItems.map((k) => {
@@ -279,7 +284,7 @@ function RoomEquipment({ d, sp, onDrop, target, setTarget }: { d: ProjectData; s
                               ) : null;
                             })}
                             </td>
-                            <td className="n eq-avail">{avail === null || !eq ? '—' : kitShort.length ? (
+                            <td className="n eq-avail">{inFixedKit ? <span className="muted" title="Contenu de la caisse : c'est la caisse (kit fixe) qui est réservée ; cette ligne sert à vérifier le contenu à la sortie et au retour" style={{ fontSize: 12 }}>dans la caisse</span> : avail === null || !eq ? '—' : kitShort.length ? (
                               <span className="avail warn kit-incomplete" title={`Kit incomplet : il manque ${kitShort.map((x) => `${x.miss} × ${x.name}`).join(', ')}. Le reste du kit est disponible.`}>
                                 incomplet<span className="muted" style={{ display: 'block', fontSize: 11, whiteSpace: 'normal' }}>{kitShort.map((x) => `−${x.miss} ${x.name}`).join(', ')}</span>
                               </span>

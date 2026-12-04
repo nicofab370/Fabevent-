@@ -3757,6 +3757,37 @@ await step('Kits : type d’article simple / kit virtuel / kit fixe (caisse mont
   expect((await row.innerText()).includes('Kit fixe'), 'badge « Kit fixe » dans le catalogue');
 });
 
+await step('Kit fixe dans un projet : son contenu (bloqué dans les caisses) n’est pas compté en manque ni « en réparation »', async () => {
+  await resetDemo();
+  await go('projets');
+  await page.evaluate(async () => {
+    const open = () => new Promise((r) => { const q = indexedDB.open('fabevent_' + (localStorage.getItem('fabevent.workspace') || 'principal')); q.onsuccess = () => r(q.result); });
+    const d = await open();
+    const t = new Date().toISOString();
+    const put = (e) => new Promise((r) => { const tx = d.transaction('equipment', 'readwrite'); tx.objectStore('equipment').put(e); tx.oncomplete = r; });
+    const base = { createdAt: t, updatedAt: t, category: 'Lumière', dailyPrice: 10, isKit: false, kitItems: [] };
+    await put({ ...base, id: 'eq-fresnel-t', name: 'Fresnel test 1kW', quantity: 12 });
+    await put({ ...base, id: 'eq-kitfresnel-t', name: 'Kit Fresnel test', quantity: 2, isKit: true, kitType: 'fixe', kitCheck: true, kitItems: [{ equipmentId: 'eq-fresnel-t', qty: 6 }] });
+  });
+  await page.reload();
+  await page.waitForSelector('.sidebar nav');
+  await openProject('Conférence annuelle');
+  await tab('Équipement');
+  const scene = page.locator('.sub', { hasText: 'Salle plénière' }).locator('.eq-group[data-group="Scène"]');
+  const qa = scene.locator('input[aria-label="Ajouter un article"]');
+  await qa.fill('2 kit fresnel test');
+  await qa.press('Enter');
+  await page.waitForTimeout(600);
+  const kitRow = scene.locator('tr', { hasText: 'Kit Fresnel test' }).first();
+  await kitRow.waitFor({ timeout: 3000 }).catch(() => {});
+  expect(await kitRow.count() === 1, 'kit ajouté : ' + (await scene.innerText()).replace(/\s+/g, ' ').slice(0, 300));
+  const part = scene.locator('tr', { hasText: 'Fresnel test 1kW' }).first();
+  await part.waitFor({ timeout: 3000 });
+  const txt = await part.innerText();
+  expect(!txt.includes('manque') && !txt.includes('réparation'), 'contenu de la caisse : ni « manque » ni « réparation / transfert » (' + txt.replace(/\s+/g, ' ').slice(0, 90) + ')');
+  expect(txt.includes('dans la caisse'), 'contenu signalé « dans la caisse »');
+});
+
 await step('Catalogue modifié : rien ne change tout seul dans les projets, mise à jour proposée et choisie', async () => {
   await resetDemo();
   // prix de l'enceinte X12 avant / après, dans un projet qui l'utilise

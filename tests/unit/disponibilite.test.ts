@@ -19,7 +19,7 @@ describe('où est le matériel sur la période', () => {
   ];
   it('classe chaque utilisation', () => {
     const uses = projectUses(eq, [eq], res, '2026-06-02T00:00', '2026-06-02T23:00', { projectId: 'P1', subprojectId: 'S1', lineId: 'L1' });
-    expect(usesByKind(uses)).toEqual({ ici: 2, sousprojet: 3, option: 5, reserve: 6, autre: 1 });
+    expect(usesByKind(uses)).toEqual({ ici: 2, sousprojet: 3, option: 5, reserve: 6, kit: 0, autre: 1 });
   });
   it('depuis la fenêtre d’ajout (pas de ligne) : la ligne existante compte « ici »', () => {
     const uses = projectUses(eq, [eq], res, '2026-06-02T00:00', '2026-06-02T23:00', { projectId: 'P1', subprojectId: 'S1' });
