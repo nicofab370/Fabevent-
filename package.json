@@ -16,6 +16,7 @@
     "test:base-supprimee": "npm run build && node tests/e2e/base-supprimee.mjs",
     "test:sous-traitant": "npm run build && node tests/e2e/sous-traitant.mjs",
     "test:combinaisons": "npm run build && node tests/e2e/combinaisons.mjs",
+    "test:parallele": "node tests/e2e/parallele.mjs",
     "test:securite": "vitest run tests/unit/securite.test.ts && npm run build && node tests/e2e/xss.mjs"
   },
   "dependencies": {

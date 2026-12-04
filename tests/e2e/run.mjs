@@ -47,8 +47,28 @@ async function newContext() {
 function expect(cond, msg) { if (!cond) throw new Error(msg); }
 /** E2E_ONLY="mot1|mot2" : ne lance que les scénarios dont le nom contient l'un de ces mots (plus le chargement de la démo) */
 const ONLY = process.env.E2E_ONLY ? new RegExp(process.env.E2E_ONLY, 'i') : null;
+/** nombre de scénarios du fichier (hors chargement de la démo et console), pour répartir les parties */
+const TOTAL_STEPS = (readFileSync(new URL(import.meta.url), 'utf8').match(/^\s*await step\('(?!Démo : chargement|Aucune erreur dans la console)/gm) || []).length;
+/** on ne coupe que devant un scénario qui repart d'une démo neuve (ses premières lignes rouvrent ou réinitialisent la démo) */
+const freshStart = (fn) => /newContext\(\)|openDemo\(\)|resetDemo\(\)/.test(String(fn).split('\n').slice(0, 4).join('\n'));
+/**
+ * E2E_SHARD="k/n" : ne lance que la k-ième des n parties (blocs de scénarios qui se suivent, plus le chargement de la démo
+ * et la vérification de la console) — pour lancer les parties en parallèle (tests/e2e/parallele.mjs).
+ * Les coupures se font seulement devant un scénario qui repart d'une démo neuve (il ne dépend pas des précédents).
+ */
+const SHARD = /^(\d+)\/(\d+)$/.exec(process.env.E2E_SHARD || '');
+const ALWAYS = /^Démo : chargement|^Aucune erreur dans la console/;
+let stepIndex = -1;
+let shardNow = 1;
 async function step(name, fn) {
-  if (ONLY && !ONLY.test(name) && !/^Démo : chargement/.test(name)) return;
+  if (ONLY && !ONLY.test(name) && !ALWAYS.test(name)) return;
+  if (SHARD && !ALWAYS.test(name)) {
+    stepIndex++;
+    const n = +SHARD[2];
+    // passe à la partie suivante au premier point de coupure atteint après sa part des scénarios
+    if (shardNow < n && freshStart(fn) && stepIndex >= Math.round((TOTAL_STEPS * shardNow) / n)) shardNow++;
+    if (shardNow !== +SHARD[1]) return;
+  }
   try {
     await fn();
     results.push({ name, ok: true });
