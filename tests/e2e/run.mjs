@@ -187,6 +187,25 @@ await step('Sous-location : confirmée, elle comble le manque', async () => {
   expect(!alert.includes('X12'), `plus de manque de X12 attendu, reçu : ${alert}`);
 });
 
+await step('Sous-location : import du devis du fournisseur (CSV) — coût reporté sur la ligne du manque, nouvelle ligne, période', async () => {
+  await go('souslocations');
+  await page.locator('table.list tr.click').first().click();
+  await page.waitForSelector('text=Bon de commande');
+  const firstName = await page.locator('.card table.list tbody tr').first().locator('input').nth(1).inputValue();
+  await page.click('button:text-is("Importer le devis du fournisseur")');
+  const csv = `Désignation;Qté;Prix unitaire;Total\n${firstName};2;80,00;160,00\nTransport aller-retour;1;85,00;85,00\n;;Total HT;245,00\nPériode de location : du 14/03/2030 au 16/03/2030\n`;
+  await page.locator('.modal input[type=file]').setInputFiles({ name: 'devis-confrere.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) });
+  await page.waitForSelector('.sq-import');
+  expect((await page.locator('.sq-import').innerText()).includes('identique au total du devis'), 'total contrôlé');
+  expect(await page.locator('.sq-import tbody tr').first().locator('select').inputValue() === '0', 'ligne du devis associée à la ligne du manque');
+  await page.click('button:text-is("Appliquer à la sous-location")');
+  await page.waitForTimeout(500);
+  const vals = await page.locator('.card table.list tbody tr').evaluateAll((trs) => trs.map((tr) => [...tr.querySelectorAll('input')].map((i) => i.value).join('|')));
+  expect(vals[0] === `2|${firstName}|160`, `coût reporté (${vals[0]})`);
+  expect(vals.some((v) => v === '1|Transport aller-retour|85'), `nouvelle ligne (${vals.join(' / ')})`);
+  expect((await page.locator('input[type=datetime-local]').first().inputValue()).startsWith('2030-03-14'), 'période reprise');
+});
+
 await step('Article de remplacement proposé sur une ligne en manque', async () => {
   await resetDemo();
   await openProject('Festival des Lumières');
