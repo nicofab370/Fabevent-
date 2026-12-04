@@ -1242,3 +1242,35 @@ label.file-btn { display: inline-flex; align-items: center; gap: 6px; cursor: po
 .peppol-issues { padding-left: 18px; margin: 0 0 12px; }
 .peppol-issues li { margin-bottom: 10px; line-height: 1.4; }
 .peppol-issues a { font-weight: 600; }
+
+/* bandeau en haut d'une page ouverte depuis une bulle du menu : ce que compte le nombre */
+.badge-explain { display: flex; gap: 10px; align-items: flex-start; border-left: 3px solid var(--danger, #dc2626); }
+.badge-explain .nav-badge { flex: none; margin-top: 1px; background: var(--danger, #dc2626); color: #fff; border-radius: 99px; font-size: 11px; line-height: 1; padding: 3px 6px; font-weight: 700; }
+
+/* mails reçus (boîte des projets) */
+.rmail { border-top: 1px solid var(--line, #e5e7eb); padding: 10px 0; }
+.rmail:first-of-type { border-top: 0; }
+.rmail-head { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; }
+.rmail-from, .rmail-att { font-size: 13px; margin-top: 2px; overflow-wrap: anywhere; }
+.rmail-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; margin-top: 6px; }
+.rmail-text.cut { max-height: 6.5em; overflow: hidden; -webkit-mask-image: linear-gradient(#000 60%, transparent); mask-image: linear-gradient(#000 60%, transparent); }
+.rmail-actions { display: flex; gap: 8px; align-items: center; margin-top: 6px; flex-wrap: wrap; }
+.rmail-actions select { max-width: 320px; }
+
+/* Mes jobs (sous-traitant) */
+.job > summary { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; cursor: pointer; list-style: none; font-size: 16px; }
+.job > summary::-webkit-details-marker { display: none; }
+.job > summary::after { content: '+'; color: var(--muted); }
+.job[open] > summary::after { content: '−'; }
+.job h3 { margin: 16px 0 6px; font-size: 15px; }
+.job h4 { margin: 12px 0 4px; font-size: 14px; }
+.job-list { margin: 0; padding-left: 18px; }
+.job-list li { margin: 3px 0; }
+.job-info { white-space: pre-wrap; background: var(--soft); border-radius: 8px; padding: 8px 10px; margin: 6px 0; font-size: 14px; }
+.job-sub { border-top: 1px solid var(--line, #e5e7eb); margin-top: 14px; }
+.job-gear { list-style: none; margin: 0; padding: 0; columns: 2 260px; }
+.job-gear li { padding: 2px 0; break-inside: avoid; }
+.job-gear .qty { display: inline-block; min-width: 2.2em; font-weight: 700; }
+.job-gear .kit-part { padding-left: 2.2em; color: var(--muted); font-size: 13px; }
+.notes-private h2::after { content: ' (bureau)'; font-weight: 400; font-size: 13px; color: var(--muted); }
+.project-mails h3 { margin: 14px 0 6px; font-size: 15px; }

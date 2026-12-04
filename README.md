@@ -22,7 +22,7 @@ npm run test:securite  # tentatives d'attaque sur le serveur et injection de cod
 
 **Sécurité** (vérifiée par `npm run test:securite`, qui joue l'attaquant) :
 - **Bases étanches** : une session ouverte sur une base ne lit ni n'écrit dans une autre, même en visant l'autre base dans le corps de la requête.
-- **Rôles** : un magasinier ou un sous-traitant ne change ni son rôle ni la fiche d'un autre, et ne supprime aucun compte. Le magasinier écrit son travail (matériel, sorties, inventaire, transferts, étiquettes, numérotation) mais ni les documents (devis, factures), ni les coûts, ni l'équipe, ni les réglages de la société (IBAN, gabarits, mails) ; le sous-traitant n'écrit que sa propre fiche. Les mots de passe (empreintes) et secrets MFA des autres ne sont jamais envoyés aux appareils. Un administrateur ne choisit le mot de passe que d'un utilisateur propre à sa base : jamais celui d'une personne qui a déjà un compte ou une fiche dans une autre base.
+- **Rôles** : un magasinier ou un sous-traitant ne change ni son rôle ni la fiche d'un autre, et ne supprime aucun compte. Le magasinier écrit son travail (matériel, sorties, inventaire, transferts, étiquettes, numérotation) mais ni les documents (devis, factures), ni les coûts, ni l'équipe, ni les réglages de la société (IBAN, gabarits, mails) ; le sous-traitant n'écrit que sa propre fiche et ne reçoit que ses jobs. Les mots de passe (empreintes) et secrets MFA des autres ne sont jamais envoyés aux appareils. Un administrateur ne choisit le mot de passe que d'un utilisateur propre à sa base : jamais celui d'une personne qui a déjà un compte ou une fiche dans une autre base.
 - **Mots de passe** : 8 caractères minimum ; 10 essais ratés par quart d'heure, par adresse IP et par compte visé (quelle que soit l'adresse de l'attaquant) ; mot de passe d'un devis en ligne limité de la même façon.
 - **Liens envoyés par email** (mot de passe oublié, invitation, agenda) : construits sur l'adresse du serveur (`'app_url'` dans `api/fabevent-config.php` si elle est renseignée), jamais sur l'en-tête de la requête qu'un attaquant choisit. Demandes limitées (pas d'avalanche d'emails), même réponse que le compte existe ou non.
 - **Autres sites** : cookies de session HttpOnly et SameSite ; les actions n'acceptent que des requêtes JSON (un formulaire piégé sur un autre site est refusé) ; la connexion Google / Microsoft / Apple ne renvoie son code qu'à l'adresse de FabEvent (`FABEVENT_APP_ORIGIN`, sinon `'app_url'` ou l'adresse du serveur), exige un email vérifié chez le fournisseur et ne contourne pas la double authentification.
@@ -37,7 +37,8 @@ npm run test:securite  # tentatives d'attaque sur le serveur et injection de cod
 **Comptes locaux** (Paramètres → Utilisateurs, admin seulement) : la base se verrouille par un écran de connexion (mot de passe haché SHA-256 salé, jamais stocké en clair). Trois rôles :
 - **Administrateur** : tout.
 - **Entrepôt** : entrepôt (préparation des sorties/retours), checklists, inventaire, transferts, pénuries, liste du matériel avec **ajout et modification d'équipements mais sans les prix** (réservés à l'admin).
-- **Sous-traitant** : lié à une personne de l'équipe ; il se connecte et ne voit que **son planning**, le **planning filtré sur ses jobs**, et le **matériel en lecture seule**.
+- **Sous-traitant** : lié à une personne de l'équipe ; il se connecte et arrive sur **Mes jobs** : pour chaque projet où il a un poste, ses horaires, le lieu (adresse, itinéraire, accès et parking, électricité, contact sur place), le matériel prévu (désignation et quantité), les **notes publiques**, ses collègues et les véhicules ; plus **Mon planning** (calendrier filtré sur ses jobs). Jamais de prix, de coût, de client, de note privée, de mail ni d'autre projet : avec le serveur, `sync.php` ne lui envoie que cette vue, nettoyée (`server/_soustraitant.php`), recalculée à chaque changement (un poste retiré disparaît de son appareil).
+- **Notes publiques / privées** (fiche projet) : les notes publiques (et les notes imprimées sur la feuille de route ou le bon de sortie, ou cochées « Visible par l'équipe ») sont vues par l'équipe et les sous-traitants ; les **notes privées** restent au bureau, avec les **mails reçus** du projet.
 
 Les comptes sont synchronisés avec la base (`users` dans la synchro) : mêmes identifiants sur tous les appareils de la société.
 
@@ -163,6 +164,13 @@ Audit automatique de chaque page sur téléphone (390 px) et sur ordinateur (140
 pièces jointes (serveur `mail.php` sur l'hébergement, SMTP). Destinataires depuis le carnet d'adresses (contacts, interlocuteurs,
 services, techniciens), copie, **modèles de mail par type** (Modèles → Mails, ou « Enregistrer comme modèle » : les noms, dates
 et montants deviennent des variables). Sans serveur : partage, brouillon .eml ou messagerie.
+
+**Mails reçus rangés dans les projets** (optionnel, `inbox.php`) : une boîte dédiée (ex. `projets@fabri.live`, bloc `'inbox'` de
+`mail-config.php`) que tu mets en Cc, à qui tu transfères ou écris un mail. Le serveur la relève par IMAP (sans extension PHP),
+range chaque mail dans le projet dont le numéro est dans le sujet, l'adresse `projets+NUMÉRO@` ou le texte, sinon dans le projet
+en cours du client reconnu par une adresse du mail (y compris celle d'un mail transféré) ; les pièces jointes vont dans les
+fichiers du projet. Sinon : « Mails reçus à classer » dans Emails (bulle dans le menu). Seuls les comptes FabEvent et les
+contacts connus sont repris. Détails : `docs/deploiement-fabri.md`.
 
 **Équipe** :
 - **Formulaire d'inscription public** (lien `public.php?s=…`, fiches « à valider ») et **lien « ma fiche » par personne** (`public.php?m=…`) :

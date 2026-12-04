@@ -65,7 +65,7 @@ jobs:
           php -l paquet/fabevent/api/_site.php
           # rien ne doit manquer : chaque fichier attendu est dans le paquet
           for f in index.html sw.js manifest.webmanifest .htaccess api/_fabevent.php api/_specs.php api/auth.php api/sync.php \
-                   api/mail.php api/public.php api/oauth.php api/lookup.php api/rentman.php api/mcp.php api/diag.php api/_site.php \
+                   api/mail.php api/inbox.php api/_inbox.php api/_soustraitant.php api/public.php api/oauth.php api/lookup.php api/rentman.php api/mcp.php api/diag.php api/_site.php \
                    api/fabevent-config.example.php api/mail-config.example.php api/api-htaccess.example api/index.html assets/index.html; do
             [ -e "paquet/fabevent/$f" ] || { echo "::error::Fichier manquant dans le paquet : $f"; exit 1; }
           done
@@ -141,6 +141,8 @@ jobs:
           # les mails : réglages présents ?
           code=$(curl -s --max-time 30 -o /dev/null -w '%{http_code}' "$base/api/mail.php?action=status")
           [ "$code" = 401 ] && echo "OK  api/mail.php" || echo "::warning::api/mail.php répond $code (attendu 401 sans session)"
+          code=$(curl -s --max-time 30 -o /dev/null -w '%{http_code}' "$base/api/inbox.php?action=status")
+          [ "$code" = 401 ] && echo "OK  api/inbox.php" || echo "::warning::api/inbox.php répond $code (attendu 401 sans session)"
           # aucun fichier privé ou liste de dossier lisible depuis le web
           for p in api/ assets/ api/mail-config.php api/_donnees/fabevent-sync.sqlite api/.htaccess; do
             code=$(curl -s --max-time 30 -o page.txt -w '%{http_code}' "$base/$p")

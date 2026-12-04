@@ -20,4 +20,19 @@ return [
         'user' => 'noreply@fabri.live',
         'pass' => 'mot-de-passe-de-la-boite',
     ],
+    // FACULTATIF — mails reçus rangés dans les projets (api/inbox.php).
+    // Crée une boîte dédiée (ex. projets@fabri.live) chez ton hébergeur. Mets-la en Cc de tes mails, transfère-lui
+    // un mail, ou écris-lui : le mail devient une note dans le projet (numéro du projet dans le sujet, sinon le
+    // projet en cours du client), ses pièces jointes vont dans les fichiers du projet. Seuls les mails envoyés par
+    // un compte FabEvent ou par un contact connu sont repris. La boîte est relevée quand FabEvent est ouvert.
+    'inbox' => [
+        'address' => 'projets@fabri.live',
+        'host' => 'imap.exemple.be',   // serveur IMAP de la boîte (souvent le même que le SMTP, ou mail.ton-domaine)
+        'port' => 993,                 // 993 = SSL
+        'user' => 'projets@fabri.live',
+        'pass' => 'mot-de-passe-de-la-boite-projets',
+        // 'base' => 'principal',     // facultatif : une seule base où ranger (sinon toutes les bases du serveur)
+        // 'cronKey' => 'une-longue-cle-aleatoire', // facultatif : relève sans session (tâche planifiée)
+        //                                          // https://ton-site/fabevent/api/inbox.php?action=run&key=…
+    ],
 ];

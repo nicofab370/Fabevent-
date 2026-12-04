@@ -28,6 +28,9 @@ Le dossier `fabevent/` peut être déposé seul sur n'importe quel hébergement 
    /fabevent/api/auth.php      (connexion avec les comptes FabEvent)
    /fabevent/api/sync.php
    /fabevent/api/mail.php      (envoi des mails depuis FabEvent)
+   /fabevent/api/inbox.php     (mails reçus rangés dans les projets — optionnel, voir « Mails reçus » plus bas)
+   /fabevent/api/_inbox.php    (bibliothèque des mails reçus — ne s'ouvre pas dans un navigateur)
+   /fabevent/api/_soustraitant.php (ce que reçoit un sous-traitant connecté — ne s'ouvre pas dans un navigateur)
    /fabevent/api/public.php    (liens des techniciens : réponse de disponibilité, formulaire d'inscription, mot de passe oublié)
    /fabevent/api/oauth.php     (connexion Google / Microsoft / Apple — optionnel, variables d'env, voir README)
    /fabevent/api/lookup.php    (recherche d'entreprise par numéro de TVA)
@@ -82,7 +85,7 @@ l'ancien emplacement ensuite. `diag.php` indique si cette reprise a eu lieu (`re
   désactivé), FabEvent affiche un bandeau « Connexion au serveur FabEvent expirée » avec **Se reconnecter**.
   Les modifications restent sur l'appareil et partent après la reconnexion. En attendant, les mails qui contiennent
   des liens (disponibilités, devis…) ne partent pas, pour que le destinataire ne reçoive jamais un lien « expiré ».
-- Rôles : administrateur et entrepôt synchronisent ; un compte sous-traitant ne reçoit pas toute la base.
+- Rôles : administrateur et entrepôt synchronisent toute la base ; un compte sous-traitant ne reçoit que ses jobs (lieu, horaires, matériel, notes publiques ; jamais les prix ni les notes privées). Il faut relier son compte à sa fiche de l'équipe (Paramètres → Bases et utilisateurs).
 - MFA : si le compte a activé le code à 6 chiffres, le serveur le demande aussi.
 
 ## Mises à jour automatiques par FTP
@@ -139,6 +142,30 @@ destinataires arrivent à l'adresse « Répondre à » réglée dans Paramètres
 
 Sans `mail.php` (ou hors connexion), FabEvent propose toujours les autres façons : partage, brouillon .eml, messagerie.
 
+## Mails reçus rangés dans les projets (optionnel)
+
+Une boîte dédiée, par exemple **projets@fabri.live** : mets-la en **Cc** d'un mail, **transfère**-lui un mail ou
+**écris**-lui. Le mail devient une note dans le projet correspondant (fiche projet → « Mails reçus ») et ses pièces
+jointes vont dans les fichiers du projet.
+
+Le projet est trouvé, dans l'ordre :
+1. par son **numéro** dans le sujet (ex. « Re: devis 2026-014 »), dans l'adresse (`projets+2026-014@fabri.live`) ou dans le texte ;
+2. par le **client** : une adresse du mail (destinataire, expéditeur, ou celle du mail transféré) est celle d'un contact
+   ou d'un de ses interlocuteurs → son projet dont le nom est dans le sujet, sinon son projet en cours ou à venir le plus proche ;
+3. sinon le mail attend dans **Emails → Mails reçus à classer** (bulle dans le menu) : tu choisis le projet en un clic.
+
+Seuls les mails envoyés par un compte FabEvent de la base ou par un contact connu sont repris (le spam est ignoré).
+Les mails restent dans la boîte (marqués lus). Tant que FabEvent est ouvert quelque part, la boîte est relevée toutes les 2 minutes.
+
+1. Crée la boîte `projets@fabri.live` chez ton hébergeur.
+2. Ajoute dans `fabevent/api/mail-config.php` le bloc `'inbox'` (modèle dans `mail-config.example.php`) :
+   adresse, serveur IMAP (port 993), identifiant et mot de passe de cette boîte.
+3. Vérifie : ouvre **Emails** dans FabEvent → la section « Mails reçus à classer » donne l'adresse. Envoie-toi un mail
+   avec `projets@fabri.live` en Cc et le numéro d'un projet dans le sujet : il apparaît dans le projet en moins de 2 minutes.
+
+Facultatif : `'base' => 'principal'` limite le rangement à une base ; `'cronKey' => '…'` (16 caractères ou plus) permet une
+relève sans FabEvent ouvert par une tâche planifiée de l'hébergeur : `https://fabri.live/fabevent/api/inbox.php?action=run&key=…`.
+
 ## Dépannage : la synchro ou les mails ne répondent pas
 
 L'état de la synchro et son message d'erreur exact s'affichent en bas du menu et dans Paramètres → Synchronisation. Pour tester l'API à la main (après connexion à FabEvent dans le même navigateur) :
@@ -154,7 +181,7 @@ https://fabri.live/fabevent/api/mail.php?action=status  → {"ok":true,"mode":"s
 - **404** : le dossier `fabevent/api/` n'est pas (ou plus) déposé — reprendre le paquet de l'onglet Actions.
 - **Erreur 500 sur tous les scripts** : `_fabevent.php` manque dans `api/` (il est dans le paquet).
 - **401** : pas de session FabEvent sur ce navigateur pour cette base — FabEvent affiche « Se reconnecter » ; se connecter avec son compte FabEvent.
-- **403** : le compte connecté est un sous-traitant : il ne synchronise pas la base.
+- **403** : action réservée au personnel (le compte connecté est un sous-traitant : il ne reçoit que ses jobs).
 - **{"error":"storage"}** : `pdo_sqlite` absent, ou le dossier de données (`data_dir` dans `diag.php`) non écrivable par PHP.
 - **diag.php en JSON mais une extension à `false`** (`pdo_sqlite`, `curl`, `openssl`…) ou `data_writable: false` : activer l'extension / rendre le dossier écrivable chez l'hébergeur.
 - **Mail** : `?action=status` doit répondre ok ; sinon crée `api/mail-config.php` (SMTP recommandé, voir `mail-config.example.php`). Sans SMTP, la fonction `mail()` de l'hébergement est utilisée (livraison moins fiable).
