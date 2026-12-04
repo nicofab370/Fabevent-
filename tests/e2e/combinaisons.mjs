@@ -357,7 +357,7 @@ await step('Rôles entrepôt et sous-traitant : leurs pages sans défaut (télé
       await p.click('button:text-is("Se connecter")');
       await p.waitForSelector('.layout'); await p.waitForTimeout(500);
     };
-    const logout = async () => { await p.evaluate(() => document.querySelector('.side-user')?.click()); await p.waitForTimeout(800); };
+    const logout = async () => { await p.evaluate(() => document.querySelector('.acct-btn')?.click()); await p.waitForTimeout(150); await p.evaluate(() => document.querySelector('.acct-out')?.click()); await p.waitForTimeout(800); };
     await addUser('Admin', 'admin@exemple.be', 'secret1', 'admin');
     await p.reload(); await login('admin@exemple.be', 'secret1');
     await addUser('Magasin', 'mag@exemple.be', 'secret2', 'warehouse');

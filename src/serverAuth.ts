@@ -135,6 +135,20 @@ export async function serverRecover(email: string, code: string, password: strin
   return Number(j.accounts || 0);
 }
 
+/** Changer le mot de passe de son compte (toutes ses bases) : l'actuel est vérifié par le serveur ; cet appareil reste connecté. */
+export async function serverChangePassword(current: string, password: string): Promise<void> {
+  const j = await call('password', { current, password });
+  if (Array.isArray(j.bases)) keepBases(j.bases as ServerBase[]);
+  keepAccount(j.account as Account | undefined);
+  if (j.user) await keep(j.user as User);
+}
+
+/** Ferme les sessions de son compte sur ses autres appareils ; renvoie le nombre de sessions fermées. */
+export async function serverLogoutOthers(): Promise<number> {
+  const j = await call('logout_others', {});
+  return Number(j.closed || 0);
+}
+
 /** Se déconnecter : toutes les bases ouvertes dans ce navigateur. */
 export async function serverLogout() {
   keepBases([]);
