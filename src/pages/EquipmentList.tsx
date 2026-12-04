@@ -321,7 +321,8 @@ export function EquipmentForm({ initial, onDone, onPrint }: { initial?: Draft; o
       <Field label=" "><label className="check-row"><input type="checkbox" checked={!!e.archived} onChange={(x) => set('archived', x.target.checked)} /> Archivé (n'est plus proposé dans les projets)</label></Field>
       <Field label="Étiquettes"><TagInput value={e.tags} onChange={(tags) => set('tags', tags)} /></Field>
       <CustomFieldsEditor entity="materiel" value={e.custom} onChange={(custom) => set('custom', custom)} />
-      <Field label="Notes" full><textarea value={e.notes || ''} onChange={(x) => set('notes', x.target.value)} /></Field>
+      <Field label="Notes (internes)" full><textarea value={e.notes || ''} onChange={(x) => set('notes', x.target.value)} /></Field>
+      <Field label="Informations d'utilisation (visibles par tous sur la fiche publique du QR)" full><textarea value={e.usageInfo || ''} placeholder="Mise en service, branchements, précautions…" onChange={(x) => set('usageInfo', x.target.value || undefined)} /></Field>
       {choosing && (
         <EquipmentChooser
           title={choosing === 'kit' ? 'Composants du kit' : choosing === 'acc' ? 'Accessoires ajoutés automatiquement' : 'Articles de remplacement'}

@@ -371,6 +371,8 @@ export interface Equipment extends Base {
   /** place fixe sur le plan du dépôt : étagère, niveau (1 = en bas) et case (1 = à gauche) ; `location` en est le texte */
   place?: ShelfPlace;
   notes?: string;
+  /** informations d'utilisation (mise en service, précautions…) : visibles par tous sur la fiche publique du QR */
+  usageInfo?: string;
   /** seuil de réapprovisionnement (consommables) */
   criticalStock?: number;
   /** mouvements de stock programmés (livraison attendue, sortie prévue…) */
@@ -549,9 +551,11 @@ export interface EquipGroup {
 
 export interface ProjectFile {
   id: ID;
-  /** vide pour un document du personnel */
+  /** vide pour un document du personnel ou d'un article */
   projectId: ID;
   personId?: ID;
+  /** document d'un article (notice, fiche technique…) : téléchargeable depuis sa fiche publique */
+  equipmentId?: ID;
   /** date d'expiration (permis, habilitation…) */
   expires?: string;
   /** catégorie (permis, certificat, contrat…) et date de début de validité */
@@ -1305,6 +1309,8 @@ export interface Settings {
   projectTypes?: { name: string; color: string; moments?: ID[]; termsId?: ID; seriesId?: ID }[];
   /** QR des étiquettes = lien vers la fiche (lisible avec l'appareil photo de n'importe quel téléphone) */
   qrLink?: boolean;
+  /** clé des fiches publiques du matériel (public.php?f=<clé>&c=<code>) : sans clé, pas de fiche publique */
+  publicCardKey?: string;
   /** modèles d'étiquettes créés par l'utilisateur (planches A4, rouleaux) */
   labelTemplates?: import('./labelTemplates').LabelTemplate[];
   /** modèle d'étiquette proposé d'office sur la page Étiquettes */

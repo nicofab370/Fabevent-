@@ -18,6 +18,7 @@ import { useUser } from '../auth';
 import { canDeleteEquipment, canEditEquipment } from '../roles';
 import { ArticlePlace } from '../components/ArticlePlace';
 import { lotsText, stockLots } from '../lots';
+import { EquipmentPublicCard } from '../components/EquipmentPublicCard';
 
 const UNIT_STATUS: Record<SerialUnit['status'], string> = { ok: 'En service', hs: 'Hors service', perdu: 'Perdu / vendu' };
 
@@ -269,6 +270,7 @@ export default function EquipmentDetail() {
       )}
       {eq.contents?.length ? <div className="card"><h2>Contenu fourni</h2><ul style={{ margin: 0 }}>{eq.contents.map((c, i) => <li key={i}>{c.qty > 1 ? `${c.qty} × ` : ''}{c.name}</li>)}</ul></div> : null}
       {eq.notes && <div className="card"><h2>Notes</h2><p style={{ whiteSpace: 'pre-wrap' }}>{eq.notes}</p></div>}
+      <EquipmentPublicCard eq={raw} canEdit={canEditEquipment(me)} />
 
       {editing && (
         <div className="card edit-inline">

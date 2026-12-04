@@ -11,6 +11,8 @@
  *   ?o=<jeton>   propriétaire de matériel : voit son matériel et quand il est utilisé, bloque ses dates (au plus ce qui est à lui)
  *   ?cal=<jeton> agenda d'un technicien (abonnement iCal : ses postes, « [Option] » tant que non confirmé)
  *   ?agenda=<jeton> page d'abonnement à cet agenda (Google, iPhone/Mac, Outlook)
+ *   ?f=<clé>&c=<code> fiche publique d'un article (QR de l'étiquette) : photo, colisage, utilisation, documents —
+ *                sans prix, client, projet ni emplacement ; &doc=<id> télécharge un document de l'article
  *   ?pw=<jeton>  mot de passe oublié : formulaire de nouveau mot de passe (jeton à usage unique, 2 h,
  *                envoyé par email via POST ?action=reset_request {email} — même config mail que mail.php)
  *
@@ -63,7 +65,7 @@ function fdate(string $s): string {
 function page(string $title, string $html, int $status = 200): void {
     http_response_code($status);
     echo '<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>' . h($title) . '</title><style>
-      :root{--a:#d97706;--ok:#16a34a;--ko:#dc2626;--b:#e5e7eb;--m:#6b7280}
+      :root{--a:#1e63e9;--ok:#16a34a;--ko:#dc2626;--b:#e5e7eb;--m:#6b7280}
       body{margin:0;background:#f5f6f8;color:#111827;font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
       main{max-width:560px;margin:0 auto;padding:20px 16px 40px}h1{font-size:22px;margin:0 0 4px}.m{color:var(--m)}
       .c{background:#fff;border:1px solid var(--b);border-radius:14px;padding:16px;margin:14px 0}
@@ -320,7 +322,7 @@ if (isset($_GET['cal']) || isset($_GET['agenda'])) {
         // page d'abonnement (le flux lui-même est ?cal=…)
         $feed = fe_api_base() . '/public.php?cal=' . $tok;
         $webcal = preg_replace('~^https?://~', 'webcal://', $feed);
-        $btn = fn(string $href, string $label, string $cls = '') => '<a href="' . h($href) . '" style="display:block;text-align:center;text-decoration:none;font-weight:700;border-radius:12px;padding:14px 16px;margin-top:10px;' . ($cls === 'o' ? 'background:#fff;color:#111827;border:1px solid #e5e7eb' : 'background:#d97706;color:#fff') . '">' . h($label) . '</a>';
+        $btn = fn(string $href, string $label, string $cls = '') => '<a href="' . h($href) . '" style="display:block;text-align:center;text-decoration:none;font-weight:700;border-radius:12px;padding:14px 16px;margin-top:10px;' . ($cls === 'o' ? 'background:#fff;color:#111827;border:1px solid #e5e7eb' : 'background:#1e63e9;color:#fff') . '">' . h($label) . '</a>';
         page('Mon agenda — ' . $calName, '<h1>Mon agenda</h1><div class="m">' . h($calName) . '</div>'
             . '<div class="c"><p style="margin-top:0">Abonne-toi une fois : tes jobs s\'ajoutent ensuite <b>tout seuls</b> dans ton agenda, et se mettent à jour quand les horaires changent.</p>'
             . '<p class="m">« [Option] » = pas encore confirmé. Les postes annulés disparaissent.</p>'
@@ -408,6 +410,117 @@ if (isset($_GET['cal']) || isset($_GET['agenda'])) {
 }
 
 /* ================= demande de disponibilité ================= */
+// GET ?f=<clé de la base>&c=<code> : fiche publique d'un article (QR de l'étiquette), sans connexion —
+// désignation, photo, colisage, informations d'utilisation, documents (&doc=<id> : téléchargement).
+// Jamais de prix, de client, de projet ni d'emplacement.
+if (isset($_GET['f'])) {
+    $key = (string)$_GET['f'];
+    $code = trim((string)($_GET['c'] ?? ''));
+    $nf = fn(string $t) => page('Fiche introuvable', '<h1>Fiche introuvable</h1><p class="m">' . $t . '</p>', 404);
+    if (!preg_match('/^[A-Za-z0-9]{20,64}$/', $key) || $code === '' || strlen($code) > 120) $nf('Vérifie que le lien est complet.');
+    $set = find_row($db, 'settings', 'publicCardKey', $key);
+    if (!$set) $nf('Les fiches publiques de ce matériel ne sont plus disponibles.');
+    $space = $set['space'];
+    $norm = fn($s) => mb_strtolower(trim((string)$s));
+    $c = $norm($code);
+    // présélection SQL sur le code tel qu'il est écrit dans le JSON (la comparaison exacte suit, en PHP)
+    $like = '%' . addcslashes(substr((string)json_encode($code, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), 1, -1), '\\%_') . '%';
+    $rows = function (string $tbl, ?string $like = null, ?string $id = null) use ($db, $space): array {
+        $q = $db->prepare('SELECT id, data FROM changes WHERE space = ? AND tbl = ? AND data IS NOT NULL' . ($like !== null ? " AND data LIKE ? ESCAPE '\\'" : '') . ($id !== null ? ' AND id = ?' : ''));
+        $q->execute(array_values(array_filter([$space, $tbl, $like, $id], fn($v) => $v !== null)));
+        $out = [];
+        foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $r) { $d = json_decode((string)$r['data'], true); if (is_array($d)) $out[(string)$r['id']] = $d; }
+        return $out;
+    };
+    $codes = fn(array $d, array $keys) => array_merge(array_map(fn($k) => $norm($d[$k] ?? ''), $keys), array_map($norm, (array)($d['extraCodes'] ?? [])));
+    // l'unité (étiquette d'une unité numérotée), sinon l'article (code, code-barres, autres codes)
+    $unit = null; $eq = null;
+    $isArt = fn(array $e) => in_array($c, $codes($e, ['code', 'barcode']), true) || $norm(str_replace(' ', '', (string)($e['code'] ?? ''))) === $c;
+    foreach ($rows('units', $like) as $u) if (in_array($c, $codes($u, ['barcode', 'serial']), true)) { $unit = $u; break; }
+    if ($unit) $eq = $rows('equipment', null, (string)($unit['equipmentId'] ?? ''))[(string)($unit['equipmentId'] ?? '')] ?? null;
+    else {
+        foreach ($rows('equipment', $like) as $e) if ($isArt($e)) { $eq = $e; break; }
+        // code imprimé sans ses espaces (« F-S 0010 » → F-S0010) : on parcourt tout le matériel
+        if (!$eq) foreach ($rows('equipment') as $e) if ($isArt($e)) { $eq = $e; break; }
+    }
+    if (!$eq || !empty($eq['archived'])) $nf('Aucun article ne porte ce code.');
+    $eid = (string)$eq['id'];
+    $docs = array_filter($rows('files', '%"equipmentId":' . addcslashes((string)json_encode($eid), '\\%_') . '%'), fn($f) => (string)($f['equipmentId'] ?? '') === $eid);
+
+    // téléchargement d'un document de l'article
+    if (isset($_GET['doc'])) {
+        $f = $docs[(string)$_GET['doc']] ?? null;
+        $url = (string)($f['blob']['dataUrl'] ?? '');
+        if (!$f || !preg_match('#^data:([^;,]*)(;base64)?,#', $url, $m)) $nf('Ce document n\'est plus disponible.');
+        $bin = substr($url, strlen($m[0]));
+        $bin = $m[2] ? base64_decode($bin) : rawurldecode($bin);
+        $type = strtolower($m[1]);
+        // seuls les PDF et les images s'ouvrent dans le navigateur ; le reste est téléchargé
+        $inline = in_array($type, ['application/pdf', 'image/png', 'image/jpeg', 'image/gif', 'image/webp'], true);
+        $name = preg_replace('/[\x00-\x1f"\\\\\/]/', '_', (string)($f['name'] ?? 'document'));
+        header_remove('Content-Security-Policy');
+        if (!$inline) header("Content-Security-Policy: default-src 'none'; sandbox");
+        header('Content-Type: ' . ($inline ? $type : 'application/octet-stream'));
+        header('Content-Disposition: ' . ($inline ? 'inline' : 'attachment') . "; filename*=UTF-8''" . rawurlencode($name));
+        header('Content-Length: ' . strlen((string)$bin));
+        header('Cache-Control: private, max-age=300');
+        echo $bin;
+        exit;
+    }
+
+    header("Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; img-src data:; form-action 'none'; base-uri 'none'; frame-ancestors 'none'");
+    $isImg = fn($s) => is_string($s) && preg_match('#^data:image/(png|jpe?g|gif|webp);base64,[A-Za-z0-9+/=]+$#', $s);
+    $num = fn($n, int $d = 1) => rtrim(rtrim(number_format((float)$n, $d, ',', ' '), '0'), ',');
+    $S = $set['data'];
+    $company = (string)($S['company']['name'] ?? '');
+    $logo = $S['company']['logo'] ?? '';
+    $sub = implode(' · ', array_filter([trim((string)($eq['brand'] ?? '') . ' ' . (string)($eq['model'] ?? '')), (string)($eq['summary'] ?? '')], fn($x) => trim($x) !== ''));
+    $html = '<div class="pc-top">' . ($isImg($logo) ? '<img class="pc-logo" src="' . h($logo) . '" alt="">' : '') . '<span class="m">' . h($company ?: 'Fiche matériel') . '</span></div>';
+    $html .= '<div class="c pc-head">' . ($isImg($eq['photo'] ?? '') ? '<img class="pc-photo" src="' . h($eq['photo']) . '" alt="">' : '')
+        . '<div><h1>' . h($eq['name'] ?? '') . '</h1>' . ($sub !== '' && $sub !== ($eq['name'] ?? '') ? '<p class="m" style="margin:0">' . h($sub) . '</p>' : '')
+        . '<p class="pc-code">' . h((string)(($unit ? ($unit['barcode'] ?? '') : ($eq['code'] ?? '')) ?: $code)) . ($unit && !empty($unit['number']) ? ' · unité n° ' . (int)$unit['number'] : '') . '</p></div></div>';
+    if ($unit && ($unit['status'] ?? 'ok') !== 'ok') $html .= '<div class="msg ko">Cette unité est hors service : ne pas l\'utiliser.</div>';
+
+    // colisage : contenu, composants du kit, accessoires fournis, poids, dimensions, rangement
+    $all = null;
+    $nameOf = function (string $id) use (&$all, $rows): string { $all ??= $rows('equipment'); return (string)($all[$id]['name'] ?? ''); };
+    $items = [];
+    foreach ((array)($eq['contents'] ?? []) as $x) if (trim((string)($x['name'] ?? '')) !== '') $items[] = [(int)($x['qty'] ?? 1), (string)$x['name']];
+    foreach ((array)($eq['kitItems'] ?? []) as $x) { $n = $nameOf((string)($x['equipmentId'] ?? '')); if ($n !== '') $items[] = [(int)($x['qty'] ?? 1), $n]; }
+    foreach ((array)($eq['accessories'] ?? []) as $x) { if (!empty($x['optional'])) continue; $n = $nameOf((string)($x['equipmentId'] ?? '')); if ($n !== '') $items[] = [(int)($x['qty'] ?? 1), $n]; }
+    $facts = [];
+    if (!empty($eq['weight'])) $facts['Poids'] = $num($eq['weight']) . ' kg';
+    $d = $eq['dims'] ?? null;
+    if (is_array($d) && ($d['l'] ?? 0) && ($d['w'] ?? 0) && ($d['h'] ?? 0)) $facts['Dimensions'] = $num($d['l']) . ' × ' . $num($d['w']) . ' × ' . $num($d['h']) . ' cm (' . $num($d['l'] * $d['w'] * $d['h'] / 1e6, 3) . ' m³)';
+    if (!empty($eq['packedPer']) && (int)$eq['packedPer'] > 1) $facts['Rangement'] = 'par ' . (int)$eq['packedPer'] . ' dans une caisse';
+    if (!empty($eq['power'])) $facts['Consommation'] = $num($eq['power'], 0) . ' W' . (!empty($eq['amps']) ? ' (' . $num($eq['amps']) . ' A)' : '');
+    if ($items || $facts) {
+        $html .= '<div class="c"><h2>Colisage</h2>';
+        if ($items) {
+            $html .= '<p class="m" style="margin:0 0 4px">Contenu à vérifier au départ et au retour :</p><ul class="pc-list">';
+            foreach ($items as [$q, $n]) $html .= '<li>' . ($q > 1 ? '<b>' . $q . ' ×</b> ' : '') . h($n) . '</li>';
+            $html .= '</ul>';
+        }
+        if ($facts) { $html .= '<dl class="pc-dl">'; foreach ($facts as $k => $v) $html .= '<dt>' . h($k) . '</dt><dd>' . h($v) . '</dd>'; $html .= '</dl>'; }
+        $html .= '</div>';
+    }
+    $usage = trim((string)($eq['usageInfo'] ?? ''));
+    if ($usage !== '') $html .= '<div class="c"><h2>Utilisation</h2><p style="white-space:pre-wrap;margin:0">' . h($usage) . '</p></div>';
+    if ($docs) {
+        uasort($docs, fn($a, $b) => strcmp((string)($a['name'] ?? ''), (string)($b['name'] ?? '')));
+        $html .= '<div class="c"><h2>Documents</h2>';
+        foreach ($docs as $id => $f) $html .= '<a class="pc-doc" href="?f=' . h($key) . '&amp;c=' . h(rawurlencode($code)) . '&amp;doc=' . h(rawurlencode((string)$id)) . '">' . h($f['name'] ?? 'Document') . '<span class="m">' . max(1, (int)round(((int)($f['size'] ?? 0)) / 1024)) . ' Ko</span></a>';
+        $html .= '</div>';
+    }
+    if (!$items && !$facts && $usage === '' && !$docs) $html .= '<p class="m">Pas d\'informations complémentaires pour cet article.</p>';
+    $html .= '<style>.pc-top{display:flex;align-items:center;gap:10px;margin-bottom:4px}.pc-logo{max-height:36px;max-width:140px}'
+        . '.pc-head{display:flex;gap:14px;align-items:center}.pc-photo{width:96px;height:96px;object-fit:contain;border-radius:10px;background:#f5f6f8;flex:none}'
+        . '.pc-code{margin:6px 0 0;font:600 13px ui-monospace,monospace;color:var(--m)}h2{font-size:16px;margin:0 0 8px}'
+        . '.pc-list{margin:0;padding-left:20px}.pc-list li{padding:2px 0}.pc-dl{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;margin:12px 0 0}.pc-dl dt{color:var(--m)}.pc-dl dd{margin:0;font-weight:600}'
+        . '.pc-doc{display:flex;justify-content:space-between;gap:10px;padding:10px 0;border-top:1px solid var(--b);color:var(--a);font-weight:600;text-decoration:none}.pc-doc:first-of-type{border-top:0}.pc-doc .m{font-weight:400;font-size:13px}</style>';
+    page((string)($eq['name'] ?? 'Fiche matériel'), $html);
+}
+
 if (isset($_GET['r'])) {
     $tok = (string)$_GET['r'];
     if (!preg_match('/^[A-Za-z0-9]{20,64}$/', $tok)) page('Lien invalide', '<h1>Lien invalide</h1><p class="m">Vérifie que le lien est complet.</p>', 404);

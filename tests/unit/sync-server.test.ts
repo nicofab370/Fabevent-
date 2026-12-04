@@ -185,6 +185,49 @@ describe.skipIf(!hasPhp)('serveur FabEvent autonome (auth.php + sync.php)', () =
     expect(page).toContain('webcal://');
     expect((await fetch(`${root}/public.php?cal=INCONNUtoken12345678`)).status).toBe(404);
   });
+  it('fiche publique du matériel (QR) : sans connexion, colisage, utilisation et documents, rien de privé', async () => {
+    const u = '2030-02-03T10:00:00Z';
+    const put = (t: string, d: Record<string, unknown>) => ({ t, id: String(d.id), d: { ...d, updatedAt: u }, u });
+    const KEY = 'FICHEpubliqueCle1234567';
+    const pdf = 'data:application/pdf;base64,' + Buffer.from('%PDF-notice').toString('base64');
+    const html = 'data:text/html;base64,' + Buffer.from('<script>alert(1)</script>').toString('base64');
+    await collegue.sync('push', { ws: 'principal', changes: [
+      put('settings', { id: 'main', publicCardKey: KEY, company: { name: 'FABRI' }, customFields: [
+        { id: 'cf-park', label: 'Parking', entity: 'projet', type: 'lieu' }, { id: 'cf-art', label: 'Entrée artistes', entity: 'contact', type: 'lieu' },
+        { id: 'cf-txt', label: 'Repas', entity: 'projet', type: 'texte' }] }),
+      put('equipment', { id: 'eqA', name: 'Ordinateur portable', brand: 'Dell', code: 'F-I-0001', dailyPrice: 987, replacementValue: 15432, notes: 'Note interne secrète', location: 'Étagère B',
+        weight: 2.5, dims: { l: 40, w: 30, h: 10 }, packedPer: 4, contents: [{ name: 'Chargeur 65 W', qty: 1 }, { name: 'Câble USB-C', qty: 2 }], accessories: [{ equipmentId: 'eqB', qty: 1, free: true }],
+        usageInfo: 'Allumer puis\nse connecter au Wi-Fi.', isKit: false, kitItems: [], quantity: 3 }),
+      put('equipment', { id: 'eqB', name: 'Housse de transport', isKit: false, kitItems: [], quantity: 3, dailyPrice: 0 }),
+      put('units', { id: 'unA2', equipmentId: 'eqA', number: 2, barcode: 'F-I-0001-02', serial: 'SN-77', status: 'hs' }),
+      put('files', { id: 'docA', projectId: '', equipmentId: 'eqA', name: 'Notice.pdf', type: 'application/pdf', size: 2048, blob: { dataUrl: pdf } }),
+      put('files', { id: 'docH', projectId: '', equipmentId: 'eqA', name: 'piege.html', type: 'text/html', size: 30, blob: { dataUrl: html } }),
+      put('files', { id: 'docP', projectId: 'pr1', name: 'Plan.pdf', type: 'application/pdf', size: 10, blob: { dataUrl: pdf } }),
+    ] });
+    const r = await fetch(`${root}/public.php?f=${KEY}&c=f-i-0001`);
+    expect(r.status).toBe(200);
+    const page = await r.text();
+    for (const t of ['Ordinateur portable', 'FABRI', 'Chargeur 65 W', '<b>2 ×</b> Câble USB-C', 'Housse de transport', '2,5 kg', '40 × 30 × 10 cm (0,012 m³)', 'par 4 dans une caisse',
+      'Allumer puis\nse connecter au Wi-Fi.', 'Notice.pdf', 'piege.html', 'F-I-0001<']) expect(page).toContain(t);
+    for (const t of ['987', '15432', 'secrète', 'Étagère B', 'Plan.pdf', 'Festival']) expect(page).not.toContain(t);
+    // étiquette d'une unité : son numéro, et l'avertissement « hors service »
+    const unit = await (await fetch(`${root}/public.php?f=${KEY}&c=F-I-0001-02`)).text();
+    expect(unit).toContain('unité n° 2');
+    expect(unit).toContain('hors service');
+    // documents : le PDF s'ouvre, le HTML est forcé en téléchargement (jamais exécuté), un document d'un projet est refusé
+    const d = await fetch(`${root}/public.php?f=${KEY}&c=F-I-0001&doc=docA`);
+    expect(d.headers.get('content-type')).toBe('application/pdf');
+    expect(await d.text()).toBe('%PDF-notice');
+    const h = await fetch(`${root}/public.php?f=${KEY}&c=F-I-0001&doc=docH`);
+    expect(h.headers.get('content-type')).toBe('application/octet-stream');
+    expect(h.headers.get('content-disposition')).toContain('attachment');
+    expect(h.headers.get('content-security-policy')).toContain('sandbox');
+    expect((await fetch(`${root}/public.php?f=${KEY}&c=F-I-0001&doc=docP`)).status).toBe(404);
+    // mauvaise clé, code inconnu, injection : introuvable
+    expect((await fetch(`${root}/public.php?f=MAUVAISEcle1234567890&c=F-I-0001`)).status).toBe(404);
+    expect((await fetch(`${root}/public.php?f=${KEY}&c=INCONNU`)).status).toBe(404);
+    expect((await fetch(`${root}/public.php?f=${KEY}&c=${encodeURIComponent('%')}`)).status).toBe(404);
+  });
   it('mot de passe oublié avec le code d’installation : appliqué au compte dans toutes les bases', async () => {
     const u = '2030-03-01T10:00:00Z';
     const dup = (id: string) => ({ t: 'users', id, d: { id, name: 'Double', email: 'double@exemple.org', salt, passHash: hash('ancien'), role: 'admin', active: true, updatedAt: u }, u });

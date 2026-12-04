@@ -2960,6 +2960,27 @@ await step('Fiche produit : édition directement dans la page + autres codes (al
   expect((await page.locator('.stats').innerText()).includes('SB18-ANCIEN'), 'alias affiché sur la fiche');
 });
 
+await step('Fiche produit : fiche publique (QR) — informations d’utilisation et document joint', async () => {
+  await go('materiel');
+  await page.locator('table.list tr.click', { hasText: 'Caisson SB18' }).first().click();
+  await page.waitForSelector('.public-card');
+  await page.click('button:text-is("Modifier")');
+  await page.waitForSelector('.edit-inline');
+  await page.locator('.edit-inline textarea[placeholder^="Mise en service"]').fill('Brancher en powerCON.\nNe pas empiler à plus de 3.');
+  await page.locator('.edit-inline .form-actions button:text-is("Enregistrer")').click();
+  await page.waitForTimeout(500);
+  expect((await page.locator('.public-card').innerText()).includes('Ne pas empiler à plus de 3.'), 'utilisation affichée');
+  await page.locator('.public-card input[type=file]').setInputFiles({ name: 'Notice SB18.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 e2e') });
+  await page.waitForTimeout(500);
+  expect((await page.locator('.public-card').innerText()).includes('Notice SB18.pdf'), 'document listé');
+  // démo sans serveur : la fiche publique n'est pas encore disponible, c'est expliqué
+  expect(await page.locator('.public-card a[target=_blank]').count() === 0, 'pas de lien public sans serveur');
+  page.once('dialog', (d) => d.accept());
+  await page.click('.public-card button[aria-label="Supprimer Notice SB18.pdf"]');
+  await page.waitForTimeout(400);
+  expect(!(await page.locator('.public-card').innerText()).includes('Notice SB18.pdf'), 'document supprimé');
+});
+
 await step('Projet : accessoires facultatifs proposés dans une fenêtre après l’ajout (rien de coché par défaut)', async () => {
   await resetDemo();
   await openProject('Beurs Maastricht');

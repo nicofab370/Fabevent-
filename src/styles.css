@@ -168,7 +168,7 @@ input::placeholder, textarea::placeholder { color: color-mix(in srgb, var(--mute
 textarea { min-height: 70px; resize: vertical; }
 input:focus, select:focus, textarea:focus { outline: none; border-color: var(--accent); box-shadow: var(--ring); }
 input:disabled, select:disabled, textarea:disabled { background: var(--soft); color: var(--muted); }
-input[type="checkbox"], input[type="radio"] { width: auto; accent-color: var(--accent); }
+input[type="checkbox"], input[type="radio"] { width: auto; flex: none; accent-color: var(--accent); }
 input[type="checkbox"]:focus, input[type="radio"]:focus { box-shadow: none; }
 .form { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
 .field { display: flex; flex-direction: column; gap: 5px; font-size: 12px; color: var(--muted); }
@@ -1507,9 +1507,13 @@ table.list td > .badge:is(.st-demande, .st-brouillon, .st-execute, .st-option, .
 .kcard-todo { display: flex; flex-wrap: wrap; gap: 4px 10px; }
 @media screen and (max-width: 640px) { .kanban { grid-auto-columns: 86%; } }
 /* téléphone : le logo seul dans la barre du haut, pour laisser la place aux boutons */
-@media screen and (max-width: 480px) {
-  .topbar .brand { font-size: 0 !important; padding: 0 2px; }
-  .topbar .brand::before { display: inline-block !important; margin-right: 0; }
+/* téléphone : pas de logo dans la barre du haut (le menu ☰ suffit), boutons serrés et ronds */
+@media screen and (max-width: 800px) {
+  .topbar .brand { display: none !important; }
+  .topbar { gap: 2px; }
+  .topbar .tb-tools { gap: 2px; margin-left: 0; }
+  .topbar .tb-create { flex: none; width: 36px; height: 36px; margin-left: 4px; padding: 0; }
+  .topbar .tb-avatar { display: none; }
 }
 /* bulles d'alerte du menu : explication au survol (immédiate, sous l'entrée du menu) */
 .sidebar nav a, .nav-group-btn { position: relative; }

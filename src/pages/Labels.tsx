@@ -1,13 +1,14 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { unitNo } from '../unitNumbers';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Empty, NumInput, PageHead, useSettings } from '../components/ui';
 import { useAvailability } from '../data';
 import { db, getSettings } from '../db';
 import { isVirtualKit, save, uid } from '../utils';
-import { appBaseUrl } from '../db';
+import { ensurePublicCardKey, publicCardUrl, qrLinkFor } from '../publicCard';
 import { contentsText, labelCode } from '../codes';
+import { newToken } from '../mailer';
 import { categoryLabel } from '../categories';
 import PtouchPanel, { type LabelData } from '../components/PtouchPanel';
 import { LabelPreview, LabelTemplateEditor } from '../components/LabelTemplateEditor';
@@ -41,8 +42,12 @@ export default function Labels() {
   const tpl = format === 'ptouch' ? undefined : templates.find((t) => t.id === format) || BUILTIN_TEMPLATES[0];
   const saveTemplates = async (list: LabelTemplate[]) => { const s = await getSettings(); await db.settings.put({ ...s, labelTemplates: list }); };
   const qrLink = !!settings.qrLink;
-  /** contenu du QR : le code seul, ou un lien vers la fiche (lisible par l'appareil photo de tout téléphone) */
-  const payload = (code: string) => (qrLink ? `${appBaseUrl(settings)}#/q/${encodeURIComponent(code)}` : code);
+  /** contenu du QR : le code seul, ou un lien vers la fiche publique (lisible par l'appareil photo de tout téléphone) */
+  const linkFor = qrLinkFor(settings);
+  const payload = (code: string) => (linkFor ? linkFor(code) : code);
+  // case déjà cochée avant les fiches publiques : la clé est créée (base synchronisée)
+  useEffect(() => { if (qrLink && !settings.publicCardKey) void ensurePublicCardKey(); }, [qrLink, settings.publicCardKey]);
+  const isPublic = !!publicCardUrl(settings, 'x');
   const items = av.equipment.filter((e) => !isVirtualKit(e) && !e.archived && !e.accessoryOnly && [e.name, e.code].join(' ').toLowerCase().includes(q.toLowerCase()));
   const total = Object.values(counts).reduce((a, b) => a + (b || 0), 0);
 
@@ -127,8 +132,9 @@ export default function Labels() {
         Le QR code se scanne à la douchette ou à la caméra dans l'entrepôt. Les articles sans code-barres en reçoivent un automatiquement à l'impression.
       </div>
       <div className="card label-options">
-        <label className="check-row"><input type="checkbox" checked={qrLink} onChange={(e) => { const on = e.target.checked; /* lu tout de suite : après l'attente, React a déjà remis la case dans son état d'avant */ void getSettings().then((s) => db.settings.put({ ...s, qrLink: on })); }} />
-          QR = lien vers la fiche : scanné avec l'appareil photo de n'importe quel téléphone, il ouvre la fiche (contenu, emplacement, projet en cours). Le scanner FabEvent le lit toujours.</label>
+        <label className="check-row"><input type="checkbox" checked={qrLink} onChange={(e) => { const on = e.target.checked; /* lu tout de suite : après l'attente, React a déjà remis la case dans son état d'avant */ void getSettings().then((s) => db.settings.put({ ...s, qrLink: on, publicCardKey: s.publicCardKey || (on ? newToken(24) : undefined) })); }} />
+          QR = lien vers la fiche publique : scanné avec l'appareil photo de n'importe quel téléphone, il ouvre la fiche de l'article sans connexion (photo, colisage, informations d'utilisation, documents). Le scanner FabEvent le lit toujours.</label>
+        {qrLink && !isPublic && <small className="muted">Cette base n'est pas reliée à un serveur : le QR ouvre la fiche dans FabEvent (connexion demandée). La fiche publique sera disponible une fois la synchronisation activée.</small>}
         <label className="check-row"><input type="checkbox" checked={showContents} onChange={(e) => setShowContents(e.target.checked)} />
           Imprimer le contenu fourni sur l'étiquette (ex. « + Chargeur, Dock USB-C »)</label>
       </div>

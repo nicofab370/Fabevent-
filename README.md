@@ -180,6 +180,8 @@ et montants deviennent des variables). Sans serveur : partage, brouillon .eml ou
 **Projet** : client et lieu modifiables depuis leur champ (bouton Modifier), distance calculée depuis l'adresse du dépôt, suppression
 d'un sous-projet (avec avertissements). **Liste de sortie** libre → « Créer un projet avec cette liste ».
 
+**Fiche publique du matériel (QR)** (Matériel › Étiquettes, case « QR = lien vers la fiche publique ») : le QR de l'étiquette ouvre, avec l'appareil photo de n'importe quel téléphone et **sans connexion**, la fiche de l'article servie par `public.php?f=<clé de la base>&c=<code>` : photo, désignation, code (et n° d'unité, avec un avertissement si elle est hors service), **colisage** (contenu fourni, composants du kit, accessoires ajoutés d'office, poids, dimensions et volume, rangement par caisse, consommation), **informations d'utilisation** (champ dédié de la fiche article) et **documents** joints à l'article (notice, fiche technique… : PDF et images s'ouvrent, le reste se télécharge). Jamais de prix, de client, de projet, d'emplacement ni de notes internes. Il faut une base synchronisée avec un serveur ; sans serveur, le QR ouvre la fiche dans FabEvent. Le scanner FabEvent lit les deux sortes de liens.
+
 **Étiqueteuse Brother PT-P750W** (Matériel › Étiquettes, format « ruban TZe ») : QR du code interne (ex. `F-S-0010-03`
 pour une unité) + code + nom, sur ruban de 6 à 24 mm.
 - *Impression directe en USB* (WebUSB : Chrome / Edge sur macOS, Linux, ChromeOS, Android avec câble OTG) : FabEvent

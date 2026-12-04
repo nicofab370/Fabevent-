@@ -55,3 +55,25 @@ describe('scan : les autres codes (alias) retrouvent l\'article et l\'unité', (
     expect(findByCode('etiq-old', [e], [u])?.unit?.id).toBe('u1');
   });
 });
+
+describe('fiche publique du matériel (QR sans connexion)', () => {
+  it('le scanner lit le code des deux sortes de liens', async () => {
+    const { codeFromScan } = await import('../../src/codes');
+    expect(codeFromScan('https://exemple.be/app/#/q/F-S-0010-03')).toBe('F-S-0010-03');
+    expect(codeFromScan('https://exemple.be/api/public.php?f=Kle&c=F-S-0010-03')).toBe('F-S-0010-03');
+    expect(codeFromScan('https://exemple.be/api/public.php?f=Kle&c=A%20B')).toBe('A B');
+    expect(codeFromScan(' DEMO-SUB ')).toBe('DEMO-SUB');
+  });
+  it('QR : fiche publique avec serveur et clé, sinon fiche dans FabEvent, rien si la case est décochée', async () => {
+    const { qrLinkFor, publicCardUrl } = await import('../../src/publicCard');
+    const { defaultSettings } = await import('../../src/db');
+    avecServeur('https://exemple.be/api/sync.php');
+    const s = { ...defaultSettings, appUrl: 'https://exemple.be/app/', qrLink: true, publicCardKey: 'CLE' };
+    expect(qrLinkFor(s)!('F-S 1')).toBe('https://exemple.be/api/public.php?f=CLE&c=F-S%201');
+    expect(qrLinkFor({ ...s, publicCardKey: undefined })!('X')).toBe('https://exemple.be/app/#/q/X');
+    expect(qrLinkFor({ ...s, qrLink: false })).toBeUndefined();
+    sansServeur();
+    expect(publicCardUrl(s, 'X')).toBe('');
+    expect(qrLinkFor(s)!('X')).toBe('https://exemple.be/app/#/q/X');
+  });
+});
