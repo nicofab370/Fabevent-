@@ -1634,17 +1634,26 @@ tr.line-added > td { animation: line-added 2s ease-out; }
 .tabs button { border-radius: 7px; border: 0; margin: 0; padding: 6px 12px; }
 .tabs button.on { background: var(--panel); color: var(--text); box-shadow: 0 1px 3px rgba(16, 27, 51, .12); border-bottom-color: transparent; }
 /* pastilles de statut : douces (fond pâle, texte de la couleur du statut) */
-.st-demande { background: color-mix(in srgb, #7e5bef 14%, var(--panel)); color: color-mix(in srgb, #7e5bef 78%, var(--text)); }
-.st-brouillon { background: color-mix(in srgb, #a25ddc 14%, var(--panel)); color: color-mix(in srgb, #a25ddc 78%, var(--text)); }
-.st-execute { background: color-mix(in srgb, #5559df 14%, var(--panel)); color: color-mix(in srgb, #5559df 78%, var(--text)); }
-.st-option { background: color-mix(in srgb, #f59f00 14%, var(--panel)); color: color-mix(in srgb, #f59f00 78%, var(--text)); }
-.st-confirme { background: color-mix(in srgb, #00a95c 14%, var(--panel)); color: color-mix(in srgb, #00a95c 78%, var(--text)); }
-.st-en_cours { background: color-mix(in srgb, #1e88e5 14%, var(--panel)); color: color-mix(in srgb, #1e88e5 78%, var(--text)); }
-.st-termine { background: color-mix(in srgb, #8590a2 14%, var(--panel)); color: color-mix(in srgb, #8590a2 78%, var(--text)); }
-.st-annule { background: color-mix(in srgb, #e2445c 14%, var(--panel)); color: color-mix(in srgb, #e2445c 78%, var(--text)); }
+.badge.st-demande, .st-demande { background: color-mix(in srgb, #7e5bef 15%, var(--panel)); color: color-mix(in srgb, #7e5bef 62%, var(--text)); }
+.badge.st-brouillon, .st-brouillon { background: color-mix(in srgb, #a25ddc 15%, var(--panel)); color: color-mix(in srgb, #a25ddc 62%, var(--text)); }
+.badge.st-execute, .st-execute { background: color-mix(in srgb, #5559df 15%, var(--panel)); color: color-mix(in srgb, #5559df 62%, var(--text)); }
+.badge.st-option, .st-option { background: color-mix(in srgb, #f59f00 15%, var(--panel)); color: color-mix(in srgb, #f59f00 62%, var(--text)); }
+.badge.st-confirme, .st-confirme { background: color-mix(in srgb, #00a95c 15%, var(--panel)); color: color-mix(in srgb, #00a95c 62%, var(--text)); }
+.badge.st-en_cours, .st-en_cours { background: color-mix(in srgb, #1e88e5 15%, var(--panel)); color: color-mix(in srgb, #1e88e5 62%, var(--text)); }
+.badge.st-termine, .st-termine { background: color-mix(in srgb, #8590a2 15%, var(--panel)); color: color-mix(in srgb, #8590a2 62%, var(--text)); }
+.badge.st-annule, .st-annule { background: color-mix(in srgb, #e2445c 15%, var(--panel)); color: color-mix(in srgb, #e2445c 62%, var(--text)); }
 /* menu latéral : gris clair */
 :root:not([data-theme="dark"]) { --side: #f1f3f7; --side-2: #e2e7f1; --side-line: #e1e5ec; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --side: #131b2e; --side-2: #1c2a4f; --side-line: #253150; } }
 /* petits onglets dans le bandeau bleu d'une tuile du tableau de bord : restent transparents */
 .dash-w > .card > h2:first-child .tabs.inline { background: transparent; border: 0; padding: 0; }
 .dash-w > .card > h2:first-child .tabs.inline button.on { background: rgba(255, 255, 255, .18); box-shadow: none; color: #fff; }
+/* tableaux : compacts */
+table.list td { padding: 5px 8px; font-size: 13px; }
+table.list th { padding: 6px 8px; }
+/* menu « ⋯ » d'une ligne : actions avec libellé */
+.row-menu { position: relative; display: inline-block; }
+.row-menu-list { position: fixed; z-index: 1000; min-width: 230px; background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius-sm); box-shadow: var(--shadow-lg); padding: 4px; display: flex; flex-direction: column; }
+.row-menu-item { all: unset; box-sizing: border-box; cursor: pointer; display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-radius: 6px; font-size: 13px; color: var(--text); white-space: nowrap; }
+.row-menu-item:hover, .row-menu-item:focus-visible { background: var(--hover); }
+.row-menu-item.danger-txt { color: var(--danger); }

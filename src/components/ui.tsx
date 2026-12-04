@@ -1,9 +1,10 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { db, defaultSettings } from '../db';
 import type { ProjectStatus, Settings } from '../types';
 import { STATUS_LABELS } from '../types';
-import { Icon } from './Icon';
+import { Icon, type IconName } from './Icon';
 
 export function useSettings(): Settings {
   const s = useLiveQuery(() => db.settings.get('main'));
@@ -135,5 +136,41 @@ export function Tip({ id, children, className = '', style }: { id: string; child
       <div className="tip-body">{children}</div>
       <button type="button" className="tip-x no-print" onClick={() => set(true)} title="Réduire l'indication" aria-label="Réduire l'indication"><Icon name="x" /></button>
     </div>
+  );
+}
+
+/** Menu « ⋯ » d'une ligne : chaque action avec son icône et son libellé en clair (plutôt que des icônes seules). */
+export function RowMenu({ label, items }: { label: string; items: ({ icon: IconName; label: string; run: () => void; danger?: boolean } | false | null | undefined)[] }) {
+  const [pos, setPos] = useState<{ top: number; right: number } | null>(null);
+  const btn = useRef<HTMLButtonElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!pos) return;
+    const close = (e: Event) => {
+      if (e instanceof KeyboardEvent ? e.key === 'Escape' : !(list.current?.contains(e.target as Node) || btn.current?.contains(e.target as Node))) setPos(null);
+    };
+    const shut = () => setPos(null);
+    document.addEventListener('mousedown', close); document.addEventListener('keydown', close);
+    window.addEventListener('scroll', shut, true); window.addEventListener('resize', shut);
+    return () => { document.removeEventListener('mousedown', close); document.removeEventListener('keydown', close); window.removeEventListener('scroll', shut, true); window.removeEventListener('resize', shut); };
+  }, [pos]);
+  const toggle = () => {
+    if (pos) return setPos(null);
+    const r = btn.current!.getBoundingClientRect();
+    setPos({ top: r.bottom + 4, right: Math.max(8, window.innerWidth - r.right) });
+  };
+  return (
+    <span className="row-menu">
+      <button ref={btn} type="button" className="ghost small" aria-label={label} title={label} aria-expanded={!!pos} onClick={toggle}><Icon name="more" /></button>
+      {pos && createPortal(
+        // affiché par-dessus la page : jamais coupé par un tableau qui défile
+        <div ref={list} className="row-menu-list" role="menu" style={{ top: pos.top, right: pos.right }}>
+          {items.filter(Boolean).map((it) => { const i = it as Exclude<typeof it, false | null | undefined>; return (
+            <button key={i.label} type="button" role="menuitem" className={'row-menu-item' + (i.danger ? ' danger-txt' : '')} onClick={() => { setPos(null); i.run(); }}>
+              <Icon name={i.icon} />{i.label}
+            </button>
+          ); })}
+        </div>, document.body)}
+    </span>
   );
 }

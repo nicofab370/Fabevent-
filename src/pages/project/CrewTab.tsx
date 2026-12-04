@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Empty, Modal, NumInput, StatusBadge, useSettings, Tip } from '../../components/ui';
+import { Empty, Modal, NumInput, StatusBadge, useSettings, Tip, RowMenu } from '../../components/ui';
 import { mailServer, replyAddress, sendMail, type MailServer } from '../../mailer';
 import { mailtoUrl } from '../../email';
 import { CostCell, PersonSelect, type CrewContext } from '../crewAssign';
@@ -295,9 +295,11 @@ function RoomCrew({ d, sp, pMap, mode, ctx, actionsFor }: { d: ProjectData; sp: 
                       <td className="n">{money(a.billed)}{a.unit === 'heure' && <div className="muted" style={{ fontSize: 11 }}>{a.hours} h{a.overtime ? ` dont ${a.overtime} h sup.` : ''}</div>}{a.unit !== 'heure' && a.overtime > 0 && <div className="muted" style={{ fontSize: 11 }}>dont {a.overtime} h sup.</div>}</td>
                       <td>{person ? <span>{person.name}{c.final === false && <span className="badge st-option" style={{ marginLeft: 4 }}>provisoire</span>}</span> : <span className="open-flag"><Icon name="warning" />À pourvoir</span>}</td>
                       <td className="nowrap">
-                        <button className="ghost small" title="Dupliquer le poste" aria-label="Dupliquer le poste" onClick={() => save(db.crew, { ...c, id: '', createdAt: '', personId: undefined, cost: undefined })}><Icon name="copy" /></button>
-                        {periods.length > 1 && <button className="ghost small" title="Copier ce poste sur plusieurs créneaux (jours)" aria-label="Copier sur plusieurs créneaux" onClick={() => { setDupFor(c); setDupSel([]); }}><Icon name="calendar" /></button>}
-                        <button className="ghost" onClick={() => db.crew.delete(c.id)} aria-label="Retirer"><Icon name="x" /></button>
+                        <RowMenu label={`Actions du poste ${c.function || ''}`.trim()} items={[
+                          { icon: 'copy', label: 'Dupliquer le poste', run: () => save(db.crew, { ...c, id: '', createdAt: '', personId: undefined, cost: undefined }) },
+                          periods.length > 1 && { icon: 'calendar', label: 'Copier sur d\'autres créneaux (jours)…', run: () => { setDupFor(c); setDupSel([]); } },
+                          { icon: 'trash', label: 'Supprimer le poste', danger: true, run: () => db.crew.delete(c.id) },
+                        ]} />
                       </td>
                     </tr>
                   );
