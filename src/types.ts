@@ -655,6 +655,11 @@ export interface EquipmentLine extends Base {
   /** ligne de contenu d'un kit (sous la ligne du kit) */
   kitPart?: boolean;
   /**
+   * pièce sortie d'un kit fixe (caisse montée) pour ce projet : c'est la caisse qui est réservée sur la période
+   * (autant de caisses que nécessaire), la pièce elle-même ne se compte pas en plus
+   */
+  fromKitId?: ID;
+  /**
    * prix du catalogue au moment de l'ajout (ou de la dernière mise à jour acceptée / ignorée) :
    * un changement de prix au catalogue n'est jamais appliqué tout seul aux projets, il est proposé
    */

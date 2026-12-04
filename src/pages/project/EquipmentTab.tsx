@@ -6,7 +6,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { Empty, Field, Modal, NumInput, StatusBadge } from '../../components/ui';
 import { db } from '../../db';
 import type { EquipGroup, Equipment, EquipmentLine, Subproject } from '../../types';
-import { availableQty, blockPeriod, confirmDeleteSubproject, factorFor, fmtRange, inDepot, isFixedKit, isKitPart, isVirtualKit, lineBlock, lineDays, lineTotal, money, nowIso, patch, type Reservation, round2, save, sortPeriods, stockAt, uid } from '../../utils';
+import { availableQty, blockPeriod, confirmDeleteSubproject, factorFor, fmtRange, inDepot, fixedKitBlocked, fixedKitsWith, isFixedKit, isKitPart, isVirtualKit, kitsNeeded, lineBlock, lineDays, lineTotal, money, nowIso, patch, type Reservation, round2, save, sortPeriods, stockAt, uid } from '../../utils';
 import { isPerPiece, type ProjectData } from './shared';
 import { codeFromScan, findByCode } from '../../codes';
 import { Icon } from '../../components/Icon';
@@ -61,6 +61,7 @@ export default function EquipmentTab({ d }: { d: ProjectData }) {
     <>
       <CatalogChangesBanner d={d} />
       <OptionalAccessories d={d} />
+      <KitChoiceAsk />
       <EquipmentExtras d={d} />
       <div className="info" style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
         <span style={{ flex: 1, minWidth: 260 }}>
@@ -225,7 +226,11 @@ function RoomEquipment({ d, sp, onDrop, target, setTarget }: { d: ProjectData; s
                         const parentLine = l.parentLineId ? lines.find((x) => x.id === l.parentLineId) : undefined;
                         const parentEq = parentLine?.equipmentId ? eqMap.get(parentLine.equipmentId) : undefined;
                         const inFixedKit = !!parentEq && isFixedKit(parentEq) && isKitPart(l, parentEq);
-                        const avail = eq && !eq.accessoryOnly && !inFixedKit ? availableQty(eq, av.equipment, av.res, b0, b1, [l.id, ...lines.filter((c) => c.parentLineId === l.id).map((c) => c.id)], d.depot) : null;
+                        // pièce sortie d'un kit fixe : on regarde les caisses (la caisse entamée est réservée)
+                        const fromKit = l.fromKitId && eq ? eqMap.get(l.fromKitId) : undefined;
+                        const availEq = fromKit || eq;
+                        const need = fromKit && eq ? kitsNeeded(fromKit, eq.id, l.qty) : l.qty;
+                        const avail = availEq && !availEq.accessoryOnly && !inFixedKit ? availableQty(availEq, av.equipment, av.res, b0, b1, [l.id, ...lines.filter((c) => c.parentLineId === l.id).map((c) => c.id)], d.depot) : null;
                         // kit : ce qui manque dans son contenu (le kit n'est pas « manquant » en entier pour autant)
                         const kitShort = eq && isVirtualKit(eq) && !l.optional
                           ? eq.kitItems.map((k) => {
@@ -247,6 +252,7 @@ function RoomEquipment({ d, sp, onDrop, target, setTarget }: { d: ProjectData; s
                               {l.parentLineId && <Icon name="corner" className="muted" />}
                               {eq ? <Link to={'/materiel/' + eq.id}>{l.name}</Link> : <input value={l.name} onChange={(e) => updLine(l, { name: e.target.value })} />}
                               {eq?.code && <span className="muted eq-code"> {eq.code}</span>}
+                              {l.fromKitId && <span className="badge" style={{ marginLeft: 6 }} title="Pièce sortie d'un kit fixe : la caisse entamée est réservée pour ce projet">sorti du kit {eqMap.get(l.fromKitId)?.name || ''}</span>}
                               {perPiece && <span className="badge" style={{ marginLeft: 6 }}>vente</span>}
                               {l.optional && <span className="badge st-option" style={{ marginLeft: 6 }}>option</span>}
                               {l.periodIds?.length ? <div className="muted eq-sub" style={{ fontSize: 11 }}><Icon name="clock" />{periods.filter((p) => l.periodIds!.includes(p.id)).map((p) => p.name).join(', ')} · {fmtRange(b0, b1)}</div> : null}
@@ -289,7 +295,12 @@ function RoomEquipment({ d, sp, onDrop, target, setTarget }: { d: ProjectData; s
                                 incomplet<span className="muted" style={{ display: 'block', fontSize: 11, whiteSpace: 'normal' }}>{kitShort.map((x) => `−${x.miss} ${x.name}`).join(', ')}</span>
                               </span>
                             ) : (() => {
-                              const left = l.optional ? avail : avail - l.qty;
+                              const left = l.optional ? avail : avail - need;
+                              if (fromKit) return (
+                                <span className={'avail ' + (left >= 0 ? 'ok' : 'ko')} title={`Sorti du kit « ${fromKit.name} » : ${need} caisse(s) entamée(s) réservée(s) ; ${avail} caisse(s) disponible(s) sur la période`}>
+                                  {left >= 0 ? `${left} caisse${left > 1 ? 's' : ''}` : `manque ${-left} caisse${-left > 1 ? 's' : ''}`}
+                                </span>
+                              );
                               const uses = projectUses(eq, av.equipment, av.res, b0, b1, { projectId: sp.projectId, subprojectId: sp.id, lineId: [l.id, ...lines.filter((c) => c.parentLineId === l.id).map((c) => c.id)], depot: d.depot });
                               return (
                                 <>
@@ -498,7 +509,21 @@ function useScrollToAdded() {
   }, []);
 }
 
-export async function addEquipmentToSub(sp: Subproject, equipment: Equipment[], existing: EquipmentLine[], items: Record<string, number>, groupId?: string, discount = 0) {
+/*
+ * Article qui fait partie d'un kit fixe (caisse montée) : on demande si on veut le kit entier, ou
+ * vraiment sortir la pièce de sa caisse (la caisse est alors réservée pour la période), ou prendre une pièce libre.
+ */
+export type KitChoice = { kind: 'kit'; kitId: string; qty: number } | { kind: 'sortir'; kitId: string } | { kind: 'libre' } | { kind: 'annuler' };
+interface KitAsk { eq: Equipment; qty: number; kits: Equipment[]; free: number; resolve: (c: KitChoice) => void }
+const kitAsks = new EventTarget();
+let kitAskHosts = 0;
+function askKitChoice(a: Omit<KitAsk, 'resolve'>): Promise<KitChoice> {
+  // pas de fenêtre pour demander (hors de la page Équipement) : on ajoute la pièce comme demandé
+  if (!kitAskHosts) return Promise.resolve({ kind: 'libre' });
+  return new Promise((resolve) => kitAsks.dispatchEvent(new CustomEvent<KitAsk>('ask', { detail: { ...a, resolve } })));
+}
+
+export async function addEquipmentToSub(sp: Subproject, equipment: Equipment[], existing: EquipmentLine[], items: Record<string, number>, groupId?: string, discount = 0, opts: { noKitAsk?: boolean } = {}) {
   const asks: AccessoryAsk[] = [];
   const touched: string[] = [];
   const eqMap = new Map(equipment.map((e) => [e.id, e]));
@@ -506,11 +531,20 @@ export async function addEquipmentToSub(sp: Subproject, equipment: Equipment[], 
   const t = nowIso();
   let subGroups = [...(sp.groups || [])];
   const cats = await db.categories.toArray();
-  for (const [eqId, n0] of Object.entries(items)) {
+  for (const [eqId0, n0] of Object.entries(items)) {
     let n = n0;
+    let eqId = eqId0;
     if (!n) continue;
-    const eq = eqMap.get(eqId);
+    let eq = eqMap.get(eqId);
     if (!eq) continue;
+    let fromKitId: string | undefined;
+    const kits = opts.noKitAsk ? [] : fixedKitsWith(eqId, equipment);
+    if (kits.length) {
+      const c = await askKitChoice({ eq, qty: n, kits, free: Math.max(0, eq.quantity - fixedKitBlocked(eqId, equipment)) });
+      if (c.kind === 'annuler') continue;
+      if (c.kind === 'kit') { const k = eqMap.get(c.kitId); if (!k) continue; eq = k; eqId = k.id; n = c.qty; }
+      if (c.kind === 'sortir') fromKitId = c.kitId;
+    }
     // article de surface (écran LED, moquette…) : la quantité est la surface demandée (m²)
     let surfaceRemark: string | undefined;
     if (eq.isSurface && typeof window !== 'undefined') {
@@ -528,7 +562,7 @@ export async function addEquipmentToSub(sp: Subproject, equipment: Equipment[], 
       if (!g) { g = { id: uid(), name, periodIds: [] }; subGroups = [...subGroups, g]; await patch(db.subprojects, sp.id, { groups: subGroups }); }
       gid = g.id;
     }
-    const same = eq.isSurface ? undefined : existing.find((l) => l.equipmentId === eqId && !l.parentLineId && !l.optional && (l.groupId || undefined) === gid);
+    const same = eq.isSurface ? undefined : existing.find((l) => l.equipmentId === eqId && !l.parentLineId && !l.optional && (l.groupId || undefined) === gid && (l.fromKitId || undefined) === fromKitId);
     let lineId: string;
     let total: number;
     if (same) {
@@ -538,7 +572,7 @@ export async function addEquipmentToSub(sp: Subproject, equipment: Equipment[], 
     } else {
       total = n;
       lineId = uid();
-      await db.lines.put({ id: lineId, createdAt: t, updatedAt: t, projectId: sp.projectId, subprojectId: sp.id, groupId: gid, equipmentId: eqId, name: eq.name, qty: n, unitPrice: eq.dailyPrice, catalogPrice: eq.dailyPrice, discount, order: order++, remark: surfaceRemark });
+      await db.lines.put({ id: lineId, createdAt: t, updatedAt: t, projectId: sp.projectId, subprojectId: sp.id, groupId: gid, equipmentId: eqId, name: eq.name, qty: n, unitPrice: eq.dailyPrice, catalogPrice: eq.dailyPrice, discount, order: order++, remark: surfaceRemark, fromKitId });
     }
     touched.push(lineId);
     // contenu du kit (lignes enfants scannables une à une) + accessoires automatiques ; les facultatifs sont proposés après
@@ -810,6 +844,64 @@ function CatalogChangesBanner({ d }: { d: ProjectData }) {
         </Modal>
       )}
     </>
+  );
+}
+
+/** Fenêtre « cet article est dans un kit fixe » : le kit entier, sortir la pièce de sa caisse, ou une pièce libre. */
+function KitChoiceAsk() {
+  const [ask, setAsk] = useState<KitAsk | null>(null);
+  const [kitId, setKitId] = useState('');
+  const [kitQty, setKitQty] = useState(1);
+  useEffect(() => {
+    kitAskHosts++;
+    const on = (ev: Event) => {
+      const a = (ev as CustomEvent<KitAsk>).detail;
+      setAsk(a); setKitId(a.kits[0].id); setKitQty(Math.max(1, kitsNeeded(a.kits[0], a.eq.id, a.qty)));
+    };
+    kitAsks.addEventListener('ask', on);
+    return () => { kitAskHosts--; kitAsks.removeEventListener('ask', on); };
+  }, []);
+  if (!ask) return null;
+  const kit = ask.kits.find((k) => k.id === kitId) || ask.kits[0];
+  const per = kit.kitItems.filter((it) => it.equipmentId === ask.eq.id).reduce((a, it) => a + it.qty, 0);
+  const done = (c: KitChoice) => { ask.resolve(c); setAsk(null); };
+  return (
+    <Modal title={`${ask.eq.name} : dans un kit fixe`} onClose={() => done({ kind: 'annuler' })}>
+      <p style={{ marginTop: 0 }}>
+        {ask.eq.name} fait partie {ask.kits.length > 1 ? 'des kits fixes' : 'du kit fixe'} {ask.kits.map((k) => `« ${k.name} »`).join(', ')} (caisse montée, {per} par caisse).
+        {ask.free > 0 ? ` ${ask.free} pièce(s) hors des caisses.` : ' Toutes les pièces sont dans les caisses.'}
+      </p>
+      {ask.kits.length > 1 && (
+        <label className="field"><span>Kit</span>
+          <select value={kitId} onChange={(e) => { setKitId(e.target.value); const k = ask.kits.find((x) => x.id === e.target.value)!; setKitQty(Math.max(1, kitsNeeded(k, ask.eq.id, ask.qty))); }} aria-label="Kit fixe">
+            {ask.kits.map((k) => <option key={k.id} value={k.id}>{k.name}</option>)}
+          </select>
+        </label>
+      )}
+      <div className="kit-choice">
+        <div className="kit-choice-opt">
+          <strong>Ajouter le kit</strong>
+          <p className="muted">La caisse entière, avec tout son contenu.</p>
+          <div className="toolbar" style={{ marginBottom: 0 }}>
+            <NumInput className="w-qty" value={kitQty} min={1} step="1" onChange={(v) => setKitQty(Math.max(1, Math.round(v) || 1))} aria-label="Nombre de kits" />
+            <button type="button" onClick={() => done({ kind: 'kit', kitId: kit.id, qty: kitQty })}>Ajouter {kitQty} × {kit.name}</button>
+          </div>
+        </div>
+        <div className="kit-choice-opt">
+          <strong>Sortir {ask.qty > 1 ? `les ${ask.qty} pièces` : 'la pièce'} du kit</strong>
+          <p className="muted">{kitsNeeded(kit, ask.eq.id, ask.qty)} caisse(s) « {kit.name} » entamée(s) : réservée(s) pour ce projet, plus disponible(s) ailleurs sur la période.</p>
+          <button type="button" className="secondary" onClick={() => done({ kind: 'sortir', kitId: kit.id })}>Oui, sortir {ask.qty} × {ask.eq.name} du kit</button>
+        </div>
+        {ask.free > 0 && (
+          <div className="kit-choice-opt">
+            <strong>Prendre des pièces libres</strong>
+            <p className="muted">Les pièces rangées hors des caisses ({ask.free}).</p>
+            <button type="button" className="secondary" onClick={() => done({ kind: 'libre' })}>Ajouter {ask.qty} × {ask.eq.name} seul(s)</button>
+          </div>
+        )}
+      </div>
+      <div className="form-actions"><button type="button" className="ghost" onClick={() => done({ kind: 'annuler' })}>Annuler</button></div>
+    </Modal>
   );
 }
 

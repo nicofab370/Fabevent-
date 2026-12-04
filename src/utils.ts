@@ -175,6 +175,16 @@ export function isKitPart(child: Pick<EquipmentLine, 'kitPart' | 'equipmentId' |
   return kit.kitItems.some((k) => k.equipmentId === child.equipmentId) || (!child.unitPrice && !(kit.accessories || []).some((a) => a.equipmentId === child.equipmentId));
 }
 
+/** kits fixes (caisses montées, en stock) qui contiennent cet article */
+export function fixedKitsWith(eqId: string, all: Equipment[]): Equipment[] {
+  return all.filter((k) => isFixedKit(k) && !k.archived && k.quantity > 0 && k.kitItems.some((it) => it.equipmentId === eqId));
+}
+/** nombre de caisses à entamer pour en sortir `qty` pièces */
+export function kitsNeeded(kit: Pick<Equipment, 'kitItems'>, eqId: string, qty: number): number {
+  const per = kit.kitItems.filter((it) => it.equipmentId === eqId).reduce((a, it) => a + it.qty, 0);
+  return per > 0 ? Math.ceil(qty / per) : 0;
+}
+
 /** Quantité d'un article bloquée dans les kits fixes montés (dans un dépôt, ou tout le parc). */
 export function fixedKitBlocked(eqId: string, all: Equipment[], depotId?: string): number {
   let n = 0;
@@ -242,6 +252,9 @@ export function buildReservations(lines: EquipmentLine[], subs: Subproject[], eq
     if (parent && parts.has(l.id) && isFixedKit(kitOf(parent))) continue;
     const eq = eqMap.get(l.equipmentId);
     if (isVirtualKit(eq) && hasParts.has(l.id)) continue;
+    // pièce sortie d'un kit fixe : la caisse entamée est réservée (les pièces sont déjà comptées dans les caisses)
+    const fromKit = l.fromKitId ? eqMap.get(l.fromKitId) : undefined;
+    if (fromKit && isFixedKit(fromKit)) { push(fromKit.id, kitsNeeded(fromKit, l.equipmentId, l.qty), l, sp, 0); continue; }
     push(l.equipmentId, l.qty, l, sp, 0);
   }
   // kits fixes montés : leurs composants sont bloqués dans les caisses, en permanence (dans le dépôt de chaque caisse)

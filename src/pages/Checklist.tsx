@@ -839,7 +839,7 @@ export function ProjectChecklist() {
     setCount: async (key, ph, n) => { await patch(db.lines, key, ph === 'sortie' ? { outQty: Math.max(0, n) } : { inQty: Math.max(0, n) }); await after(); },
     setSerials: async (key, ph, serials) => { await patch(db.lines, key, ph === 'sortie' ? { outSerials: serials, outQty: serials.length } : { inSerials: serials, inQty: serials.length }); await after(); },
     addExtra: async (equipmentId, n, serial) => {
-      await addEquipmentToSub(sp as Subproject, av.equipment, av.lines.filter((l) => l.subprojectId === sp.id), { [equipmentId]: n });
+      await addEquipmentToSub(sp as Subproject, av.equipment, av.lines.filter((l) => l.subprojectId === sp.id), { [equipmentId]: n }, undefined, 0, { noKitAsk: true });
       // la ligne ajoutée est déjà sortie
       const l = (await db.lines.where({ subprojectId: sp.id }).toArray()).find((x) => x.equipmentId === equipmentId && !x.parentLineId && !x.optional);
       if (l) await patch(db.lines, l.id, { outQty: (l.outQty || 0) + n, outSerials: serial ? [...(l.outSerials || []), serial] : l.outSerials });
