@@ -51,7 +51,9 @@ describe('Étiquettes', () => {
     for (const t of BUILTIN_TEMPLATES) {
       const html = labelSheetHtml(t, [{ code: 'X-1', title: 'Test', serial: '42' }], 'Soc');
       expect(html).toContain(`lab ${t.layout}`);
-      expect(html.includes('<svg') || t.layout === 'texte' || t.symbol === 'aucun').toBe(true);
+      // sans code voulu : texte seul, « aucun » symbole, ou éditeur graphique sans QR ni code-barres (fiche technique projecteur)
+      const noCode = t.layout === 'texte' || t.symbol === 'aucun' || (t.layout === 'editeur' && !t.elements?.some((e) => e.type === 'qr' || e.type === 'code-barres'));
+      expect(html.includes('<svg') || noCode, t.name).toBe(true);
     }
   });
 });
@@ -239,5 +241,17 @@ describe('Étiquettes : éditeur graphique', async () => {
     expect(v.depot).toBe('Liège');
     expect(customVarKey("Date d'achat ?")).toBe('perso_date_d_achat');
     expect(v.perso_date_d_achat).toBe('Oui');
+  });
+});
+
+describe('fiche technique projecteur', () => {
+  it('n° d’unité sur 3 chiffres et modèles « fiche technique » disponibles', async () => {
+    const { labelVars, BUILTIN_TEMPLATES } = await import('../../src/labelTemplates');
+    expect(labelVars({ code: 'F-L-0001-52', title: 'Mac Aura #52' }, 'Ma société').unite3).toBe('#052');
+    expect(labelVars({ code: 'F-L-0001', title: 'Mac Aura' }, 'Ma société').unite3).toBe('');
+    const t = BUILTIN_TEMPLATES.find((x) => x.id === 'fiche-projecteur')!;
+    expect(t.layout).toBe('editeur');
+    expect(t.elements!.map((e) => e.text).filter(Boolean)).toEqual(expect.arrayContaining(['{article}', '{unite3}', 'Fabricant : {marque}', 'Consommation : {puissance}', 'Poids : {poids}']));
+    expect(BUILTIN_TEMPLATES.find((x) => x.id === 'fiche-projecteur-qr')!.elements!.some((e) => e.type === 'qr')).toBe(true);
   });
 });
