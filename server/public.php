@@ -326,8 +326,10 @@ if (isset($_GET['cal']) || isset($_GET['agenda'])) {
         page('Mon agenda — ' . $calName, '<h1>Mon agenda</h1><div class="m">' . h($calName) . '</div>'
             . '<div class="c"><p style="margin-top:0">Abonne-toi une fois : tes jobs s\'ajoutent ensuite <b>tout seuls</b> dans ton agenda, et se mettent à jour quand les horaires changent.</p>'
             . '<p class="m">« [Option] » = pas encore confirmé. Les postes annulés disparaissent.</p>'
-            . $btn('https://calendar.google.com/calendar/r?cid=' . rawurlencode($webcal), 'Google Agenda (Android, ordinateur)')
             . $btn($webcal, 'iPhone, iPad ou Mac (Calendrier)')
+            . $btn('https://calendar.google.com/calendar/r?cid=' . rawurlencode($feed), 'Google Agenda')
+            . '<p class="m" style="margin:6px 0 0">Android : l\'appli Google Agenda ne sait pas s\'abonner à un lien. Ouvre cette page sur un ordinateur (ou dans Chrome, menu ⋮ → « Version pour ordinateur »), '
+            . 'clique « Google Agenda » puis « Ajouter » : l\'agenda arrive ensuite tout seul sur ton téléphone (dans l\'appli : Paramètres → l\'agenda → Synchroniser).</p>'
             . $btn('https://outlook.live.com/calendar/0/addfromweb?url=' . rawurlencode($feed) . '&name=' . rawurlencode($calName), 'Outlook', 'o')
             . '</div><div class="c"><p style="margin-top:0"><b>Autre agenda</b> : ajoute un agenda « par URL » (abonnement) avec cette adresse :</p>'
             . '<input readonly value="' . h($feed) . '" aria-label="Adresse de l\'agenda">'
