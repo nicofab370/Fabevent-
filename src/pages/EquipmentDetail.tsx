@@ -4,7 +4,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { Empty, Field, Modal, NumInput, PageHead, StatusBadge } from '../components/ui';
 import { nextNumber, unitNo } from '../unitNumbers';
 import { useAvailability } from '../data';
-import { newArticleCode, nextUnitCode } from '../codegen';
+import { newArticleCode, nextUnitCode, ownerLetter } from '../codegen';
 import { ensureSerialCodes } from '../autoCodes';
 import { db, getSettings } from '../db';
 import type { Equipment, SerialUnit } from '../types';
@@ -18,6 +18,7 @@ import { useUser } from '../auth';
 import { canDeleteEquipment, canEditEquipment } from '../roles';
 import { ArticlePlace } from '../components/ArticlePlace';
 import { lotsText, stockLots } from '../lots';
+import { EquipmentPublicCard } from '../components/EquipmentPublicCard';
 
 const UNIT_STATUS: Record<SerialUnit['status'], string> = { ok: 'En service', hs: 'Hors service', perdu: 'Perdu / vendu' };
 
@@ -269,6 +270,7 @@ export default function EquipmentDetail() {
       )}
       {eq.contents?.length ? <div className="card"><h2>Contenu fourni</h2><ul style={{ margin: 0 }}>{eq.contents.map((c, i) => <li key={i}>{c.qty > 1 ? `${c.qty} × ` : ''}{c.name}</li>)}</ul></div> : null}
       {eq.notes && <div className="card"><h2>Notes</h2><p style={{ whiteSpace: 'pre-wrap' }}>{eq.notes}</p></div>}
+      <EquipmentPublicCard eq={raw} canEdit={canEditEquipment(me)} />
 
       {editing && (
         <div className="card edit-inline">
@@ -287,7 +289,8 @@ export default function EquipmentDetail() {
           <form className="form" onSubmit={async (e) => {
             e.preventDefault();
             // sans n° du fabricant, l'unité est désignée par son code (F-S-0010-03)
-            const code = unitEdit.barcode?.trim() || nextUnitCode(eq, av.units.filter((u) => u.equipmentId === eq.id));
+            const s = await getSettings();
+            const code = unitEdit.barcode?.trim() || nextUnitCode(eq, av.units.filter((u) => u.equipmentId === eq.id), s.codeScheme === 'proprietaire' ? ownerLetter(s, unitEdit.ownerId) : undefined);
             const saved = await save(db.units, { ...unitEdit, number: unitEdit.number ?? nextNumber(units), barcode: code, serial: unitEdit.serial?.trim() || code } as SerialUnit);
             setUnitEdit(null);
             if ((e.nativeEvent as SubmitEvent).submitter?.getAttribute('data-print') === '1') setPrinting({ unitIds: [saved.id] });

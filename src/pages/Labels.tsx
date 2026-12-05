@@ -1,14 +1,17 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { unitNo } from '../unitNumbers';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Empty, NumInput, PageHead, useSettings } from '../components/ui';
 import { useAvailability } from '../data';
 import { db, getSettings } from '../db';
 import { isVirtualKit, save, uid } from '../utils';
-import { appBaseUrl } from '../db';
+import { ensurePublicCardKey, publicCardUrl, qrLinkFor } from '../publicCard';
 import { contentsText, labelCode } from '../codes';
-import { categoryLabel } from '../categories';
+import { newToken } from '../mailer';
+import { categoryLabel, inCategory } from '../categories';
+import { CategoryChips } from '../components/CategoryChips';
+import { useEquipmentScope } from '../components/EquipmentScope';
 import PtouchPanel, { type LabelData } from '../components/PtouchPanel';
 import { LabelPreview, LabelTemplateEditor } from '../components/LabelTemplateEditor';
 import LabelDevicePanel from '../components/LabelDevicePanel';
@@ -41,9 +44,18 @@ export default function Labels() {
   const tpl = format === 'ptouch' ? undefined : templates.find((t) => t.id === format) || BUILTIN_TEMPLATES[0];
   const saveTemplates = async (list: LabelTemplate[]) => { const s = await getSettings(); await db.settings.put({ ...s, labelTemplates: list }); };
   const qrLink = !!settings.qrLink;
-  /** contenu du QR : le code seul, ou un lien vers la fiche (lisible par l'appareil photo de tout téléphone) */
-  const payload = (code: string) => (qrLink ? `${appBaseUrl(settings)}#/q/${encodeURIComponent(code)}` : code);
-  const items = av.equipment.filter((e) => !isVirtualKit(e) && !e.archived && !e.accessoryOnly && [e.name, e.code].join(' ').toLowerCase().includes(q.toLowerCase()));
+  /** contenu du QR : le code seul, ou un lien vers la fiche publique (lisible par l'appareil photo de tout téléphone) */
+  const linkFor = qrLinkFor(settings);
+  const payload = (code: string) => (linkFor ? linkFor(code) : code);
+  // case déjà cochée avant les fiches publiques : la clé est créée (base synchronisée)
+  useEffect(() => { if (qrLink && !settings.publicCardKey) void ensurePublicCardKey(); }, [qrLink, settings.publicCardKey]);
+  const isPublic = !!publicCardUrl(settings, 'x');
+  const scope = useEquipmentScope();
+  const [cat, setCat] = useState('');
+  const base = av.equipment.filter((e) => !isVirtualKit(e) && !e.archived && !e.accessoryOnly && scope.keep(e) && [e.name, e.code, categoryLabel(cats, e.categoryId)].join(' ').toLowerCase().includes(q.toLowerCase()));
+  const items = base.filter((e) => inCategory(cats, e.categoryId, cat)).sort((a, b) => a.name.localeCompare(b.name, 'fr'));
+  /** unités numérotées listées (filtrées par propriétaire / dépôt) */
+  const unitsOf = (id: string) => av.units.filter((u) => u.equipmentId === id && u.status === 'ok' && scope.keepUnit(u));
   const total = Object.values(counts).reduce((a, b) => a + (b || 0), 0);
 
   /** Étiquettes à imprimer ; `persist` enregistre le code sur les articles / unités qui n'en ont pas encore. */
@@ -127,8 +139,9 @@ export default function Labels() {
         Le QR code se scanne à la douchette ou à la caméra dans l'entrepôt. Les articles sans code-barres en reçoivent un automatiquement à l'impression.
       </div>
       <div className="card label-options">
-        <label className="check-row"><input type="checkbox" checked={qrLink} onChange={(e) => db.settings.get('main').then((s) => s && db.settings.put({ ...s, qrLink: e.target.checked }))} />
-          QR = lien vers la fiche : scanné avec l'appareil photo de n'importe quel téléphone, il ouvre la fiche (contenu, emplacement, projet en cours). Le scanner FabEvent le lit toujours.</label>
+        <label className="check-row"><input type="checkbox" checked={qrLink} onChange={(e) => { const on = e.target.checked; /* lu tout de suite : après l'attente, React a déjà remis la case dans son état d'avant */ void getSettings().then((s) => db.settings.put({ ...s, qrLink: on, publicCardKey: s.publicCardKey || (on ? newToken(24) : undefined) })); }} />
+          QR = lien vers la fiche publique : scanné avec l'appareil photo de n'importe quel téléphone, il ouvre la fiche de l'article sans connexion (photo, colisage, informations d'utilisation, documents). Le scanner FabEvent le lit toujours.</label>
+        {qrLink && !isPublic && <small className="muted">Cette base n'est pas reliée à un serveur : le QR ouvre la fiche dans FabEvent (connexion demandée). La fiche publique sera disponible une fois la synchronisation activée.</small>}
         <label className="check-row"><input type="checkbox" checked={showContents} onChange={(e) => setShowContents(e.target.checked)} />
           Imprimer le contenu fourni sur l'étiquette (ex. « + Chargeur, Dock USB-C »)</label>
       </div>
@@ -138,25 +151,29 @@ export default function Labels() {
           <button className="secondary small" onClick={() => {
             const all: Record<string, number> = {};
             for (const e of items) {
-              if (e.trackSerials) for (const u of av.units.filter((x) => x.equipmentId === e.id && x.status === 'ok')) all['u:' + u.id] = 1;
+              if (e.trackSerials) for (const u of unitsOf(e.id)) all['u:' + u.id] = 1;
               else all[e.id] = 1;
             }
             setCounts({ ...counts, ...all });
           }}>Tout cocher (1 par article / unité)</button>
           <button className="secondary small" onClick={() => setCounts({})}>Tout décocher</button>
+          {scope.controls}
         </div>
+        <CategoryChips cats={cats} items={base} cat={cat} setCat={setCat} />
         {items.length === 0 ? <Empty>Aucun article.</Empty> : (
           <table className="list">
             <thead><tr><th>Article</th><th>Code imprimé</th><th>Étiquettes</th></tr></thead>
             <tbody>
-              {items.flatMap((e) => e.trackSerials
+              {scope.groups(items).flatMap((g) => [
+                ...(g.label ? [<tr key={'g:' + g.key} className="group-row"><td colSpan={3}><strong>{g.label}</strong> <span className="muted">({g.items.length})</span></td></tr>] : []),
+                ...g.items.flatMap((e) => e.trackSerials
                 ? [(
                   <tr key={e.id} className="label-general">
                     <td>{e.name} <span className="badge">étiquette générale</span> <span className="muted">(code de l'article, sans numéro d'unité)</span></td>
                     <td><code>{codeFor(e)}</code>{!e.barcode && <span className="muted"> (nouveau)</span>}</td>
                     <td><NumInput className="w-qty" step="1" min={0} value={counts[e.id] || 0} onChange={(n) => setCounts({ ...counts, [e.id]: n })} aria-label={`Étiquettes générales ${e.name}`} /></td>
                   </tr>
-                ), ...av.units.filter((u) => u.equipmentId === e.id && u.status === 'ok').map((u) => (
+                ), ...unitsOf(e.id).map((u) => (
                   <tr key={u.id}>
                     <td>{e.name} {u.number ? <strong className="unit-no">#{u.number}</strong> : null} <span className="muted">n° {u.serial}</span></td>
                     <td><code>{u.barcode || u.serial}</code></td>
@@ -172,7 +189,7 @@ export default function Labels() {
                       <button className="ghost small" title={`Remplir avec tout le stock (${e.quantity})`} aria-label={`Tout le stock de ${e.name} (${e.quantity})`} onClick={() => setCounts({ ...counts, [e.id]: e.quantity })}>= stock</button>
                     </td>
                   </tr>
-                )])}
+                )])])}
             </tbody>
           </table>
         )}

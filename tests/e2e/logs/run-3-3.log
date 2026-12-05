@@ -1,0 +1,86 @@
+
+FabEvent — tests de bout en bout
+
+  ✓ Démo : chargement et tableau de bord (3.1 s)
+  ✓ Dépôts v2 : disponibilité tous dépôts confondus, propriétaire et ses dates, où aller chercher (2.8 s)
+  ✓ Sous-location : confirmée, elle comble le manque (2.8 s)
+  ✓ Sous-location : import du devis du fournisseur (CSV) — coût reporté sur la ligne du manque, nouvelle ligne, période (1.1 s)
+  ✓ Paramètres › Codes du matériel : 1re lettre = propriétaire, lettre d’une nouvelle sous-catégorie (2.7 s)
+
+  — audit des autres fonctionnalités —
+
+  — compléments Rentman —
+  ✓ Société de sous-traitance : bon de commande RH et coûts par fournisseur (1.8 s)
+  ✓ Planification provisoire : « à confirmer » sur la feuille de route, puis finale (3.6 s)
+  ✓ Facture d’un sous-projet, puis facture finale qui l’exclut (3.0 s)
+  ✓ Champs personnalisés : saisie et variable dans le devis (3.4 s)
+  ✓ Modèles : blocs déplacés, masqués, modifiés depuis l’aperçu ; thème et couleur (4.0 s)
+  ✓ Modèles : fiche pour une IA, export puis import d’un modèle HTML + CSS complet (2.0 s)
+  ✓ Postes : la case Trajet fonctionne même sans distance calculée ; temps de trajet modifiable (4.4 s)
+  ✓ Étiquettes : filtres sur les projets et le matériel (2.1 s)
+  ✓ Rendez-vous : affiché au planning et rend le participant indisponible (3.8 s)
+  ✓ Export CSV et modification groupée des prix (3.5 s)
+  ✓ Modification groupée : infos communes pré-remplies, seules les infos modifiées sont appliquées (4.3 s)
+  ✓ Modification groupée : changer de dépôt (stock déplacé) et de propriétaire, résultat affiché (7.1 s)
+
+  — lot 3 : relecture du manuel Rentman —
+
+  — base des lieux —
+  ✓ Lieux : liste, recherche dans les commentaires, fiche avec projets (4.3 s)
+  ✓ Lieux : commentaire ajouté depuis un projet, alerte et feuille de route (5.1 s)
+
+  — services clients et endroits —
+
+  — glisser-déposer, champs numériques, postes et attribution —
+
+  — emails avec pièces jointes —
+  ✓ Document : PDF téléchargeable (vrai fichier PDF) (4.7 s)
+  ✓ Email : brouillon .eml avec le PDF joint, statut « Envoyé » (0.7 s)
+  ✓ Email : facture avec PDF et XML Peppol joints (1.8 s)
+  ✓ Email : bon de commande RH et planning du technicien (.ics) joints (3.3 s)
+
+  — checklist et inventaire (FABRI.live intégré) —
+
+  — codes du matériel —
+  ✓ Codes : nouvel article F-S-…, unités F-S-…-01, nouveau dépôt avec sa lettre (6.2 s)
+  ✓ Téléphone : pas de zoom (champs ≥ 16 px, double tap, échelle bloquée) et rien ne déborde (7.4 s)
+  ✓ Équipement : saisie rapide « 12 sm58 » + Entrée, quantité, flèches, code scanné (5.1 s)
+  ✓ « + Matériel » : filtres, − / +, sélection, « Ajouter et continuer » (5.4 s)
+  ✓ Contenu fourni : affiché à la checklist, au scan et sur le bon de sortie ; QR-lien ouvre la fiche (3.8 s)
+  ✓ Élément hors inventaire : créé depuis un article, ajouté avec lui, coché à la checklist, absent du catalogue (7.8 s)
+
+  — mails, équipe, devis, feuille de route, sous-projets —
+
+  — fichiers, équipe, planning, coûts, documents —
+
+  — synchronisation entre appareils (serveur PHP) —
+  ✓ Onglets : un projet et un article restent ouverts en revenant aux listes (4.4 s)
+  ✓ Annuler : un contact supprimé revient (bouton et Ctrl+Z) (2.4 s)
+  ✓ Choix du matériel : regrouper par propriétaire / dépôt, filtrer propriétaire et catégories (6.2 s)
+  ✓ Projet : contenu du kit affiché sous la ligne (lignes enfants) (4.7 s)
+  ✓ Enfants de kit indentés (classe kid) : onglet Équipement, devis, checklist sortie (3.5 s)
+  ✓ Projet : fiche de ligne — accessoires facultatifs à cocher/décocher, contenu du kit (3.1 s)
+  ✓ TVA par article : taux spécifique sur la fiche, détail par taux sur le devis (6.1 s)
+
+  — nouveautés —
+  ✓ Planning : clic sur un jour = « + Rendez-vous » / « + Projet » à cette date (4.0 s)
+  ✓ Devis : groupes d'options au choix + version (n° de PR) affichée (6.3 s)
+  ✓ Facture : QR code de paiement toujours imprimé (même si le gabarit l’oublie) (4.5 s)
+  ✓ Facturation : récap par projet — facturé, reste, drapeau « évènement passé » (2.3 s)
+  ✓ Projet offert (gratuit) : case à cocher, devis généré à 0 € avec mention « offert » (3.6 s)
+  ✓ Comptes et rôles : verrouillage, admin, entrepôt (sans les prix), sous-traitant (planning perso) (8.9 s)
+  ✓ MFA (TOTP) : activation par QR + code à 6 chiffres obligatoire à chaque connexion (2.4 s)
+  ✓ Connexion externe (OAuth) : bouton Google, code à usage unique, rattachement par email (+ MFA) (0.7 s)
+  ✓ Mot de passe oublié : demande de lien depuis l’écran de connexion (serveur stubbé) (0.7 s)
+  ✓ Diagnostic : API qui renvoie la page HTML de l’app → message explicite (4.2 s)
+  ✓ Bases : créer une base « autre société » isolée (données, comptes et synchro séparés) (6.7 s)
+  ✓ Catalogue modifié : rien ne change tout seul dans les projets, mise à jour proposée et choisie (7.4 s)
+  ✓ Tableaux : plusieurs lignes cochées → changer le type / le statut, exporter, supprimer (5.4 s)
+  ✓ Import Rentman : fichier d’export importé dans une base (projets complets), réimport sans doublon (6.8 s)
+
+  — vérification de la liste (v51) —
+  ✓ Kit : un élément manquant ne met pas tout le kit en manque (« incomplet » + élément en cause) (5.0 s)
+  ✓ Rendez-vous : relié à un projet, avec un coût interne compté dans la marge (pas facturé) (6.0 s)
+  ✓ Aucune erreur dans la console du navigateur (0.0 s)
+
+53/53 scénarios réussis

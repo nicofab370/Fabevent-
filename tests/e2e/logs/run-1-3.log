@@ -1,0 +1,97 @@
+
+FabEvent — tests de bout en bout
+
+  ✓ Article de remplacement proposé sur une ligne en manque (5.4 s)
+  ✓ Facturation : autoliquidation (client NL), mention, Peppol AE, communication structurée (1.6 s)
+  ✓ Acompte, facture avec déduction, avoir (3.1 s)
+  ✓ Rappel de paiement d’une facture échue (0.5 s)
+  ✓ Modèles de documents : HTML + variable, ancien document inchangé (5.2 s)
+  ✓ Décaler un projet de 7 jours (créneaux et postes suivent) (2.0 s)
+  ✓ Créer un projet à partir d’un modèle (1.6 s)
+  ✓ Projet récurrent : 2 répétitions hebdomadaires (3.4 s)
+  ✓ Personnel : heures sup., trajet sur la feuille de route, documents à renouveler (3.5 s)
+  ✓ Sous-traitants : changer de rigger change la marge, pas le prix client (2.0 s)
+  ✓ Matériel archivé masqué, visible avec le filtre (0.6 s)
+  ✓ Étiquettes QR imprimables (0.6 s)
+  ✓ Étiquettes : la case « QR = lien vers la fiche » se coche, reste cochée après rechargement, se décoche (2.1 s)
+  ✓ Étiquettes : autres mises en page (code-barres) et modèle personnel (créé, imprimé, supprimé) (2.6 s)
+  ✓ Étiquettes : éditeur graphique (zones de texte déplacées, tournées, variables de l'article) (2.1 s)
+  ✓ Étiqueteuse Brother PT-P750W : impression directe USB (simulée), ruban vérifié, PNG (1.7 s)
+  ✓ Étiquette depuis la fiche et la modification d'un article (unités, PT-P750W) (1.1 s)
+  ✓ Inventaire : scan inconnu refusé, écart appliqué au stock (1.1 s)
+  ✓ Entrepôt : sortie de tout le matériel d’une ligne (0.8 s)
+  ✓ Sauvegarde puis restauration (fichiers joints compris) (4.5 s)
+
+  — audit des autres fonctionnalités —
+
+  — compléments Rentman —
+
+  — lot 3 : relecture du manuel Rentman —
+  ✓ Statuts : devis émis → En attente, devis accepté → Confirmé (7.0 s)
+  ✓ Échéancier : l’acompte à la commande arrive dans « À facturer » (4.3 s)
+  ✓ Facturé en externe : retiré de « À facturer », puis remis (1.6 s)
+  ✓ Pénuries : liste de tous les manques, réels ou entre options (0.7 s)
+  ✓ Ligne : horaire propre, remarques client et entrepôt, notes et assurance sur les documents (3.8 s)
+  ✓ Caution : affichée sur le devis, hors total (2.8 s)
+  ✓ Coût réel : la marge réelle suit le coût saisi (1.8 s)
+
+  — base des lieux —
+
+  — services clients et endroits —
+  ✓ Client : recherche d’une personne, services et interlocuteurs (5.3 s)
+  ✓ Projet : choisir une personne d’un autre service, devis à l’adresse du service (1.9 s)
+  ✓ Projet : ajout rapide d’un interlocuteur dans un nouveau service (1.6 s)
+  ✓ Lieu : plusieurs endroits avec leur adresse, choisis par projet et par salle (2.6 s)
+  ✓ Sous-projet : changer d’endroit dans sa fenêtre (1.8 s)
+
+  — glisser-déposer, champs numériques, postes et attribution —
+
+  — emails avec pièces jointes —
+
+  — checklist et inventaire (FABRI.live intégré) —
+  ✓ Checklist : unité scannée, doublon refusé, « ajouter en plus », code inconnu associé (6.7 s)
+  ✓ Checklist : retour, unité abîmée, bilan, déclarer perdu puis retrouver (6.8 s)
+  ✓ Checklist libre : bon collé, articles reconnus et scannés (1.5 s)
+  ✓ Checklist libre : mode édition, kit, filtres, menu (dupliquer, tout décocher) (2.5 s)
+  ✓ Checklist libre : import d’un bon PDF (0.6 s)
+
+  — codes du matériel —
+
+  — mails, équipe, devis, feuille de route, sous-projets —
+  ✓ Devis : les options dans une section à part, avec leur total (3.7 s)
+  ✓ Mails : modèle enregistré proposé d’office, destinataire depuis le carnet d’adresses (1.5 s)
+  ✓ Feuille de route : contacts du client et du lieu (1.5 s)
+  ✓ Projet : client et lieu modifiables depuis leur champ ; départ de la distance = dépôt (1.4 s)
+  ✓ Sous-projet : suppression visible, avec confirmation (1.2 s)
+  ✓ Équipe : remplacer un technicien confirmé (noté pas dispo), détails envoyés au remplaçant (2.2 s)
+  ✓ Équipe : demander les dispos, réponse notée, attribution depuis la réponse (2.0 s)
+  ✓ Équipe : formulaire d’inscription (sans serveur : expliqué) (0.4 s)
+  ✓ Liste de sortie : créer un projet avec ses articles (1.6 s)
+
+  — fichiers, équipe, planning, coûts, documents —
+
+  — synchronisation entre appareils (serveur PHP) —
+  ✓ Entrepôt : listes de colisage par date de départ (préparé / chargé) (4.3 s)
+  ✓ Catégories principales qui sont des propriétaires (MiiL › Son) : propriétaire créé, sous-catégories réunies (4.8 s)
+  ✓ Équipe : bouton « Lien ma fiche » par personne (4.8 s)
+
+  — nouveautés —
+  ✓ Entrepôt : ajouter plus que prévu garde le prévu (3/2, pas 3/3) (1.2 s)
+  ✓ Horaires : 1re prestation le même jour que le montage ; ±1 jour sur un bloc (6.5 s)
+  ✓ Scan étiquette article sur ligne sérialisée : 1 unité = auto, plusieurs = choix manuel (6.6 s)
+  ✓ Remplissage automatique : adresse d’un lieu trouvée sur la carte, article complété depuis un article semblable (4.5 s)
+  ✓ Finances : remise sur le matériel seulement, reprise sur le devis (5.0 s)
+
+  — vérification de la liste (v51) —
+  ✓ Matériel : dupliquer un article (nouveau code, fiche ouverte en modification, sans les unités) (4.8 s)
+  ✓ Scan au-delà du prévu : alerte « déjà complet, êtes-vous sûr… », rien n'est ajouté sans accord (4.5 s)
+  ✓ Info-bulles : boutons, cases et listes expliquent ce qu'ils font au survol (0.4 s)
+  ✓ Notifications : facture échue dans la cloche, tout marquer comme lu (8.1 s)
+  ✓ Avertissement sur un contact : affiché dans le projet (1.9 s)
+  ✓ Tâches : tâche relative au projet et tâche libre dans la page Tâches (2.2 s)
+  ✓ Bon de commande : créé, approuvé, montant dépassé → nouvelle approbation (1.4 s)
+  ✓ Disponibilité rapide : article et période → quantité libre (0.1 s)
+  ✓ Tableau de bord : tableau « Mes finances » et widget ajouté (0.8 s)
+  ✓ Aucune erreur dans la console du navigateur (0.0 s)
+
+64/64 scénarios réussis

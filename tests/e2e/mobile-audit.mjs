@@ -10,7 +10,7 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const { chromium, devices } = require('playwright');
 
-const PORT = 5300 + Math.floor(Math.random() * 400);
+const PORT = Number(process.env.E2E_PORT) || 5300 + Math.floor(Math.random() * 400);
 const U = `http://localhost:${PORT}/`;
 const server = spawn('npx', ['vite', 'preview', '--port', String(PORT), '--strictPort'], { stdio: 'ignore' });
 await new Promise((r) => setTimeout(r, 2500));
@@ -26,7 +26,9 @@ const viewports = [
 ];
 
 let totalProblems = 0, totalPages = 0;
-for (const v of viewports) {
+/** E2E_SHARD="1/2" : une seule des tailles d'écran (tests/e2e/tout.mjs les lance en parallèle) */
+const [SHARD, SHARDS] = (process.env.E2E_SHARD || '1/1').split('/').map(Number);
+for (const v of viewports.filter((_, i) => SHARDS < 2 || i % SHARDS === SHARD - 1)) {
   const ctx = await browser.newContext(v.ctx);
   const page = await ctx.newPage();
   page.on('dialog', (d) => d.accept());

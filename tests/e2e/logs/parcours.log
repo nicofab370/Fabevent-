@@ -1,0 +1,21 @@
+
+FabEvent — parcours des nouveautés en contexte
+
+  ✓ Nouvelle base « parcours », vide
+  ✓ Import Rentman Équipement : unités sérialisées regroupées, chemin sans la racine
+  ✓ Catégories : arbre créé par l’import, ajout d’une sous-catégorie
+  ✓ Import Rentman Contacts : personnes regroupées, deux lieux homonymes gardés
+  ✓ Import Rentman Membres du personnel : prix horaire seul, forfait seul
+  ✓ Technicien au forfait sur 8 h : heure sup. = forfait ÷ 8
+  ✓ Import Rentman Projets : statut, client relié, dates
+  ✓ Nouveau projet : client choisi en tapant quelques lettres
+  ✓ Lieu : deux homonymes départagés par la ville, puis fenêtre avec filtres
+  ✓ Matériel : fenêtre avec catégories, « reste » après l’ajout
+  ✓ Saisie rapide : « Filtres… » ouvre la fenêtre avec le texte tapé
+  ✓ Deuxième projet aux mêmes dates : stock restant, réservé ailleurs, manque
+  ✓ Équipe : postes de 12 h, coûts selon prix horaire seul / forfait seul, heures prestées
+  ✓ Coût saisi à la main : garde son unité, puis retour au coût de la personne
+  ✓ Suppression de la base « parcours »
+  ✓ Aucune erreur dans la console du navigateur
+
+16/16 étapes réussies

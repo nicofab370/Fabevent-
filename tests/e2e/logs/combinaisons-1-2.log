@@ -1,0 +1,24 @@
+
+— base vide —
+  ✓ Base vide (téléphone) : chaque page et un projet vide, sans erreur ni défaut (31.9 s)
+
+— largeurs et thème —
+  ✓ Démo (petit téléphone 320 px) : chaque page et chaque onglet de projet (33.5 s)
+  ✓ Démo (portable 1024 px) : chaque page et chaque onglet de projet (32.9 s)
+  ✓ Démo (ordinateur, thème sombre) : chaque page et chaque onglet de projet (32.9 s)
+
+— textes très longs —
+  ✓ Noms très longs (ordinateur) : listes, fiches, projet et devis (13.0 s)
+
+— menus, rechargements, navigation —
+  ✓ Téléphone : le menu s’ouvre, chaque entrée ouvre sa page et le menu se referme (23.7 s)
+  ✓ Bouton Retour du navigateur : projet › onglet › page › retour, sans erreur (36.4 s)
+
+— fenêtres —
+
+— Paramètres —
+  ✓ Paramètres : changer de rubrique sans enregistrer garde les modifications, un seul Enregistrer (5.9 s)
+
+— rôles —
+
+8/8 scénarios de combinaisons réussis

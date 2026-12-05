@@ -2,9 +2,9 @@
  * Tous les tests en parallèle : l'application est construite une fois, puis les suites tournent en même temps
  * (le grand parcours run.mjs découpé en plusieurs parties), au plus autant à la fois que de processeurs.
  *
- *   npm run test:parallele                  tests unitaires + parcours (en 3 parties) + sous-traitant + base supprimée + combinaisons
+ *   npm run test:parallele                  tests unitaires + parcours (en 4 parties) + sous-traitant + base supprimée + combinaisons (en 2 parties)
  *   npm run test:parallele -- --tout        + parcours métier, calculs, affichage, téléphone, XSS
- *   options : --parties=4 (découpage du parcours), --max=3 (suites en même temps), --sans-build
+ *   options : --parties=3 (découpage du parcours), --max=3 (suites en même temps), --sans-build
  *
  * Le journal de chaque suite est gardé dans un dossier temporaire (chemin affiché à la fin).
  */
@@ -15,7 +15,7 @@ import { join } from 'node:path';
 
 const args = process.argv.slice(2);
 const opt = (k, d) => { const a = args.find((x) => x.startsWith(`--${k}=`)); return a ? Number(a.split('=')[1]) : d; };
-const parts = Math.max(1, opt('parties', 3));
+const parts = Math.max(1, opt('parties', 4));
 const max = Math.max(1, opt('max', cpus().length));
 const all = args.includes('--tout');
 
@@ -30,7 +30,9 @@ if (!args.includes('--sans-build')) {
 /** [nom, commande, arguments, variables] — les plus longues d'abord */
 const jobs = [
   ...Array.from({ length: parts }, (_, i) => [`parcours ${i + 1}/${parts}`, 'node', ['tests/e2e/run.mjs'], { E2E_SHARD: `${i + 1}/${parts}` }]),
-  ['combinaisons', 'node', ['tests/e2e/combinaisons.mjs'], {}],
+  // chaque scénario de combinaisons ouvre son propre navigateur : deux moitiés indépendantes
+  ['combinaisons 1/2', 'node', ['tests/e2e/combinaisons.mjs'], { E2E_SHARD: '1/2' }],
+  ['combinaisons 2/2', 'node', ['tests/e2e/combinaisons.mjs'], { E2E_SHARD: '2/2' }],
   ['unitaires', 'npx', ['vitest', 'run'], {}],
   ['sous-traitant', 'node', ['tests/e2e/sous-traitant.mjs'], {}],
   ['base supprimée', 'node', ['tests/e2e/base-supprimee.mjs'], {}],
@@ -38,7 +40,8 @@ const jobs = [
     ['parcours métier', 'node', ['tests/e2e/parcours.mjs'], {}],
     ['calculs', 'node', ['tests/e2e/calculs.mjs'], {}],
     ['affichage', 'node', ['tests/e2e/full-audit.mjs'], {}],
-    ['téléphone', 'node', ['tests/e2e/mobile-audit.mjs', '--strict'], {}],
+    ['téléphone', 'node', ['tests/e2e/mobile-audit.mjs', '--strict'], { E2E_SHARD: '1/2' }],
+    ['ordinateur', 'node', ['tests/e2e/mobile-audit.mjs', '--strict'], { E2E_SHARD: '2/2' }],
     ['XSS', 'node', ['tests/e2e/xss.mjs'], {}],
   ] : []),
 ];

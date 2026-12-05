@@ -60,6 +60,7 @@ export default function QrCard() {
           {contents.every((_, i) => checked[i]) && <p className="avail ok"><Icon name="check" />Contenu complet</p>}
         </div>
       )}
+      {e.usageInfo && <div className="card"><h2>Utilisation</h2><p style={{ whiteSpace: 'pre-wrap', margin: 0 }}>{e.usageInfo}</p></div>}
       <Link to={'/materiel/' + e.id}><button className="secondary">Fiche complète de l'article</button></Link>
     </div>
   );

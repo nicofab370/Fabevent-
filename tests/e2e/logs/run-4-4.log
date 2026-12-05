@@ -1,0 +1,91 @@
+
+FabEvent — tests de bout en bout
+
+  ✓ Article de remplacement proposé sur une ligne en manque (5.5 s)
+  ✓ Facturation : autoliquidation (client NL), mention, Peppol AE, communication structurée (1.6 s)
+  ✓ Acompte, facture avec déduction, avoir (3.3 s)
+  ✓ Rappel de paiement d’une facture échue (0.6 s)
+  ✓ Modèles de documents : HTML + variable, ancien document inchangé (5.6 s)
+  ✓ Décaler un projet de 7 jours (créneaux et postes suivent) (2.2 s)
+  ✓ Créer un projet à partir d’un modèle (1.7 s)
+  ✓ Projet récurrent : 2 répétitions hebdomadaires (3.5 s)
+  ✓ Personnel : heures sup., trajet sur la feuille de route, documents à renouveler (3.6 s)
+  ✓ Sous-traitants : changer de rigger change la marge, pas le prix client (2.1 s)
+  ✓ Matériel archivé masqué, visible avec le filtre (0.7 s)
+  ✓ Étiquettes QR imprimables (0.6 s)
+  ✓ Étiquettes : la case « QR = lien vers la fiche » se coche, reste cochée après rechargement, se décoche (2.4 s)
+  ✓ Étiquettes : autres mises en page (code-barres) et modèle personnel (créé, imprimé, supprimé) (2.8 s)
+  ✓ Étiquettes : éditeur graphique (zones de texte déplacées, tournées, variables de l'article) (2.2 s)
+  ✓ Étiqueteuse Brother PT-P750W : impression directe USB (simulée), ruban vérifié, PNG (1.5 s)
+  ✓ Étiquette depuis la fiche et la modification d'un article (unités, PT-P750W) (1.2 s)
+  ✓ Inventaire : scan inconnu refusé, écart appliqué au stock (1.1 s)
+  ✓ Entrepôt : sortie de tout le matériel d’une ligne (0.8 s)
+  ✓ Sauvegarde puis restauration (fichiers joints compris) (4.6 s)
+
+  — audit des autres fonctionnalités —
+
+  — compléments Rentman —
+
+  — lot 3 : relecture du manuel Rentman —
+  ✓ Aperçu financier : par catégorie (matériel location / vente), et par sous-projet (5.5 s)
+  ✓ Entrepôt : 1re sortie → En cours, tout rentré → Exécution terminée (6.0 s)
+  ✓ Entrepôt : une salle en attente n’apparaît qu’une fois prête pour la préparation (2.6 s)
+  ✓ Champ en liste déroulante : colonne et filtre des projets (0.6 s)
+
+  — base des lieux —
+
+  — services clients et endroits —
+
+  — glisser-déposer, champs numériques, postes et attribution —
+
+  — emails avec pièces jointes —
+  ✓ Document : PDF téléchargeable (vrai fichier PDF) (5.7 s)
+  ✓ Email : brouillon .eml avec le PDF joint, statut « Envoyé » (0.6 s)
+  ✓ Email : facture avec PDF et XML Peppol joints (1.8 s)
+  ✓ Email : bon de commande RH et planning du technicien (.ics) joints (3.3 s)
+
+  — checklist et inventaire (FABRI.live intégré) —
+
+  — codes du matériel —
+
+  — mails, équipe, devis, feuille de route, sous-projets —
+  ✓ Devis : les options dans une section à part, avec leur total (3.7 s)
+  ✓ Mails : modèle enregistré proposé d’office, destinataire depuis le carnet d’adresses (1.4 s)
+  ✓ Feuille de route : contacts du client et du lieu (1.6 s)
+  ✓ Projet : client et lieu modifiables depuis leur champ ; départ de la distance = dépôt (1.5 s)
+  ✓ Sous-projet : suppression visible, avec confirmation (1.2 s)
+  ✓ Équipe : remplacer un technicien confirmé (noté pas dispo), détails envoyés au remplaçant (2.2 s)
+  ✓ Équipe : demander les dispos, réponse notée, attribution depuis la réponse (2.1 s)
+  ✓ Équipe : formulaire d’inscription (sans serveur : expliqué) (0.4 s)
+  ✓ Liste de sortie : créer un projet avec ses articles (1.6 s)
+
+  — fichiers, équipe, planning, coûts, documents —
+
+  — synchronisation entre appareils (serveur PHP) —
+  ✓ Fiche produit : édition directement dans la page + autres codes (alias) (4.6 s)
+  ✓ Fiche produit : fiche publique (QR) — informations d’utilisation et document joint (2.2 s)
+  ✓ Projet : contenu du kit affiché sous la ligne (lignes enfants) (4.8 s)
+  ✓ Enfants de kit indentés (classe kid) : onglet Équipement, devis, checklist sortie (3.4 s)
+  ✓ Projet : fiche de ligne — accessoires facultatifs à cocher/décocher, contenu du kit (3.1 s)
+
+  — nouveautés —
+  ✓ Entrepôt : ajouter plus que prévu garde le prévu (3/2, pas 3/3) (1.3 s)
+  ✓ Email : les destinataires proposent d’abord ceux liés au projet (5.9 s)
+  ✓ Modèles : décocher une section la retire de l’aperçu pour ce type de document (1.4 s)
+  ✓ Facture : QR code de paiement toujours imprimé (même si le gabarit l’oublie) (4.8 s)
+  ✓ Facturation : récap par projet — facturé, reste, drapeau « évènement passé » (2.6 s)
+  ✓ Projet offert (gratuit) : case à cocher, devis généré à 0 € avec mention « offert » (3.7 s)
+  ✓ Comptes et rôles : verrouillage, admin, entrepôt (sans les prix), sous-traitant (planning perso) (9.7 s)
+  ✓ MFA (TOTP) : activation par QR + code à 6 chiffres obligatoire à chaque connexion (2.7 s)
+  ✓ Connexion externe (OAuth) : bouton Google, code à usage unique, rattachement par email (+ MFA) (0.9 s)
+  ✓ Mot de passe oublié : demande de lien depuis l’écran de connexion (serveur stubbé) (0.6 s)
+  ✓ Diagnostic : API qui renvoie la page HTML de l’app → message explicite (4.2 s)
+  ✓ Bases : créer une base « autre société » isolée (données, comptes et synchro séparés) (6.6 s)
+  ✓ Finances : remise sur le matériel seulement, reprise sur le devis (5.0 s)
+
+  — vérification de la liste (v51) —
+  ✓ Projet : dupliquer pour l'édition suivante (dates +1 an, éditions reliées, sans les documents) (7.5 s)
+  ✓ Rendez-vous : relié à un projet, avec un coût interne compté dans la marge (pas facturé) (6.1 s)
+  ✓ Aucune erreur dans la console du navigateur (0.0 s)
+
+58/58 scénarios réussis

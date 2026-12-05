@@ -10,7 +10,7 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
 
-const PORT = 5100 + Math.floor(Math.random() * 400); // jamais 5060-5061 (ports refusés par Chrome)
+const PORT = Number(process.env.E2E_PORT) || 5100 + Math.floor(Math.random() * 400); // jamais 5060-5061 (ports refusés par Chrome)
 const U = `http://localhost:${PORT}/`;
 const server = spawn('npx', ['vite', 'preview', '--port', String(PORT), '--strictPort', ...(process.env.OUT_DIR ? ['--outDir', process.env.OUT_DIR] : [])], { stdio: 'ignore' });
 for (let i = 0; i < 60; i++) { try { if ((await fetch(U)).ok) break; } catch { /* pas prêt */ } await new Promise((r) => setTimeout(r, 250)); }

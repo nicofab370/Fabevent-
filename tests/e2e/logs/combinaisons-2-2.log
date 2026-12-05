@@ -1,0 +1,24 @@
+
+— base vide —
+  ✓ Base vide (ordinateur) : chaque page et un projet vide, sans erreur ni défaut (32.0 s)
+
+— largeurs et thème —
+  ✓ Démo (tablette 768 px) : chaque page et chaque onglet de projet (32.8 s)
+  ✓ Démo (téléphone, thème sombre) : chaque page et chaque onglet de projet (32.9 s)
+
+— textes très longs —
+  ✓ Noms très longs (téléphone) : listes, fiches, projet et devis (13.1 s)
+
+— menus, rechargements, navigation —
+  ✓ Ordinateur : chaque groupe du menu se déplie, chaque entrée ouvre sa page (16.0 s)
+  ✓ Chaque page rechargée directement (lien partagé) ; page inconnue signalée (40.3 s)
+
+— fenêtres —
+  ✓ Double clic sur chaque bouton « + … » : une seule fenêtre, Échap la ferme (41.1 s)
+
+— Paramètres —
+
+— rôles —
+  ✓ Rôles entrepôt et sous-traitant : leurs pages sans défaut (téléphone et ordinateur), les autres redirigées (38.5 s)
+
+8/8 scénarios de combinaisons réussis

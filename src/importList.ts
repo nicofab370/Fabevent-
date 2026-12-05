@@ -95,7 +95,7 @@ function buildFromRows(rows: Row[], thr: number): ImportedList {
 }
 
 /* --- PDF --- */
-async function rowsFromPdf(buf: ArrayBuffer): Promise<ImportedList> {
+async function pdfRows(buf: ArrayBuffer): Promise<Row[]> {
   const pdfjs = await import('pdfjs-dist');
   const worker = (await import('pdfjs-dist/build/pdf.worker.min.mjs?url')).default;
   pdfjs.GlobalWorkerOptions.workerSrc = worker;
@@ -122,11 +122,11 @@ async function rowsFromPdf(buf: ArrayBuffer): Promise<ImportedList> {
       rows.push({ segs: txt.split('\t'), x: g.items[0].x, kid: null, cat: false });
     }
   }
-  return buildFromRows(rows, 4);
+  return rows;
 }
 
 /* --- HTML (export Rentman .doc / .html) --- */
-function rowsFromHtml(text: string): ImportedList {
+function htmlRows(text: string): Row[] {
   const doc = new DOMParser().parseFromString(text, 'text/html');
   doc.querySelectorAll('style,script').forEach((e) => e.remove());
   const rows: Row[] = [];
@@ -148,11 +148,11 @@ function rowsFromHtml(text: string): ImportedList {
       if (/materialgroupheader/.test(cls)) rows[rows.length - 1].segs = [segs.filter(Boolean).pop() || ''];
     } else if (!el.closest('table')) rows.push({ segs: [clean(el.textContent)], x: null, kid: null, cat: false });
   });
-  return buildFromRows(rows, 1);
+  return rows;
 }
 
 /* --- Word .docx --- */
-async function rowsFromDocx(buf: ArrayBuffer): Promise<ImportedList> {
+async function docxRows(buf: ArrayBuffer): Promise<Row[]> {
   const JSZip = (await import('jszip')).default;
   const zip = await JSZip.loadAsync(buf);
   const f = zip.file('word/document.xml');
@@ -175,14 +175,38 @@ async function rowsFromDocx(buf: ArrayBuffer): Promise<ImportedList> {
     }
   }
   if (!anyInd) rows.forEach((r) => { r.kid = null; });
-  return buildFromRows(rows, 1);
+  return rows;
 }
 
 /* --- texte collé --- */
+const textRows = (text: string): Row[] => text.split(/\r?\n/).filter((l) => l.trim())
+  .map((l) => ({ segs: l.replace(/^\s+/, '').split(/\t| {3,}/), x: l.match(/^\s*/)![0].length, kid: null, cat: false }));
 export function rowsFromText(text: string): ImportedList {
-  const rows: Row[] = text.split(/\r?\n/).filter((l) => l.trim())
-    .map((l) => ({ segs: l.replace(/^\s+/, '').split(/\t| {3,}/), x: l.match(/^\s*/)![0].length, kid: null, cat: false }));
-  return buildFromRows(rows, 1);
+  return buildFromRows(textRows(text), 1);
+}
+
+/* --- Excel .xlsx (première feuille, valeurs affichées) --- */
+async function xlsxRows(zipBuf: ArrayBuffer): Promise<Row[] | null> {
+  const JSZip = (await import('jszip')).default;
+  const zip = await JSZip.loadAsync(zipBuf);
+  const sheet = zip.file(/^xl\/worksheets\/sheet\d+\.xml$/).sort((a, b) => a.name.localeCompare(b.name, 'en', { numeric: true }))[0];
+  if (!sheet) return null;
+  const parse = (t: string) => new DOMParser().parseFromString(t, 'text/xml');
+  const ss = zip.file('xl/sharedStrings.xml');
+  const shared = ss ? [...parse(await ss.async('text')).getElementsByTagName('si')].map((si) => [...si.getElementsByTagName('t')].map((t) => t.textContent).join('')) : [];
+  const col = (ref: string) => { let n = 0; for (const ch of ref.replace(/\d+/g, '')) n = n * 26 + ch.charCodeAt(0) - 64; return n - 1; };
+  const rows: Row[] = [];
+  for (const r of [...parse(await sheet.async('text')).getElementsByTagName('row')]) {
+    const segs: string[] = [];
+    for (const c of [...r.getElementsByTagName('c')]) {
+      const v = c.getElementsByTagName('v')[0]?.textContent ?? [...c.getElementsByTagName('t')].map((t) => t.textContent).join('');
+      const t = c.getAttribute('t');
+      segs[col(c.getAttribute('r') || 'A')] = t === 's' ? shared[+v] ?? '' : String(v ?? '');
+    }
+    const filled = Array.from(segs, (x) => x ?? '');
+    if (filled.some((x) => x.trim())) rows.push({ segs: filled, x: null, kid: null, cat: false });
+  }
+  return rows;
 }
 
 function sniff(buf: ArrayBuffer): 'pdf' | 'docx' | 'olddoc' | 'text' {
@@ -193,18 +217,31 @@ function sniff(buf: ArrayBuffer): 'pdf' | 'docx' | 'olddoc' | 'text' {
   return 'text';
 }
 
+async function rawRows(buf: ArrayBuffer, name = ''): Promise<Row[]> {
+  const kind = sniff(buf);
+  if (kind === 'pdf') return pdfRows(buf);
+  if (kind === 'docx') return (await xlsxRows(buf)) || docxRows(buf);
+  if (kind === 'olddoc') throw new Error('Ancien format Office (.doc / .xls binaire) non lisible : réenregistre-le en .docx, .xlsx ou en PDF.');
+  const text = new TextDecoder('utf-8').decode(buf);
+  if (/<html|<!doctype|<table/i.test(text.slice(0, 4000)) || /<tr[\s>]/i.test(text)) return htmlRows(text);
+  // CSV (séparateur détecté : point-virgule, virgule ou tabulation)
+  if (/\.csv$/i.test(name) || /^[^\n]*;[^\n]*;/.test(text)) {
+    const Papa = (await import('papaparse')).default;
+    return (Papa.parse<string[]>(text.trim(), { skipEmptyLines: true }).data).map((segs) => ({ segs, x: null, kid: null, cat: false }));
+  }
+  return textRows(text);
+}
+
+/** Lignes brutes d'un fichier (PDF, Word, Excel, HTML, CSV, texte) : une ligne = ses cellules / blocs de texte. */
+export async function readFileRows(file: File): Promise<string[][]> {
+  return (await rawRows(await file.arrayBuffer(), file.name)).map((r) => r.segs.map((x) => clean(x)));
+}
+
 /** Lit un fichier (PDF, Word, HTML, texte) et renvoie la liste reconnue. */
 export async function importFile(file: File): Promise<ImportedList> {
   const buf = await file.arrayBuffer();
   const kind = sniff(buf);
-  let r: ImportedList;
-  if (kind === 'pdf') r = await rowsFromPdf(buf);
-  else if (kind === 'docx') r = await rowsFromDocx(buf);
-  else if (kind === 'olddoc') throw new Error('Ancien format Word (.doc binaire) non lisible : réenregistre-le en .docx ou en PDF.');
-  else {
-    const text = new TextDecoder('utf-8').decode(buf);
-    r = /<html|<!doctype|<table/i.test(text.slice(0, 4000)) || /<tr[\s>]/i.test(text) ? rowsFromHtml(text) : rowsFromText(text);
-  }
+  const r = kind === 'pdf' ? buildFromRows(await pdfRows(buf), 4) : buildFromRows(await rawRows(buf, file.name), 1);
   if (!r.lines.length) throw new Error(`Aucune ligne de matériel reconnue dans « ${file.name} ».`);
   if (!r.title) r.title = file.name.replace(/\.[^.]+$/, '').replace(/_+/g, ' ').trim();
   return r;

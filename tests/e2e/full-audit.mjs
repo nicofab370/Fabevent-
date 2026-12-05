@@ -12,7 +12,7 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const { chromium, devices } = require('playwright');
 
-const PORT = 5300 + Math.floor(Math.random() * 400);
+const PORT = Number(process.env.E2E_PORT) || 5300 + Math.floor(Math.random() * 400);
 const U = `http://localhost:${PORT}/`;
 const server = spawn('npx', ['vite', 'preview', '--port', String(PORT), '--strictPort'], { stdio: 'ignore' });
 await new Promise((r) => setTimeout(r, 2500));

@@ -8,6 +8,10 @@ export interface EquipmentOwner {
   id: ID;
   name: string;
   contactId?: ID;
+  /** lettre du propriétaire en tête des codes du matériel (codes « propriétaire-catégorie-numéro ») */
+  letter?: string;
+  /** logo du propriétaire (image, data URL) : imprimé sur les étiquettes de son matériel */
+  logo?: string;
   /** lien privé du propriétaire (public.php?o=…) : il voit son matériel et mes réservations, et bloque ses dates */
   token?: string;
 }
@@ -245,8 +249,10 @@ export interface ContactPerson {
 
 export interface Category extends Base {
   name: string;
-  /** sous-catégorie : catégorie principale (Son › Micro) ; un seul niveau */
+  /** catégorie au-dessus (Son › Micro › Sans fil…), autant de niveaux que voulu */
   parentId?: ID;
+  /** ordre choisi parmi ses voisines (même catégorie au-dessus) ; sans ordre : par ordre alphabétique, après les catégories classées */
+  order?: number;
   /** lettre(s) dans les codes du matériel : S son, V vidéo, L lumière, IT informatique, R rigging… */
   letter?: string;
   /** compte comptable des articles de la catégorie (sinon celui de la location ou de la vente) */
@@ -371,6 +377,8 @@ export interface Equipment extends Base {
   /** place fixe sur le plan du dépôt : étagère, niveau (1 = en bas) et case (1 = à gauche) ; `location` en est le texte */
   place?: ShelfPlace;
   notes?: string;
+  /** informations d'utilisation (mise en service, précautions…) : visibles par tous sur la fiche publique du QR */
+  usageInfo?: string;
   /** seuil de réapprovisionnement (consommables) */
   criticalStock?: number;
   /** mouvements de stock programmés (livraison attendue, sortie prévue…) */
@@ -554,9 +562,11 @@ export interface EquipGroup {
 
 export interface ProjectFile {
   id: ID;
-  /** vide pour un document du personnel */
+  /** vide pour un document du personnel ou d'un article */
   projectId: ID;
   personId?: ID;
+  /** document d'un article (notice, fiche technique…) : téléchargeable depuis sa fiche publique */
+  equipmentId?: ID;
   /** date d'expiration (permis, habilitation…) */
   expires?: string;
   /** catégorie (permis, certificat, contrat…) et date de début de validité */
@@ -1319,6 +1329,8 @@ export interface Settings {
   projectTypes?: { name: string; color: string; moments?: ID[]; termsId?: ID; seriesId?: ID }[];
   /** QR des étiquettes = lien vers la fiche (lisible avec l'appareil photo de n'importe quel téléphone) */
   qrLink?: boolean;
+  /** clé des fiches publiques du matériel (public.php?f=<clé>&c=<code>) : sans clé, pas de fiche publique */
+  publicCardKey?: string;
   /** modèles d'étiquettes créés par l'utilisateur (planches A4, rouleaux) */
   labelTemplates?: import('./labelTemplates').LabelTemplate[];
   /** modèle d'étiquette proposé d'office sur la page Étiquettes */
@@ -1327,6 +1339,8 @@ export interface Settings {
   labelHidden?: string[];
   /** lettre des codes du matériel quand aucun dépôt n'est déclaré (F par défaut) */
   codeLetter?: string;
+  /** 1re lettre des codes du matériel : le dépôt (défaut) ou le propriétaire (codeLetter = la mienne, owners[].letter) */
+  codeScheme?: 'depot' | 'proprietaire';
   /** moments de facturation (au plus 3 par projet) */
   invoiceMoments?: InvoiceMoment[];
   /** assurance matériel par défaut (% du prix de location, 0 = aucune) */

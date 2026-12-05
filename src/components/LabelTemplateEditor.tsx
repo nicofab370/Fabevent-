@@ -276,6 +276,10 @@ export function LabelTemplateForm({ initial, sample, company, logo, onSave, onDe
           </select>
         </Field>
         {t.logo && t.logo !== 'aucun' && !logo && <p className="muted field full">Pas encore de logo : ajoute-le dans Paramètres → Ma société.</p>}</>}
+        {(ed ? (t.elements || []).some((x) => x.type === 'logo') : t.logo && t.logo !== 'aucun') && (
+          <Field label=" " full><label className="check-row"><input type="checkbox" checked={!!t.ownerLogo} onChange={(e) => set('ownerLogo', e.target.checked || undefined)} />
+            Logo du propriétaire de l'article (le mien pour mon matériel, ou si le propriétaire n'a pas de logo — Paramètres › Propriétaires)</label></Field>
+        )}
       </fieldset>
 
       <div className="form-actions">

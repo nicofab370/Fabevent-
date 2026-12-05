@@ -11,6 +11,7 @@ import { SUBRENT_LABELS } from '../types';
 import { fmtDate, fmtRange, money, patch, save } from '../utils';
 import { CsvButton, exportCsv } from '../components/extra';
 import { Icon } from '../components/Icon';
+import { SupplierQuoteImport } from '../components/SupplierQuoteImport';
 
 export default function Subrentals() {
   const nav = useNavigate();
@@ -54,6 +55,7 @@ export function SubrentalDetail() {
   const contacts = useLiveQuery(() => db.contacts.orderBy('company').toArray(), []) || [];
   const project = useLiveQuery(() => (sr ? db.projects.get(sr.projectId) : undefined), [sr?.projectId]);
   const [mailing, setMailing] = useState(false);
+  const [importing, setImporting] = useState(false);
   const orderRef = useRef<HTMLDivElement>(null);
   if (!sr) return <p>Chargement…</p>;
   const upd = (patch: Partial<Subrental>) => save(db.subrentals, { ...sr, ...patch });
@@ -67,6 +69,7 @@ export function SubrentalDetail() {
       <div className="no-print">
         <PageHead title={`Sous-location ${sr.number}`}>
           <button className="secondary" onClick={() => nav('/projets/' + sr.projectId)}><Icon name="arrow-left" />Projet</button>
+          <button className="secondary" onClick={() => setImporting(true)}>Importer le devis du fournisseur</button>
           <button onClick={() => window.print()}>Bon de commande (PDF)</button>
           <button className="secondary" onClick={() => setMailing(true)}>Envoyer au fournisseur</button>
           <button className="danger" onClick={async () => { if (confirm(sr.lines.some((l) => l.lineId) ? 'Supprimer cette sous-location ? Les lignes du devis restent (sans coût de sous-location).' : 'Supprimer cette sous-location ?')) { for (const l of sr.lines) if (l.lineId) await patch(db.lines, l.lineId, { subrentalId: undefined }); await db.subrentals.delete(sr.id); nav('/souslocations'); } }}>Supprimer</button>
@@ -110,6 +113,7 @@ export function SubrentalDetail() {
           <Field label="Notes" full><textarea value={sr.notes || ''} onChange={(e) => upd({ notes: e.target.value })} /></Field>
         </div>
       </div>
+      {importing && <SupplierQuoteImport sr={sr} onClose={() => setImporting(false)} />}
       {mailing && (
         <EmailModal onClose={() => setMailing(false)} kind="sous_location" vars={{ societe: settings.company.name, numero: sr.number, dates: `${fmtDate(sr.start)} → ${fmtDate(sr.end)}` }}
           initial={{

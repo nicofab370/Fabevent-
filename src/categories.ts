@@ -7,9 +7,10 @@ import type { Category } from './types';
  * Les doublons de nom au même endroit de l'arbre (plusieurs imports ou appareils) filtrent ensemble.
  */
 
-type Cat = Pick<Category, 'id' | 'name' | 'parentId'>;
+type Cat = Pick<Category, 'id' | 'name' | 'parentId'> & { order?: number };
 
-const byName = (a: Cat, b: Cat) => a.name.localeCompare(b.name, 'fr', { sensitivity: 'base' });
+/** ordre choisi d'abord (catégories classées à la main), puis ordre alphabétique */
+const byName = (a: Cat, b: Cat) => (a.order ?? 1e9) - (b.order ?? 1e9) || a.name.localeCompare(b.name, 'fr', { sensitivity: 'base' });
 const norm = (s: string) => s.trim().toLocaleLowerCase('fr').normalize('NFD').replace(/[̀-ͯ]/g, '');
 
 /** catégories au-dessus de `c`, de la plus haute à son parent direct (parent disparu ou boucle : la chaîne s'arrête) */
@@ -96,3 +97,18 @@ export function inCategory(cats: Cat[], categoryId: string | undefined, filter: 
 
 /** filtre « sans catégorie » (ou catégorie supprimée) */
 export const NO_CATEGORY = '__sans';
+
+/** voisines de la catégorie (même catégorie au-dessus), dans l'ordre affiché */
+export const siblings = <T extends Cat>(cats: T[], c: T): T[] => (c.parentId && cats.some((x) => x.id === c.parentId) ? subCategories(cats, c.parentId) : mainCategories(cats));
+
+/** nouvel ordre des voisines après avoir monté (-1) ou descendu (+1) la catégorie `id` : [id, order][] à enregistrer */
+export function moveCategory<T extends Cat>(cats: T[], id: string, dir: -1 | 1): [string, number][] {
+  const c = cats.find((x) => x.id === id);
+  if (!c) return [];
+  const list = siblings(cats, c);
+  const i = list.findIndex((x) => x.id === id);
+  const j = i + dir;
+  if (i < 0 || j < 0 || j >= list.length) return [];
+  [list[i], list[j]] = [list[j], list[i]];
+  return list.map((x, k) => [x.id, k]);
+}

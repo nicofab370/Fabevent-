@@ -1,6 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Fragment, useState } from 'react';
-import { cleanLetter, newArticleCode, suggestCategoryLetter } from '../codegen';
+import { cleanLetter, newArticleCode, ownerLetter, suggestCategoryLetter } from '../codegen';
 import { useNavigate } from 'react-router-dom';
 import { Empty, Field, Modal, NumInput, PageHead, useSettings } from '../components/ui';
 import { db } from '../db';
@@ -70,7 +70,7 @@ export function EquipmentForm({ initial, onDone, onPrint }: { initial?: Draft; o
     const extraCodes = Array.from(new Set((e.extraCodes || []).map((x) => x.trim()).filter(Boolean)));
     const rec = await save(db.equipment, { ...e, categoryId, code, contents: contents.length ? contents : undefined, extraCodes: extraCodes.length ? extraCodes : undefined } as Equipment);
     // vrac → numéro de série : le stock en vrac devient autant d'unités sérialisées
-    if (bulkToSerial) for (const u of unitsFromBulk(rec, await db.units.where({ equipmentId: rec.id }).toArray(), depots)) await save(db.units, u as SerialUnit);
+    if (bulkToSerial) for (const u of unitsFromBulk(rec, await db.units.where({ equipmentId: rec.id }).toArray(), depots, settings.codeScheme === 'proprietaire' ? (o) => ownerLetter(settings, o) : undefined)) await save(db.units, u as SerialUnit);
     onDone();
     if (print) onPrint?.(rec.id);
   };
@@ -321,7 +321,8 @@ export function EquipmentForm({ initial, onDone, onPrint }: { initial?: Draft; o
       <Field label=" "><label className="check-row"><input type="checkbox" checked={!!e.archived} onChange={(x) => set('archived', x.target.checked)} /> Archivé (n'est plus proposé dans les projets)</label></Field>
       <Field label="Étiquettes"><TagInput value={e.tags} onChange={(tags) => set('tags', tags)} /></Field>
       <CustomFieldsEditor entity="materiel" value={e.custom} onChange={(custom) => set('custom', custom)} />
-      <Field label="Notes" full><textarea value={e.notes || ''} onChange={(x) => set('notes', x.target.value)} /></Field>
+      <Field label="Notes (internes)" full><textarea value={e.notes || ''} onChange={(x) => set('notes', x.target.value)} /></Field>
+      <Field label="Informations d'utilisation (visibles par tous sur la fiche publique du QR)" full><textarea value={e.usageInfo || ''} placeholder="Mise en service, branchements, précautions…" onChange={(x) => set('usageInfo', x.target.value || undefined)} /></Field>
       {choosing && (
         <EquipmentChooser
           title={choosing === 'kit' ? 'Composants du kit' : choosing === 'acc' ? 'Accessoires ajoutés automatiquement' : 'Articles de remplacement'}

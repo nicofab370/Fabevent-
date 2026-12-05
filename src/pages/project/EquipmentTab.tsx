@@ -12,6 +12,7 @@ import { codeFromScan, findByCode } from '../../codes';
 import { Icon } from '../../components/Icon';
 import { CategoryOptions } from '../../components/CategoryOptions';
 import { CategoryChips } from '../../components/CategoryChips';
+import { Grouped, useEquipmentScope } from '../../components/EquipmentScope';
 import { UsageBreakdown, UseChips, projectUses, type OtherUse } from '../../components/Reservations';
 import { categoryLabel, inCategory, topCategory } from '../../categories';
 import { useFilter } from '../../filterMemory';
@@ -579,6 +580,8 @@ function EquipmentPicker({ sp, groupId, initialQ = '', depot, depots = [], disco
   const [where, setWhere] = useState('');
   const cats = useLiveQuery(() => db.categories.orderBy('name').toArray(), []) || [];
   const units = useLiveQuery(() => db.units.toArray(), []) || [];
+  // propriétaire et regroupement ; le dépôt a déjà son filtre (dispo calculée dans ce dépôt)
+  const scope = useEquipmentScope(false);
   const catName = new Map(cats.map((c) => [c.id, categoryLabel(cats, c.id)]));
   const [bStart, bEnd] = lineBlock({ groupId: target || undefined }, sp);
   const groups = sp.groups || [];
@@ -587,7 +590,7 @@ function EquipmentPicker({ sp, groupId, initialQ = '', depot, depots = [], disco
   for (const l of existing) if (l.equipmentId && !l.parentLineId) inProject.set(l.equipmentId, (inProject.get(l.equipmentId) || 0) + l.qty);
   const tags = Array.from(new Set(equipment.flatMap((e) => e.tags || []))).sort();
   const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const base = equipment.filter((e) => !e.archived && !e.accessoryOnly && !e.hideInPicker && inDepot(e, where, depots, res) && words.every((w) => [e.name, e.brand, e.model, e.summary, e.code, e.barcode, ...(e.extraCodes || []), e.categoryId && catName.get(e.categoryId), ...(e.tags || [])].join(' ').toLowerCase().includes(w)));
+  const base = equipment.filter((e) => !e.archived && !e.accessoryOnly && !e.hideInPicker && inDepot(e, where, depots, res) && scope.keep(e) && words.every((w) => [e.name, e.brand, e.model, e.summary, e.code, e.barcode, ...(e.extraCodes || []), e.categoryId && catName.get(e.categoryId), ...(e.tags || [])].join(' ').toLowerCase().includes(w)));
   const list = base
     .filter((e) => inCategory(cats, e.categoryId, cat) && (!tag || e.tags?.includes(tag)) && (!onlyAvail || (avail.get(e.id) || 0) > 0))
     .sort((a, b) => sort === 'dispo' ? (avail.get(b.id) || 0) - (avail.get(a.id) || 0) : sort === 'prix' ? a.dailyPrice - b.dailyPrice : a.name.localeCompare(b.name));
@@ -636,6 +639,7 @@ function EquipmentPicker({ sp, groupId, initialQ = '', depot, depots = [], disco
                 {depots.map((dp) => <option key={dp.id} value={dp.id}>{dp.id === depot ? `${dp.name} (dépôt du projet)` : dp.name}</option>)}
               </select>
             )}
+            {scope.controls}
             <select value={sort} onChange={(e) => setSort(e.target.value as typeof sort)} style={{ width: 'auto' }} aria-label="Trier">
               <option value="nom">Trier par nom</option><option value="dispo">Plus disponibles d'abord</option><option value="prix">Prix croissant</option>
             </select>
@@ -649,7 +653,7 @@ function EquipmentPicker({ sp, groupId, initialQ = '', depot, depots = [], disco
           </div>
         </div>
         <div className="pick-list">
-          {list.length === 0 ? <Empty>Aucun article.</Empty> : list.map((e) => {
+          {list.length === 0 ? <Empty>Aucun article.</Empty> : <Grouped groups={scope.groups(list)} row={(e) => {
             const a = avail.get(e.id) || 0, n = qty[e.id] || 0;
             const uses = projectUses(e, equipment, res, bStart, bEnd, { projectId: sp.projectId, subprojectId: sp.id, depot: where || depot });
             return (
@@ -676,7 +680,7 @@ function EquipmentPicker({ sp, groupId, initialQ = '', depot, depots = [], disco
               {openUses === e.id && <div className="pick-uses"><UsageBreakdown eq={e} uses={uses} stock={stockAt(e, where || depot, res)} here={n || undefined} avail={a - n} hereLabel="cet ajout" /></div>}
               </div>
             );
-          })}
+          }} />}
         </div>
         {selected.length > 0 && (
           <div className="picker-selection">

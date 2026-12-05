@@ -9,10 +9,10 @@ export interface CodeHit {
 
 const norm = (s?: string) => (s || '').trim().toLowerCase();
 
-/** QR « lien vers la fiche » (…#/q/F-S-0010-03) : on en extrait le code. */
+/** QR « lien vers la fiche » (…#/q/F-S-0010-03, ou fiche publique …public.php?f=…&c=F-S-0010-03) : on en extrait le code. */
 export function codeFromScan(raw: string): string {
-  const m = raw.trim().match(/#\/q\/([^?#\s]+)/);
-  return m ? decodeURIComponent(m[1]) : raw.trim();
+  const m = raw.trim().match(/#\/q\/([^?#\s]+)/) || raw.trim().match(/public\.php\?(?:[^#\s]*&)?c=([^&#\s]+)/);
+  try { return m ? decodeURIComponent(m[1].replace(/\+/g, ' ')) : raw.trim(); } catch { return m ? m[1] : raw.trim(); }
 }
 
 /** Code imprimé sur l'étiquette d'un article en vrac : code-barres existant, sinon son code (F-S-0010), sinon un code généré. */

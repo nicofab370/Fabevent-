@@ -12,7 +12,7 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
 
-const PORT = 4300 + Math.floor(Math.random() * 500);
+const PORT = Number(process.env.E2E_PORT) || 4300 + Math.floor(Math.random() * 500);
 const U = `http://localhost:${PORT}/`;
 /** version affichée = n° de PR (package.json) */
 const VER = 'v' + JSON.parse(readFileSync(resolve('package.json'), 'utf8')).version;
@@ -69,14 +69,17 @@ async function step(name, fn) {
     if (shardNow < n && freshStart(fn) && stepIndex >= Math.round((TOTAL_STEPS * shardNow) / n)) shardNow++;
     if (shardNow !== +SHARD[1]) return;
   }
+  // durée de chaque scénario : repère ceux qui attendent pour rien
+  const t0 = Date.now();
+  const took = () => `(${((Date.now() - t0) / 1000).toFixed(1)} s)`;
   try {
     await fn();
     results.push({ name, ok: true });
-    console.log('  ✓', name);
+    console.log('  ✓', name, took());
   } catch (e) {
     results.push({ name, ok: false, err: e.message.split('\n')[0] });
-    console.log('  ✗', name, '—', e.message.split('\n')[0]);
-    await page.screenshot({ path: `tests/e2e/echec-${results.length}.png`, fullPage: true }).catch(() => {});
+    console.log('  ✗', name, '—', e.message.split('\n')[0], took());
+    await page.screenshot({ path: `tests/e2e/echec-${SHARD ? SHARD[1] + '-' : ''}${results.length}.png`, fullPage: true }).catch(() => {});
   }
 }
 /** ouvre une page avec ses filtres par défaut (les filtres retenus d'une étape ne gênent pas la suivante) */
@@ -225,8 +228,46 @@ await step('Sous-location : confirmée, elle comble le manque', async () => {
   await field('Statut').locator('select').selectOption('confirme');
   await page.waitForTimeout(300);
   await openProject('Festival des Lumières');
-  const alert = await page.locator('.alert:not(.venue-alert)').innerText().catch(() => '');
+  const alert = await page.locator('.alert:not(.venue-alert)').innerText({ timeout: 2000 }).catch(() => '');
   expect(!alert.includes('X12'), `plus de manque de X12 attendu, reçu : ${alert}`);
+});
+
+await step('Sous-location : import du devis du fournisseur (CSV) — coût reporté sur la ligne du manque, nouvelle ligne, période', async () => {
+  await go('souslocations');
+  await page.locator('table.list tr.click').first().click();
+  await page.waitForSelector('text=Bon de commande');
+  const firstName = await page.locator('.card table.list tbody tr').first().locator('input').nth(1).inputValue();
+  await page.click('button:text-is("Importer le devis du fournisseur")');
+  const csv = `Désignation;Qté;Prix unitaire;Total\n${firstName};2;80,00;160,00\nTransport aller-retour;1;85,00;85,00\n;;Total HT;245,00\nPériode de location : du 14/03/2030 au 16/03/2030\n`;
+  await page.locator('.modal input[type=file]').setInputFiles({ name: 'devis-confrere.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) });
+  await page.waitForSelector('.sq-import');
+  expect((await page.locator('.sq-import').innerText()).includes('identique au total du devis'), 'total contrôlé');
+  expect(await page.locator('.sq-import tbody tr').first().locator('select').inputValue() === '0', 'ligne du devis associée à la ligne du manque');
+  await page.click('button:text-is("Appliquer à la sous-location")');
+  await page.waitForTimeout(500);
+  const vals = await page.locator('.card table.list tbody tr').evaluateAll((trs) => trs.map((tr) => [...tr.querySelectorAll('input')].map((i) => i.value).join('|')));
+  expect(vals[0] === `2|${firstName}|160`, `coût reporté (${vals[0]})`);
+  expect(vals.some((v) => v === '1|Transport aller-retour|85'), `nouvelle ligne (${vals.join(' / ')})`);
+  expect((await page.locator('input[type=datetime-local]').first().inputValue()).startsWith('2030-03-14'), 'période reprise');
+});
+
+await step('Paramètres › Codes du matériel : 1re lettre = propriétaire, lettre d’une nouvelle sous-catégorie', async () => {
+  await go('parametres?rubrique=materiel');
+  await page.click('button:text-is("Propriétaire")');
+  expect(await page.locator('input[aria-label="Ma lettre"]').count() === 1, 'lettres des propriétaires affichées');
+  await page.fill('input[aria-label="Nom de la nouvelle catégorie"]', 'Lyres e2e');
+  await page.selectOption('select[aria-label="Catégorie au-dessus"]', { index: 1 });
+  await page.fill('input[aria-label="Lettre de la nouvelle catégorie"]', 'ly');
+  await page.click('button:text-is("+ Ajouter")');
+  await page.waitForTimeout(400);
+  expect(await page.locator('input[aria-label="Lettre de la catégorie Lyres e2e"]').inputValue() === 'LY', 'sous-catégorie et sa lettre');
+  await page.click('button:text-is("Enregistrer")');
+  await page.waitForTimeout(400);
+  await page.reload(); await page.waitForTimeout(800);
+  expect(await page.locator('button[aria-pressed="true"]', { hasText: 'Propriétaire' }).count() === 1, 'choix gardé');
+  await page.click('button:text-is("Dépôt")');
+  await page.click('button:text-is("Enregistrer")');
+  await page.waitForTimeout(300);
 });
 
 await step('Article de remplacement proposé sur une ligne en manque', async () => {
@@ -392,6 +433,18 @@ await step('Étiquettes QR imprimables', async () => {
   await popup.waitForLoadState();
   expect((await popup.locator('.lab svg').count()) > 20, 'planche d’étiquettes avec QR codes');
   await popup.close();
+});
+
+await step('Étiquettes : la case « QR = lien vers la fiche » se coche, reste cochée après rechargement, se décoche', async () => {
+  await go('etiquettes');
+  const cb = page.locator('label.check-row', { hasText: 'QR = lien vers la fiche' }).locator('input[type=checkbox]');
+  const start = await cb.isChecked();
+  await cb.click(); await page.waitForTimeout(400);
+  expect((await cb.isChecked()) === !start, 'case changée au clic');
+  await page.reload(); await page.waitForSelector('label.check-row'); await page.waitForTimeout(600);
+  expect((await cb.isChecked()) === !start, 'choix gardé après rechargement');
+  await cb.click(); await page.waitForTimeout(400);
+  expect((await cb.isChecked()) === start, 'case remise comme avant');
 });
 
 await step('Étiquettes : autres mises en page (code-barres) et modèle personnel (créé, imprimé, supprimé)', async () => {
@@ -628,7 +681,7 @@ await step('Sauvegarde puis restauration (fichiers joints compris)', async () =>
   await page.setInputFiles('input[type=file][accept*="json"]', path);
   await page.waitForTimeout(1500);
   await go('projets');
-  await page.click('text=Modèles').catch(() => {});
+  await page.click('text=Modèles', { timeout: 2000 }).catch(() => {});
   await go('projets');
   const listed = await page.locator('table.list tbody tr').count();
   expect(listed > 0 && listed <= nbProjects, `projets restaurés (${listed}/${nbProjects})`);
@@ -929,7 +982,7 @@ await step('Bases : supprimer la base par défaut (« principal »), puis la der
 
 await step('Entrepôt : scan d’un code-barres en sortie', async () => {
   await openProject('Mariage Dupont-Lemaire');
-  await page.click('.sub-head button:has-text("Préparer")').catch(() => {});
+  await page.click('.sub-head button:has-text("Préparer")', { timeout: 2000 }).catch(() => {});
   await tab('Équipement');
   await page.locator('button:has-text("Préparer / scanner")').first().click();
   await page.waitForSelector('.scan-input');
@@ -938,7 +991,7 @@ await step('Entrepôt : scan d’un code-barres en sortie', async () => {
   await page.waitForTimeout(400);
   // article en vrac : « combien ? » (Entrée valide) ; ou article avec contenu (kit/accessoires) : « Valider » d'un coup
   if (await page.locator('.cl-ask .cl-askq').count()) await page.press('.cl-askq', 'Enter');
-  else await page.locator('.cl-ask button', { hasText: 'Valider' }).first().click().catch(() => {});
+  else await page.locator('.cl-ask button', { hasText: 'Valider' }).first().click({ timeout: 2000 }).catch(() => {});
   await page.waitForTimeout(300);
   const fl = await page.locator('.flash').innerText();
   expect(fl.startsWith('Sortie') || fl.includes('Kit') || fl.includes('sorti'), 'sortie enregistrée au scan (' + fl.slice(0, 80) + ')');
@@ -1452,8 +1505,13 @@ await step('Client : recherche d’une personne, services et interlocuteurs', as
   await page.locator('table.list tbody tr').first().click();
   const editor = page.locator('.people-editor');
   expect((await editor.locator('.dept-box').count()) === 2, 'deux services');
-  await editor.locator('.dept-box', { has: page.locator('input[value="Culture"]') }).locator('button:has-text("+ Personne")').click();
-  await editor.locator('.dept-box', { has: page.locator('input[value="Culture"]') }).locator('.person-row').last().locator('input').first().fill('Sarah Lenoir');
+  // services repliés : une ligne chacun (nom, nombre de personnes) ; on déplie « Culture »
+  expect((await editor.locator('.dept-box.open').count()) === 0 && (await editor.locator('.dept-sum', { hasText: 'Culture' }).innerText()).includes('2 personne(s)'), 'services repliés');
+  await editor.locator('.dept-sum', { hasText: 'Culture' }).click();
+  const culture = editor.locator('.dept-box', { has: page.locator('input[value="Culture"]') });
+  expect((await culture.locator('.pe-sum').count()) === 2, 'personnes du service en une ligne');
+  await culture.locator('button:has-text("+ Personne")').click();
+  await culture.locator('.person-row').last().locator('input[aria-label="Nom"]').fill('Sarah Lenoir');
   await page.click('.modal button[type=submit]');
   await page.waitForTimeout(300);
   await openProject('Marché de Noël');
@@ -2427,7 +2485,7 @@ await step('Équipe : « Sait aussi faire » accepte les espaces et les virgules
   await page.locator('.modal .field', { hasText: 'Nom' }).first().locator('input').click(); // quitter le champ : liste remise en forme
   expect(await f.inputValue() === 'Technicien lumière, Rigger son', 'liste gardée après la saisie');
   await page.keyboard.press('Escape');
-  if (await page.locator('.modal').count()) await page.locator('.modal button:has-text("Annuler")').first().click().catch(() => {});
+  if (await page.locator('.modal').count()) await page.locator('.modal button:has-text("Annuler")').first().click({ timeout: 2000 }).catch(() => {});
   await page.waitForTimeout(300);
   await page.goto(back); await page.waitForTimeout(600);
 });
@@ -2503,7 +2561,7 @@ await step('Planning : envoyé (provisoire compris), puis horaires changés sign
 
 await step('Coûts supplémentaires : fournisseur libre, saisie TVA comprise', async () => {
   await openProject('Festival des Lumières');
-  await tab('Coûts supplémentaires').catch(async () => { await page.click('.project-tabs button:has-text("Coûts")'); });
+  await page.click('.project-tabs button:has-text("Coûts")'); await page.waitForTimeout(300);
   await page.fill('input[placeholder^="Nouveau coût"]', 'Repas équipe');
   await page.click('button:text-is("+ Ajouter")');
   await page.waitForTimeout(300);
@@ -2511,7 +2569,6 @@ await step('Coûts supplémentaires : fournisseur libre, saisie TVA comprise', a
   await page.selectOption('select[aria-label="Saisie des montants de Repas équipe"]', 'ttc');
   await page.fill('input[aria-label="Coût de Repas équipe"]', '121');
   await page.waitForTimeout(400);
-  const r = await page.locator('tr', { hasText: 'Friterie' }).innerText().catch(() => '');
   const html = await page.locator('table.list').first().innerText();
   expect(html.includes('100,00') , `121 TVAC = 100 HT (${html.slice(0, 300)})`);
 });
@@ -2999,6 +3056,79 @@ await step('Fiche produit : édition directement dans la page + autres codes (al
   expect((await page.locator('.stats').innerText()).includes('SB18-ANCIEN'), 'alias affiché sur la fiche');
 });
 
+await step('Fiche produit : fiche publique (QR) — informations d’utilisation et document joint', async () => {
+  await go('materiel');
+  await page.locator('table.list tr.click', { hasText: 'Caisson SB18' }).first().click();
+  await page.waitForSelector('.public-card');
+  await page.click('button:text-is("Modifier")');
+  await page.waitForSelector('.edit-inline');
+  await page.locator('.edit-inline textarea[placeholder^="Mise en service"]').fill('Brancher en powerCON.\nNe pas empiler à plus de 3.');
+  await page.locator('.edit-inline .form-actions button:text-is("Enregistrer")').click();
+  await page.waitForTimeout(500);
+  expect((await page.locator('.public-card').innerText()).includes('Ne pas empiler à plus de 3.'), 'utilisation affichée');
+  await page.locator('.public-card input[type=file]').setInputFiles({ name: 'Notice SB18.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 e2e') });
+  await page.waitForTimeout(500);
+  expect((await page.locator('.public-card').innerText()).includes('Notice SB18.pdf'), 'document listé');
+  // démo sans serveur : la fiche publique n'est pas encore disponible, c'est expliqué
+  expect(await page.locator('.public-card a[target=_blank]').count() === 0, 'pas de lien public sans serveur');
+  // la confirmation est acceptée par le gestionnaire de dialogues global
+  await page.click('.public-card button[aria-label="Supprimer Notice SB18.pdf"]');
+  await page.waitForTimeout(400);
+  expect(!(await page.locator('.public-card').innerText()).includes('Notice SB18.pdf'), 'document supprimé');
+});
+
+await step('Choix du matériel : regrouper par propriétaire / dépôt, filtrer propriétaire et catégories', async () => {
+  await resetDemo();
+  await openProject('Beurs Maastricht');
+  await tab('Équipement');
+  await page.click('button:text-is("+ Matériel")');
+  await page.waitForSelector('.pick-list');
+  await page.selectOption('.modal select[aria-label="Regrouper le matériel"]', 'proprietaire');
+  await page.waitForTimeout(200);
+  expect((await page.locator('.pick-group').allInnerTexts()).some((t) => /mon matériel/i.test(t)), 'groupe « Mon matériel »');
+  await page.selectOption('.modal select[aria-label="Regrouper le matériel"]', 'depot');
+  await page.waitForTimeout(200);
+  expect((await page.locator('.pick-group').allInnerTexts()).some((t) => /dépôt/i.test(t)), 'groupes par dépôt');
+  const all = await page.locator('.pick-row').count();
+  await page.selectOption('.modal select[aria-label="Filtrer par propriétaire"]', { index: 2 });
+  await page.waitForTimeout(200);
+  const theirs = await page.locator('.pick-row').count();
+  expect(theirs > 0 && theirs < all, `filtre propriétaire (${theirs} sur ${all})`);
+  await page.selectOption('.modal select[aria-label="Filtrer par propriétaire"]', '');
+  await page.locator('.modal .chips .chip', { hasText: 'Câblage' }).click();
+  await page.waitForTimeout(200);
+  expect((await page.locator('.pick-row').count()) < all, 'filtre catégorie');
+  await page.click('.modal button:text-is("Fermer")');
+  await go('etiquettes');
+  await page.selectOption('select[aria-label="Regrouper le matériel"]', 'depot');
+  await page.waitForTimeout(200);
+  expect((await page.locator('tr.group-row').count()) > 0, 'étiquettes regroupées par dépôt');
+  expect((await page.locator('.chips .chip', { hasText: 'Câblage' }).count()) === 1, 'catégories sur la page étiquettes');
+});
+
+await step('Catégories principales qui sont des propriétaires (MiiL › Son) : propriétaire créé, sous-catégories réunies', async () => {
+  await resetDemo();
+  await go('materiel');
+  await page.click('button:has-text("Catégories")');
+  await page.waitForSelector('.cat-tree');
+  await page.fill('input[aria-label="Nouvelle catégorie"]', 'MiiL');
+  await page.keyboard.press('Enter');
+  await page.click('button[aria-label="Nouvelle sous-catégorie de MiiL"]');
+  await page.fill('input[aria-label="Nom de la nouvelle sous-catégorie de MiiL"]', 'son');
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(300);
+  await page.click('button:has-text("Mes catégories principales sont des propriétaires")');
+  await page.waitForSelector('.owner-cats');
+  await page.selectOption('select[aria-label="Propriétaire pour MiiL"]', 'nouveau');
+  await page.click('.modal .form-actions button:text-is("Appliquer")');
+  await page.waitForSelector('.modal .flash.ok');
+  await page.click('.modal .form-actions button:text-is("Fermer")');
+  expect((await page.locator('.cat-tree input[aria-label="Nom de la catégorie MiiL"]').count()) === 0, 'catégorie MiiL retirée');
+  expect((await page.locator('.cat-tree input[aria-label="Nom de la catégorie Son › son"]').count()) === 0, '« son » fusionnée dans « Son »');
+  await go('parametres');
+  expect((await page.locator('input[aria-label^="Nom du propriétaire"]').evaluateAll((l) => l.map((x) => x.value))).includes('MiiL'), 'propriétaire MiiL créé');
+});
+
 await step('Projet : accessoires facultatifs proposés dans une fenêtre après l’ajout (rien de coché par défaut)', async () => {
   await resetDemo();
   await openProject('Beurs Maastricht');
@@ -3209,7 +3339,7 @@ await step('Email : les destinataires proposent d’abord ceux liés au projet',
   await page.waitForSelector('.recipients input');
   await page.locator('.recipients input').first().click();
   await page.waitForTimeout(400);
-  const hits = await page.locator('.rcpt-hits').innerText().catch(() => '');
+  const hits = await page.locator('.rcpt-hits').innerText({ timeout: 5000 }).catch(() => '');
   expect(hits.includes('@'), 'suggestions de destinataires proposées (' + hits.slice(0, 120) + ')');
   await page.locator('.modal button[aria-label="Fermer"]').click();
 });
@@ -3829,7 +3959,7 @@ await step('Catalogue modifié : rien ne change tout seul dans les projets, mise
   await openProject('Festival des Lumières');
   await tab('Équipement');
   const x12Row = () => page.locator('table tr', { hasText: 'Enceinte L-Acoustics X12' }).first();
-  const priceBefore = await x12Row().locator('input').nth(1).inputValue().catch(() => '');
+  const priceBefore = await x12Row().locator('input').nth(1).inputValue({ timeout: 5000 }).catch(() => '');
   const before = await page.locator('.catalog-changes').count();
   // le catalogue change : prix de la X12 +10 €
   await go('materiel');
@@ -3845,7 +3975,7 @@ await step('Catalogue modifié : rien ne change tout seul dans les projets, mise
   await openProject('Festival des Lumières');
   await tab('Équipement');
   expect(await page.locator('.catalog-changes').count() === 1, `bandeau « le catalogue a changé » (avant : ${before})`);
-  const priceAfter = await x12Row().locator('input').nth(1).inputValue().catch(() => '');
+  const priceAfter = await x12Row().locator('input').nth(1).inputValue({ timeout: 5000 }).catch(() => '');
   expect(priceAfter === priceBefore, `prix du projet inchangé (${priceBefore} / ${priceAfter})`);
   await page.click('.catalog-changes button:has-text("Voir et mettre à jour")');
   await page.waitForSelector('.modal');

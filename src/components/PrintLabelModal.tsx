@@ -3,7 +3,8 @@ import { unitNo } from '../unitNumbers';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { contentsText, labelCode } from '../codes';
-import { appBaseUrl, db } from '../db';
+import { db } from '../db';
+import { qrLinkFor } from '../publicCard';
 import { save } from '../utils';
 import { categoryLabel } from '../categories';
 import { BUILTIN_TEMPLATES, perSheet, type SheetLabel } from '../labelTemplates';
@@ -42,7 +43,7 @@ export default function PrintLabelModal({ equipmentId, unitIds, onClose }: { equ
   // par défaut : toutes les unités en service
   const sel = picked || new Set(sorted.filter((u) => u.status === 'ok').map((u) => u.id));
   const total = serial ? sorted.filter((u) => sel.has(u.id)).length * copies + general : copies;
-  const linkFor = settings.qrLink ? (code: string) => `${appBaseUrl(settings)}#/q/${encodeURIComponent(code)}` : undefined;
+  const linkFor = qrLinkFor(settings);
   const category = categoryLabel(cats, eq.categoryId) || undefined;
 
   const collect = async (persist: boolean): Promise<(LabelData & SheetLabel)[]> => {

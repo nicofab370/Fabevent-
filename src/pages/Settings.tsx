@@ -1,3 +1,4 @@
+import { resizeImage } from '../image';
 import { MoreSettings } from './SettingsMore';
 import { reloadApp } from '../splash';
 import { useEffect, useState } from 'react';
@@ -16,7 +17,7 @@ import { APP_PR, APP_PR_URL, APP_VERSION } from '../version';
 import { createUser, useUser } from '../auth';
 import { canManageUsers } from '../roles';
 import { ROLE_LABELS, type Role } from '../types';
-import { cleanLetter, depotLetter } from '../codegen';
+import { cleanLetter } from '../codegen';
 import { settingsMoments } from '../invoicing';
 import { DEFAULT_VAT_MENTIONS } from '../payment';
 import { MfaModal } from '../components/MfaModal';
@@ -194,6 +195,17 @@ export default function SettingsPage() {
         {(s.owners || []).map((o, i, all) => (
           <div key={o.id} className="toolbar" style={{ marginBottom: 6 }}>
             <input value={o.name} onChange={(e) => setS({ ...s, owners: all.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)) })} aria-label={`Nom du propriétaire ${i + 1}`} style={{ maxWidth: 280 }} />
+            {o.logo && <img src={o.logo} alt={`Logo de ${o.name}`} className="owner-logo" />}
+            <label className="btn secondary small" title="Imprimé sur les étiquettes de son matériel (modèles « logo du propriétaire »)">
+              {o.logo ? 'Changer le logo' : '+ Logo'}
+              <input type="file" hidden accept="image/*" aria-label={`Logo du propriétaire ${o.name}`} onChange={async (e) => {
+                const f = e.target.files?.[0]; e.target.value = '';
+                if (!f) return;
+                const logo = await resizeImage(f, 600, true);
+                setS((cur) => ({ ...cur, owners: (cur.owners || []).map((x) => (x.id === o.id ? { ...x, logo } : x)) }));
+              }} />
+            </label>
+            {o.logo && <button type="button" className="ghost small" onClick={() => setS({ ...s, owners: all.map((x, j) => (j === i ? { ...x, logo: undefined } : x)) })}>Retirer le logo</button>}
             <button type="button" className="ghost" title="Supprimer" aria-label={`Supprimer le propriétaire ${o.name}`}
               onClick={() => confirm(`Retirer « ${o.name} » des propriétaires ? Son matériel sera compté comme le tien.`) && setS({ ...s, owners: all.filter((_, j) => j !== i) })}><Icon name="x" /></button>
           </div>
@@ -206,7 +218,7 @@ export default function SettingsPage() {
         </>}
         {tab === 'materiel' && <>
         <h2>Codes du matériel</h2>
-        <CodesPanel letterOf={(id) => depotLetter(s, id)} />
+        <CodesPanel s={s} setS={setS} />
 
         <h2 style={{ marginTop: 20 }}>Champs personnalisés</h2>
         <p className="muted" style={{ marginTop: 0 }}>Informations en plus sur les projets, contacts ou articles (ex. « Repas fourni », « Accès PMR »). Un champ « Lieu » (ex. « Parking », « Entrée artistes ») prend une adresse, des coordonnées ou un lien Google Maps et devient un lien cliquable, repris dans les infos envoyées aux techniciens et sur la feuille de route. Utilisables dans les documents : {'{{champ.nom_du_champ}}'}.</p>

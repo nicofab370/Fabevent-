@@ -152,13 +152,13 @@ button, .btn { background: var(--accent); color: var(--accent-ink); border: 1px 
 /* survol à faible spécificité (:where) : les composants qui ont leur propre fond le gardent */
 :where(button, .btn):where(:not(.secondary, .ghost, .danger)):hover { background: var(--accent-hover); text-decoration: none; }
 button:focus-visible, .btn:focus-visible { outline: none; box-shadow: var(--ring); }
-button.secondary { background: var(--panel); color: var(--text); border-color: var(--border-strong); }
-button.secondary:hover { background: var(--hover); border-color: color-mix(in srgb, var(--accent) 35%, var(--border-strong)); }
+button.secondary, .btn.secondary { background: var(--panel); color: var(--text); border-color: var(--border-strong); }
+button.secondary:hover, .btn.secondary:hover { background: var(--hover); border-color: color-mix(in srgb, var(--accent) 35%, var(--border-strong)); }
 button.ghost { background: transparent; color: inherit; padding: 4px 8px; box-shadow: none; }
 button.ghost:hover { background: var(--soft); }
 button.danger { background: var(--panel); color: var(--danger); border-color: color-mix(in srgb, var(--danger) 45%, var(--border)); }
 button.danger:hover { background: var(--danger-soft); }
-button.small { padding: 3px 9px; font-size: 12px; }
+button.small, .btn.small { padding: 3px 9px; font-size: 12px; }
 button:disabled, button:disabled:hover { opacity: .5; cursor: default; filter: none; }
 
 /* ---------- Champs ---------- */
@@ -168,7 +168,7 @@ input::placeholder, textarea::placeholder { color: color-mix(in srgb, var(--mute
 textarea { min-height: 70px; resize: vertical; }
 input:focus, select:focus, textarea:focus { outline: none; border-color: var(--accent); box-shadow: var(--ring); }
 input:disabled, select:disabled, textarea:disabled { background: var(--soft); color: var(--muted); }
-input[type="checkbox"], input[type="radio"] { width: auto; accent-color: var(--accent); }
+input[type="checkbox"], input[type="radio"] { width: auto; flex: none; accent-color: var(--accent); }
 input[type="checkbox"]:focus, input[type="radio"]:focus { box-shadow: none; }
 .form { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
 .field { display: flex; flex-direction: column; gap: 5px; font-size: 12px; color: var(--muted); }
@@ -1532,9 +1532,13 @@ table.list td > .badge:is(.st-demande, .st-brouillon, .st-execute, .st-option, .
 .kcard-todo { display: flex; flex-wrap: wrap; gap: 4px 10px; }
 @media screen and (max-width: 640px) { .kanban { grid-auto-columns: 86%; } }
 /* téléphone : le logo seul dans la barre du haut, pour laisser la place aux boutons */
-@media screen and (max-width: 480px) {
-  .topbar .brand { font-size: 0 !important; padding: 0 2px; }
-  .topbar .brand::before { display: inline-block !important; margin-right: 0; }
+/* téléphone : pas de logo dans la barre du haut (le menu ☰ suffit), boutons serrés et ronds */
+@media screen and (max-width: 800px) {
+  .topbar .brand { display: none !important; }
+  .topbar { gap: 2px; }
+  .topbar .tb-tools { gap: 2px; margin-left: 0; }
+  .topbar .tb-create { flex: none; width: 36px; height: 36px; margin-left: 4px; padding: 0; }
+  .topbar .tb-avatar { display: none; }
 }
 /* bulles d'alerte du menu : explication au survol (immédiate, sous l'entrée du menu) */
 .sidebar nav a, .nav-group-btn { position: relative; }
@@ -1554,6 +1558,62 @@ table.list td > .badge:is(.st-demande, .st-brouillon, .st-execute, .st-option, .
   .tb-search kbd { display: none; }
 }
 
+/* fiche contact : services et interlocuteurs repliés en une ligne, dépliés pour modifier */
+.people-editor input, .people-editor select { min-width: 0; }
+.pe-sum { display: flex; align-items: center; gap: 4px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--panel); margin-bottom: 6px; }
+.pe-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; text-align: left; padding: 7px 8px; color: var(--text); font-weight: 400; }
+.pe-open > .ico { margin-left: auto; color: var(--muted); flex: none; }
+.pe-av { width: 30px; height: 30px; font-size: 11px; }
+.pe-txt { display: flex; flex-direction: column; min-width: 0; line-height: 1.3; }
+.pe-txt strong { font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pe-txt small { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pe-edit { display: grid; grid-template-columns: auto 1.2fr 1fr 1.2fr 1fr auto; gap: 6px; padding: 8px; margin-bottom: 6px; border: 1px solid var(--accent); border-radius: var(--radius-sm); background: var(--accent-soft); }
+.pe-edit select { width: auto; }
+.pe-actions { grid-column: 1 / -1; display: flex; justify-content: flex-end; align-items: center; gap: 4px; }
+.dept-box { border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: var(--radius-sm); padding: 6px 8px 8px; margin: 8px 0; }
+.dept-head { display: flex; align-items: center; gap: 4px; margin-bottom: 6px; }
+.dept-head .dept-toggle { padding: 6px; flex: none; }
+.dept-name { flex: 1; font-weight: 600; }
+.dept-sum { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; text-align: left; padding: 4px 6px; color: var(--text); font-weight: 400; line-height: 1.3; }
+.dept-sum small { color: var(--muted); font-size: 12px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dept-fields { display: grid; grid-template-columns: 1fr 1fr 2fr 110px 1fr; gap: 6px; margin-bottom: 8px; }
+@media screen and (max-width: 800px) {
+  .pe-edit { grid-template-columns: 1fr 1fr !important; }
+  .pe-edit select { width: 100%; }
+  .pe-edit .pe-gap { display: none; }
+  .dept-fields { grid-template-columns: 1fr 1fr; }
+  .dept-fields .dept-addr { grid-column: 1 / -1; }
+  .people-editor .pe-sum, .people-editor .pe-edit { margin-bottom: 4px; }
+}
+/* un champ du formulaire ne peut jamais élargir la fenêtre (textes longs, lignes résumées) */
+.form > * { min-width: 0; }
+.people-editor .pe-sum, .people-editor .dept-box, .people-editor .pe-edit { max-width: 100%; }
+.people-editor .pe-open, .people-editor .dept-sum { color: var(--text); }
+.people-editor .dept-box:not(.open) { padding-bottom: 6px; }
+.people-editor .dept-box:not(.open) .dept-head { margin-bottom: 0; }
+
+/* Paramètres › Codes du matériel : une ligne par catégorie / propriétaire (nom, lettre, exemple de code) */
+.code-cats, .code-owners { display: grid; gap: 4px; max-width: 640px; }
+.code-owners { margin: 4px 0 8px; padding: 10px 12px; background: var(--soft); border-radius: var(--radius-sm); }
+.code-cat { display: grid; grid-template-columns: minmax(0, 1fr) 64px 110px; align-items: center; gap: 10px; font-size: 13.5px; }
+.code-cat > input { text-transform: uppercase; text-align: center; font-weight: 600; padding: 5px 6px; }
+.code-cat > code { font-size: 12px; }
+.code-cat > small { grid-column: 1 / -1; margin-top: -2px; }
+.code-cat.code-sub > span { padding-left: calc(var(--d, 1) * 18px); color: var(--muted); }
+.code-cat.code-sub > span::before { content: '↳ '; }
+.field > .seg { width: fit-content; }
+.cat-order { display: inline-flex; flex: none; }
+.cat-order button { padding: 4px 5px; }
+.cat-order button:disabled { opacity: .25; }
+
+/* choix de matériel regroupé par propriétaire / dépôt */
+.pick-group { position: sticky; top: 0; z-index: 1; padding: 6px 10px; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .03em; color: var(--muted); background: var(--soft); border-bottom: 1px solid var(--border); }
+table.list tr.group-row td { background: var(--soft); font-size: 12px; text-transform: uppercase; letter-spacing: .03em; }
+.owner-logo { height: 32px; max-width: 90px; object-fit: contain; border: 1px solid var(--border); border-radius: 6px; background: #fff; padding: 2px; }
+.owner-cats { display: grid; gap: 6px; }
+.owner-cat { display: grid; grid-template-columns: minmax(0, 1fr) 240px; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 10px; }
+.owner-cat select { width: 100%; }
+@media (max-width: 600px) { .owner-cat { grid-template-columns: 1fr; } }
 /* menu de l'avatar (barre du haut) : compte connecté et réglages personnels */
 .acct { position: relative; display: inline-flex; }
 .acct-btn { background: transparent !important; border: 0 !important; padding: 0 !important; margin: 0 0 0 6px; box-shadow: none !important; border-radius: 50%; cursor: pointer; }
