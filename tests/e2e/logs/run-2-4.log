@@ -1,0 +1,73 @@
+
+FabEvent — tests de bout en bout
+
+  ✓ Création complète : contact, article, projet, horaires, matériel, devis (4.9 s)
+
+  — audit des autres fonctionnalités —
+
+  — compléments Rentman —
+  ✓ Société de sous-traitance : bon de commande RH et coûts par fournisseur (1.9 s)
+  ✓ Planification provisoire : « à confirmer » sur la feuille de route, puis finale (3.8 s)
+  ✓ Facture d’un sous-projet, puis facture finale qui l’exclut (3.2 s)
+  ✓ Champs personnalisés : saisie et variable dans le devis (3.4 s)
+  ✓ Modèles : blocs déplacés, masqués, modifiés depuis l’aperçu ; thème et couleur (4.2 s)
+  ✓ Modèles : fiche pour une IA, export puis import d’un modèle HTML + CSS complet (2.0 s)
+  ✓ Postes : la case Trajet fonctionne même sans distance calculée ; temps de trajet modifiable (4.6 s)
+  ✓ Étiquettes : filtres sur les projets et le matériel (2.2 s)
+  ✓ Rendez-vous : affiché au planning et rend le participant indisponible (4.1 s)
+  ✓ Export CSV et modification groupée des prix (3.4 s)
+  ✓ Modification groupée : infos communes pré-remplies, seules les infos modifiées sont appliquées (4.3 s)
+  ✓ Modification groupée : changer de dépôt (stock déplacé) et de propriétaire, résultat affiché (7.4 s)
+
+  — lot 3 : relecture du manuel Rentman —
+
+  — base des lieux —
+
+  — services clients et endroits —
+  ✓ Client : recherche d’une personne, services et interlocuteurs (6.0 s)
+  ✓ Projet : choisir une personne d’un autre service, devis à l’adresse du service (2.0 s)
+  ✓ Projet : ajout rapide d’un interlocuteur dans un nouveau service (1.7 s)
+  ✓ Lieu : plusieurs endroits avec leur adresse, choisis par projet et par salle (2.7 s)
+  ✓ Sous-projet : changer d’endroit dans sa fenêtre (1.8 s)
+
+  — glisser-déposer, champs numériques, postes et attribution —
+
+  — emails avec pièces jointes —
+
+  — checklist et inventaire (FABRI.live intégré) —
+  ✓ Inventaire : kit compté d’un coup, annulation, comptage gardé au rechargement (6.4 s)
+  ✓ Inventaire : compté en plusieurs endroits (dépôt + camion), corriger, annuler le dernier (1.0 s)
+  ✓ Inventaire : après avoir validé une quantité, on reste à la même position dans la liste (2.0 s)
+  ✓ Inventaire : kit compté kit par kit (contenu coché, kit complet tout seul) (0.9 s)
+  ✓ Inventaire : kit avec article sérialisé compté à la main (+, numéro touché, kit complet) (1.0 s)
+  ✓ Inventaire : unités en pastilles, scan limité à l’article, scan qui ouvre l’article (0.9 s)
+  ✓ Inventaire : scan de l’étiquette article sérialisé → 1 unité = comptée d’office, plusieurs = sélecteur manuel (2.4 s)
+  ✓ Inventaire : fiche (ajout de stock, état d’une unité, où est-il ?), unité perdue retrouvée au scan (2.2 s)
+  ✓ Inventaire : unités non vues → en réparation, visibles en maintenance (2.0 s)
+  ✓ Inventaire : écarts envoyés article par article, nouvel article créé sur place (1.3 s)
+
+  — codes du matériel —
+
+  — mails, équipe, devis, feuille de route, sous-projets —
+
+  — fichiers, équipe, planning, coûts, documents —
+
+  — synchronisation entre appareils (serveur PHP) —
+  ✓ Onglets : un projet et un article restent ouverts en revenant aux listes (4.5 s)
+  ✓ Annuler : un contact supprimé revient (bouton et Ctrl+Z) (2.5 s)
+  ✓ Catégories principales qui sont des propriétaires (MiiL › Son) : propriétaire créé, sous-catégories réunies (5.3 s)
+  ✓ Devis : bouton lien d'acceptation en ligne (5.1 s)
+
+  — nouveautés —
+  ✓ Planning : clic sur un jour = « + Rendez-vous » / « + Projet » à cette date (4.2 s)
+  ✓ Scan étiquette article sur ligne sérialisée : 1 unité = auto, plusieurs = choix manuel (7.2 s)
+  ✓ Kits : type d’article simple / kit virtuel / kit fixe (caisse montée, contenu bloqué, vérification au choix) (4.1 s)
+  ✓ Tableaux : plusieurs lignes cochées → changer le type / le statut, exporter, supprimer (6.1 s)
+  ✓ Import Rentman : fichier d’export importé dans une base (projets complets), réimport sans doublon (7.7 s)
+
+  — vérification de la liste (v51) —
+  ✓ Scan au-delà du prévu : alerte « déjà complet, êtes-vous sûr… », rien n'est ajouté sans accord (4.7 s)
+  ✓ Info-bulles : boutons, cases et listes expliquent ce qu'ils font au survol (0.4 s)
+  ✓ Aucune erreur dans la console du navigateur (0.0 s)
+
+40/40 scénarios réussis

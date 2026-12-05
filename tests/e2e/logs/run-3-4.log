@@ -1,0 +1,69 @@
+
+FabEvent — tests de bout en bout
+
+  ✓ Démo : chargement et tableau de bord (3.6 s)
+  ✓ Dépôts v2 : disponibilité tous dépôts confondus, propriétaire et ses dates, où aller chercher (2.8 s)
+  ✓ Sous-location : confirmée, elle comble le manque (2.9 s)
+  ✓ Sous-location : import du devis du fournisseur (CSV) — coût reporté sur la ligne du manque, nouvelle ligne, période (1.1 s)
+  ✓ Paramètres › Codes du matériel : 1re lettre = propriétaire, lettre d’une nouvelle sous-catégorie (2.7 s)
+
+  — audit des autres fonctionnalités —
+
+  — compléments Rentman —
+
+  — lot 3 : relecture du manuel Rentman —
+  ✓ Statuts : devis émis → En attente, devis accepté → Confirmé (7.8 s)
+  ✓ Échéancier : l’acompte à la commande arrive dans « À facturer » (4.3 s)
+  ✓ Facturé en externe : retiré de « À facturer », puis remis (1.6 s)
+  ✓ Pénuries : liste de tous les manques, réels ou entre options (0.7 s)
+  ✓ Ligne : horaire propre, remarques client et entrepôt, notes et assurance sur les documents (4.1 s)
+  ✓ Caution : affichée sur le devis, hors total (3.1 s)
+  ✓ Coût réel : la marge réelle suit le coût saisi (1.8 s)
+
+  — base des lieux —
+
+  — services clients et endroits —
+
+  — glisser-déposer, champs numériques, postes et attribution —
+  ✓ Matériel : glisser un article du catalogue dans un groupe (5.3 s)
+  ✓ Matériel : déplacer une ligne vers un autre groupe, « + » du catalogue sur le groupe choisi (1.5 s)
+  ✓ Champ numérique : on peut le vider sans qu’un 0 reste (1.1 s)
+  ✓ Sous-projets : le vocabulaire « sous-projet » remplace « salle » (1.4 s)
+  ✓ Postes : prévoir 3 techniciens sur un créneau, sans les attribuer (2.6 s)
+  ✓ Attribution : page de tous les projets, candidats disponibles d’abord (0.9 s)
+
+  — emails avec pièces jointes —
+
+  — checklist et inventaire (FABRI.live intégré) —
+
+  — codes du matériel —
+  ✓ Codes : nouvel article F-S-…, unités F-S-…-01, nouveau dépôt avec sa lettre (6.8 s)
+  ✓ Téléphone : pas de zoom (champs ≥ 16 px, double tap, échelle bloquée) et rien ne déborde (7.8 s)
+  ✓ Équipement : saisie rapide « 12 sm58 » + Entrée, quantité, flèches, code scanné (5.7 s)
+  ✓ « + Matériel » : filtres, − / +, sélection, « Ajouter et continuer » (5.1 s)
+  ✓ Contenu fourni : affiché à la checklist, au scan et sur le bon de sortie ; QR-lien ouvre la fiche (3.8 s)
+  ✓ Élément hors inventaire : créé depuis un article, ajouté avec lui, coché à la checklist, absent du catalogue (7.7 s)
+
+  — mails, équipe, devis, feuille de route, sous-projets —
+
+  — fichiers, équipe, planning, coûts, documents —
+
+  — synchronisation entre appareils (serveur PHP) —
+  ✓ Entrepôt : listes de colisage par date de départ (préparé / chargé) (4.7 s)
+  ✓ Projet : accessoires facultatifs proposés dans une fenêtre après l’ajout (rien de coché par défaut) (6.3 s)
+  ✓ TVA par article : taux spécifique sur la fiche, détail par taux sur le devis (5.9 s)
+
+  — nouveautés —
+  ✓ Horaires : 1re prestation le même jour que le montage ; ±1 jour sur un bloc (6.5 s)
+  ✓ Document : mise en page identique en impression depuis téléphone (390 px) et ordinateur (1400 px) (4.9 s)
+  ✓ Catalogue modifié : rien ne change tout seul dans les projets, mise à jour proposée et choisie (8.0 s)
+
+  — vérification de la liste (v51) —
+  ✓ Matériel : dupliquer un article (nouveau code, fiche ouverte en modification, sans les unités) (5.4 s)
+  ✓ Facture : service et contact de facturation du client, RPM de la société (8.1 s)
+  ✓ Retour : on revient à l'endroit où l'on était (menu, document → projet, fiche → liste) (5.5 s)
+  ✓ Bouton Enregistrer toujours visible (Paramètres, Modèles de documents) (1.4 s)
+  ✓ Import : la référence unique relie et met à jour les articles existants (1.2 s)
+  ✓ Aucune erreur dans la console du navigateur (0.0 s)
+
+36/36 scénarios réussis

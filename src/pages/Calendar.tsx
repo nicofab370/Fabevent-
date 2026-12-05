@@ -97,7 +97,7 @@ export default function Calendar() {
                 const p = pMap.get(ev.sub.projectId);
                 const time = ev.start.slice(0, 10) === key ? ev.start.slice(11, 16) + ' ' : '';
                 return (
-                  <Link key={ev.id} to={'/projets/' + ev.sub.projectId} className={'ev' + (ev.kind ? ' k-' + ev.kind : '')} style={{ background: COLORS[ev.sub.status] }}
+                  <Link key={ev.id} to={(myPersonId ? '/mes-jobs?job=' : '/projets/') + ev.sub.projectId} className={'ev' + (ev.kind ? ' k-' + ev.kind : '')} style={{ background: COLORS[ev.sub.status] }}
                     title={`${p?.name} — ${ev.sub.name}${ev.label ? ' · ' + ev.label : ''} (${ev.start.slice(11, 16)}–${ev.end.slice(11, 16)})`}>
                     {time}{p?.name} · {ev.sub.name}{ev.label ? ` · ${ev.label}` : ''}
                   </Link>

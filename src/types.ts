@@ -443,6 +443,8 @@ export interface ProjectNote {
   text: string;
   /** types de documents qui affichent la note (vide = note interne) */
   on: DocType[];
+  /** vue par l'équipe et les sous-traitants connectés (aussi quand elle est imprimée sur la feuille de route ou le bon de sortie) */
+  public?: boolean;
 }
 
 /** Moment de facturation : quand et quelle part du projet facturer. */
@@ -502,7 +504,10 @@ export interface Project extends Base {
   distanceKm?: number;
   travelMinutes?: number;
   tasks?: Task[];
+  /** notes publiques : feuille de route, bon de sortie, équipe et sous-traitants connectés */
   notes?: string;
+  /** notes privées : bureau seulement (jamais montrées aux sous-traitants ni imprimées) ; les mails reçus s'y ajoutent */
+  privateNotes?: string;
   /** notes imprimées sur certains documents */
   noteList?: ProjectNote[];
   /** caution demandée au client (non soumise à TVA) */
@@ -781,7 +786,7 @@ export type Role = 'admin' | 'warehouse' | 'subcontractor';
 export const ROLE_LABELS: Record<Role, string> = {
   admin: 'Administrateur (tout)',
   warehouse: 'Entrepôt (inventaire, matériel sans les prix, sorties/retours)',
-  subcontractor: 'Sous-traitant (son planning, le matériel, ses horaires)',
+  subcontractor: 'Sous-traitant (ses jobs : lieu, horaires, matériel, notes publiques ; jamais les prix)',
 };
 
 /** Fournisseur de connexion externe (OAuth). */
@@ -1239,6 +1244,15 @@ export interface MailLog extends Base {
   ok: boolean;
   error?: string;
   attachments?: string[];
+  /** mail reçu sur la boîte des projets (Cc, transfert…) : rangé dans un projet, ou à classer */
+  incoming?: boolean;
+  from?: string;
+  fromName?: string;
+  text?: string;
+  /** comment le projet a été trouvé : numéro du projet, ou adresse du client ; absent = à classer */
+  matchedBy?: 'numero' | 'client' | 'manuel';
+  /** pièces jointes rangées dans les fichiers du projet */
+  fileIds?: ID[];
 }
 
 export type PurchaseStatus = 'brouillon' | 'a_approuver' | 'approuve' | 'envoye' | 'termine' | 'refuse' | 'annule';

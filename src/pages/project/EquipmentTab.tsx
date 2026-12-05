@@ -6,7 +6,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { Empty, Field, Modal, NumInput, StatusBadge } from '../../components/ui';
 import { db } from '../../db';
 import type { EquipGroup, Equipment, EquipmentLine, Subproject } from '../../types';
-import { availableQty, blockPeriod, confirmDeleteSubproject, factorFor, fmtRange, inDepot, isFixedKit, isVirtualKit, lineBlock, lineDays, lineTotal, money, nowIso, patch, type Reservation, round2, save, sortPeriods, stockAt, uid } from '../../utils';
+import { availableQty, blockPeriod, confirmDeleteSubproject, factorFor, fmtRange, inDepot, isFixedKit, isKitPart, isVirtualKit, lineBlock, lineDays, lineTotal, money, nowIso, patch, type Reservation, round2, save, sortPeriods, stockAt, uid } from '../../utils';
 import { isPerPiece, type ProjectData } from './shared';
 import { codeFromScan, findByCode } from '../../codes';
 import { Icon } from '../../components/Icon';
@@ -29,6 +29,7 @@ interface DropTarget { subId: string; groupId?: string }
  * Le catalogue à droite se glisse-dépose dans un groupe ; une ligne se glisse vers un autre groupe ou sous-projet.
  */
 export default function EquipmentTab({ d }: { d: ProjectData }) {
+  useScrollToAdded();
   // sur téléphone, le catalogue est replié par défaut : la saisie rapide le remplace
   const [showCat, setShowCat] = useState(() => { try { const v = localStorage.getItem('fab.catalogue'); return v === null ? window.innerWidth > 900 : v !== '0'; } catch { return true; } });
   const [qty, setQty] = useState(1);
@@ -220,7 +221,12 @@ function RoomEquipment({ d, sp, onDrop, target, setTarget }: { d: ProjectData; s
                         const [b0, b1] = lineBlock(l, sp);
                         // chaque ligne (contenu d'un kit compris) porte sa propre réservation : c'est elle qu'on retire du calcul
                         // kit : ses éléments sont réservés par ses propres lignes de contenu, qui ne comptent donc pas contre lui
-                        const avail = eq && !eq.accessoryOnly ? availableQty(eq, av.equipment, av.res, b0, b1, [l.id, ...lines.filter((c) => c.parentLineId === l.id).map((c) => c.id)], d.depot) : null;
+                        // contenu d'un kit fixe (caisse montée) : il voyage dans la caisse, c'est elle qui est réservée et disponible ;
+                        // ses éléments sont bloqués dans les caisses, ils ne se comptent pas une 2e fois ici
+                        const parentLine = l.parentLineId ? lines.find((x) => x.id === l.parentLineId) : undefined;
+                        const parentEq = parentLine?.equipmentId ? eqMap.get(parentLine.equipmentId) : undefined;
+                        const inFixedKit = !!parentEq && isFixedKit(parentEq) && isKitPart(l, parentEq);
+                        const avail = eq && !eq.accessoryOnly && !inFixedKit ? availableQty(eq, av.equipment, av.res, b0, b1, [l.id, ...lines.filter((c) => c.parentLineId === l.id).map((c) => c.id)], d.depot) : null;
                         // kit : ce qui manque dans son contenu (le kit n'est pas « manquant » en entier pour autant)
                         const kitShort = eq && isVirtualKit(eq) && !l.optional
                           ? eq.kitItems.map((k) => {
@@ -234,7 +240,7 @@ function RoomEquipment({ d, sp, onDrop, target, setTarget }: { d: ProjectData; s
                           : [];
                         const perPiece = isPerPiece(l, eqMap);
                         return (
-                          <tr key={l.id} className={l.parentLineId ? 'kid' : ''} style={l.optional ? { opacity: 0.6 } : undefined} draggable={!l.parentLineId}
+                          <tr key={l.id} data-line={l.id} className={l.parentLineId ? 'kid' : ''} style={l.optional ? { opacity: 0.6 } : undefined} draggable={!l.parentLineId}
                             onDragStart={(e) => { e.dataTransfer.setData(LINE_MIME, l.id); e.dataTransfer.effectAllowed = 'move'; }}>
                             <td className="drag-handle" title={l.parentLineId ? 'Accessoire : suit son article' : 'Glisser vers un autre groupe ou sous-projet'}>{l.parentLineId ? '' : '⠿'}</td>
                             <td><NumInput className="w-qty" step="1" min={0} value={l.qty} onChange={(n) => updLine(l, { qty: n })} /></td>
@@ -279,7 +285,7 @@ function RoomEquipment({ d, sp, onDrop, target, setTarget }: { d: ProjectData; s
                               ) : null;
                             })}
                             </td>
-                            <td className="n eq-avail">{avail === null || !eq ? '—' : kitShort.length ? (
+                            <td className="n eq-avail">{inFixedKit ? <span className="muted" title="Contenu de la caisse : c'est la caisse (kit fixe) qui est réservée ; cette ligne sert à vérifier le contenu à la sortie et au retour" style={{ fontSize: 12 }}>dans la caisse</span> : avail === null || !eq ? '—' : kitShort.length ? (
                               <span className="avail warn kit-incomplete" title={`Kit incomplet : il manque ${kitShort.map((x) => `${x.miss} × ${x.name}`).join(', ')}. Le reste du kit est disponible.`}>
                                 incomplet<span className="muted" style={{ display: 'block', fontSize: 11, whiteSpace: 'normal' }}>{kitShort.map((x) => `−${x.miss} ${x.name}`).join(', ')}</span>
                               </span>
@@ -467,9 +473,35 @@ function GroupModal({ sp, group, onClose }: { sp: Subproject; group: Partial<Equ
 /** Accessoires facultatifs à proposer après un ajout (fenêtre « Accessoires proposés »). */
 interface AccessoryAsk { lineId: string; equipmentId: string; qty: number }
 const accessoryAsks = new EventTarget();
+/** lignes qui viennent d'être ajoutées (ou dont la quantité a augmenté) : la liste défile jusqu'à elles */
+const linesAdded = new EventTarget();
+
+/** Fait défiler la liste jusqu'aux lignes ajoutées (dès qu'elles sont affichées) et les met en évidence un instant. */
+function useScrollToAdded() {
+  useEffect(() => {
+    let timer = 0;
+    const on = (ev: Event) => {
+      const ids = (ev as CustomEvent<string[]>).detail;
+      let tries = 0;
+      window.clearInterval(timer);
+      timer = window.setInterval(() => {
+        const rows = ids.map((id) => document.querySelector<HTMLElement>(`tr[data-line="${CSS.escape(id)}"]`)).filter((x): x is HTMLElement => !!x);
+        if (!rows.length && ++tries < 30) return;   // la ligne n'est pas encore affichée (base locale, rendu)
+        window.clearInterval(timer);
+        if (!rows.length) return;
+        rows[0].scrollIntoView({ block: 'center', behavior: 'smooth' });
+        for (const r of rows) { r.classList.remove('line-added'); void r.offsetWidth; r.classList.add('line-added'); }
+        window.setTimeout(() => rows.forEach((r) => r.classList.remove('line-added')), 2200);
+      }, 60);
+    };
+    linesAdded.addEventListener('added', on);
+    return () => { linesAdded.removeEventListener('added', on); window.clearInterval(timer); };
+  }, []);
+}
 
 export async function addEquipmentToSub(sp: Subproject, equipment: Equipment[], existing: EquipmentLine[], items: Record<string, number>, groupId?: string, discount = 0) {
   const asks: AccessoryAsk[] = [];
+  const touched: string[] = [];
   const eqMap = new Map(equipment.map((e) => [e.id, e]));
   let order = existing.length;
   const t = nowIso();
@@ -509,6 +541,7 @@ export async function addEquipmentToSub(sp: Subproject, equipment: Equipment[], 
       lineId = uid();
       await db.lines.put({ id: lineId, createdAt: t, updatedAt: t, projectId: sp.projectId, subprojectId: sp.id, groupId: gid, equipmentId: eqId, name: eq.name, qty: n, unitPrice: eq.dailyPrice, catalogPrice: eq.dailyPrice, discount, order: order++, remark: surfaceRemark });
     }
+    touched.push(lineId);
     // contenu du kit (lignes enfants scannables une à une) + accessoires automatiques ; les facultatifs sont proposés après
     // kit fixe : son contenu n'est détaillé (pour le vérifier à la sortie et au retour) que si demandé sur le kit
     const kitKids = isVirtualKit(eq) || (isFixedKit(eq) && eq.kitCheck) ? eq.kitItems || [] : [];
@@ -523,6 +556,7 @@ export async function addEquipmentToSub(sp: Subproject, equipment: Equipment[], 
       else await db.lines.put({ id: uid(), createdAt: t, updatedAt: t, projectId: sp.projectId, subprojectId: sp.id, groupId: gid, equipmentId: acc.id, name: acc.name, qty: a.qty * total, unitPrice: a.free ? 0 : acc.dailyPrice, catalogPrice: a.free ? undefined : acc.dailyPrice, discount: 0, order: order++, parentLineId: lineId, kitPart: a.part || undefined });
     }
   }
+  if (touched.length) linesAdded.dispatchEvent(new CustomEvent<string[]>('added', { detail: touched }));
   if (asks.length) accessoryAsks.dispatchEvent(new CustomEvent<AccessoryAsk[]>('ask', { detail: asks }));
 }
 

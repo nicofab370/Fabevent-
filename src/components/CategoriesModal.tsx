@@ -22,6 +22,10 @@ export function CategoriesModal({ onClose, onOwners }: { onClose: () => void; /*
   const [adding, setAdding] = useState<string | null>(null);
   const [newSub, setNewSub] = useState('');
   const [closed, setClosed] = useState<Set<string>>(new Set());
+  /** catégories cochées, à déplacer ou fusionner ensemble */
+  const [sel, setSel] = useState<Set<string>>(new Set());
+  const [dragId, setDragId] = useState<string | null>(null);
+  const [over, setOver] = useState<string | null>(null);
   /** articles de la catégorie, sous-catégories comprises */
   const count = (id: string) => equipment.filter((e) => inCategory(cats, e.categoryId, id, true) && !e.archived).length;
   const direct = (id: string) => equipment.filter((e) => e.categoryId === id).length;
@@ -50,18 +54,46 @@ export function CategoriesModal({ onClose, onOwners }: { onClose: () => void; /*
     setNewSub(''); setAdding(null);
     setClosed((s) => { const n = new Set(s); n.delete(parent.id); return n; });
   };
-  const move = async (c: Category, dir: -1 | 1) => {
+  /** monter / descendre parmi ses voisines */
+  const reorder = async (c: Category, dir: -1 | 1) => {
     await db.transaction('rw', db.categories, async () => { for (const [id, order] of moveCategory(cats, c.id, dir)) await patch(db.categories, id, { order }); });
   };
   const ordered = cats.some((c) => c.order != null);
+  /** déplacer des catégories dans `to` (sans catégorie = principale) ; jamais dans elle-même ni dans une de ses sous-catégories */
+  const canMove = (id: string, to?: string) => !to || (to !== id && !descendants(cats, id).some((x) => x.id === to));
+  const move = async (ids: string[], to?: string) => {
+    const ok = ids.filter((id) => canMove(id, to) && (cats.find((c) => c.id === id)?.parentId || undefined) !== to);
+    await db.transaction('rw', db.categories, async () => { for (const id of ok) await patch(db.categories, id, { parentId: to, order: undefined }); });
+    if (to) setClosed((s) => { const n = new Set(s); n.delete(to); return n; });
+    return ok.length;
+  };
+  /** fusionner les catégories cochées dans `to` : leur matériel et leurs sous-catégories y passent, elles disparaissent */
+  const merge = async (ids: string[], to: string) => {
+    const target = cats.find((c) => c.id === to);
+    const src = ids.filter((id) => id !== to && canMove(id, to));
+    if (!target || !src.length) return;
+    const n = equipment.filter((e) => e.categoryId && src.includes(e.categoryId)).length;
+    if (!confirm(`Fusionner ${src.map((id) => `« ${cats.find((c) => c.id === id)?.name} »`).join(', ')} dans « ${target.name} » ?
+${n} article(s) et leurs sous-catégories passeront dans « ${target.name} ».`)) return;
+    await db.transaction('rw', db.categories, db.equipment, async () => {
+      for (const e of equipment.filter((x) => x.categoryId && src.includes(x.categoryId))) await patch(db.equipment, e.id, { categoryId: to });
+      for (const c of cats.filter((x) => x.parentId && src.includes(x.parentId) && !src.includes(x.id))) await patch(db.categories, c.id, { parentId: to });
+      for (const id of src) await db.categories.delete(id);
+    });
+    setSel(new Set());
+  };
+  const [bulkTo, setBulkTo] = useState('');
+  const selIds = [...sel].filter((id) => cats.some((c) => c.id === id));
   /** une ligne est masquée si une catégorie au-dessus est repliée */
   const hidden = (c: Category) => { let p = c.parentId; const seen = new Set<string>(); while (p && !seen.has(p)) { if (closed.has(p)) return true; seen.add(p); p = cats.find((x) => x.id === p)?.parentId; } return false; };
 
   return (
     <Modal title="Catégories du matériel" onClose={onClose} wide>
       <p className="muted" style={{ marginTop: 0 }}>
-        Autant de niveaux que tu veux : Son › Micro › Sans fil… « + » ajoute une sous-catégorie à n'importe quel niveau (sous-sous-catégorie…), « Dans » la déplace,
-        les flèches ↑ ↓ changent l'ordre (repris dans les listes, les filtres et les documents).
+        Autant de niveaux que tu veux : Son › Micro › Sans fil… « + » ajoute une sous-catégorie à n'importe quel niveau, « Dans » la déplace.
+        Pour remanier : glisse une catégorie (par sa poignée) sur une autre pour la ranger dessous, ou sur « Catégories principales » ;
+        ou coche-en plusieurs et déplace-les d'un coup. « Fusionner » réunit deux catégories en double.
+        Les flèches ↑ ↓ changent l'ordre (repris dans les listes, les filtres et les documents).
         Filtrer sur une catégorie montre aussi le matériel de toutes ses sous-catégories. La lettre sert dans les codes des articles
         (F-S-0010) ; une sous-catégorie sans lettre prend celle de la catégorie au-dessus.
       </p>
@@ -69,6 +101,23 @@ export function CategoriesModal({ onClose, onOwners }: { onClose: () => void; /*
         Mes catégories principales sont des propriétaires (ex. MiiL › Lumière, Fabri › Son)…
       </button>
       {asOwners && <OwnerCategories onClose={() => setAsOwners(false)} onOwners={onOwners} />}
+      {selIds.length > 0 && (
+        <div className="cat-bulk" role="group" aria-label="Catégories cochées">
+          <strong>{selIds.length} cochée(s)</strong>
+          <select value={bulkTo} onChange={(e) => setBulkTo(e.target.value)} aria-label="Déplacer les catégories cochées dans">
+            <option value="">Dans : (catégorie principale)</option>
+            {tree.filter((x) => selIds.every((id) => canMove(id, x.cat.id))).map((x) => <option key={x.cat.id} value={x.cat.id}>Dans : {x.label}</option>)}
+          </select>
+          <button type="button" className="small" onClick={async () => { await move(selIds, bulkTo || undefined); setSel(new Set()); }}>Déplacer</button>
+          <button type="button" className="secondary small" disabled={!bulkTo} title={bulkTo ? '' : 'Choisis d\'abord la catégorie qui reste'} onClick={() => merge(selIds, bulkTo)}>Fusionner dedans</button>
+          <button type="button" className="ghost small" onClick={() => setSel(new Set())}>Annuler</button>
+        </div>
+      )}
+      <div className={'cat-drop-root' + (over === '' ? ' over' : '') + (dragId ? ' active' : '')}
+        onDragOver={(e) => { e.preventDefault(); setOver(''); }} onDragLeave={() => setOver(null)}
+        onDrop={async (e) => { e.preventDefault(); if (dragId) await move([dragId], undefined); setDragId(null); setOver(null); }}>
+        {dragId ? 'Déposer ici : en faire une catégorie principale' : 'Glisse une catégorie par sa poignée pour la ranger ailleurs'}
+      </div>
       <div className="cat-tree">
         {tree.filter(({ cat }) => !hidden(cat)).map(({ cat: c, depth, label }) => {
           const kids = subCategories(cats, c.id).length;
@@ -78,14 +127,22 @@ export function CategoriesModal({ onClose, onOwners }: { onClose: () => void; /*
           const pos = sib.findIndex((x) => x.id === c.id);
           return (
             <div key={c.id}>
-              <div className="cat-row" style={{ paddingLeft: depth * 22 }} data-path={label}>
+              <div className={'cat-row' + (over === c.id ? ' over' : '') + (dragId === c.id ? ' dragging' : '')} style={{ paddingLeft: depth * 22 }} data-path={label}
+                onDragOver={(e) => { if (dragId && canMove(dragId, c.id)) { e.preventDefault(); setOver(c.id); } }}
+                onDragLeave={() => setOver((o) => (o === c.id ? null : o))}
+                onDrop={async (e) => { e.preventDefault(); if (dragId) await move([dragId], c.id); setDragId(null); setOver(null); }}>
+                <span className="cat-grip" draggable aria-hidden title="Glisser sur une autre catégorie pour la ranger dessous"
+                  onDragStart={(e) => { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', c.id); setDragId(c.id); }}
+                  onDragEnd={() => { setDragId(null); setOver(null); }}><Icon name="grip" /></span>
+                <input type="checkbox" checked={sel.has(c.id)} aria-label={`Cocher ${label}`}
+                  onChange={(e) => setSel((s) => { const n = new Set(s); if (e.target.checked) n.add(c.id); else n.delete(c.id); return n; })} />
                 <button type="button" className="ghost small cat-fold" disabled={!kids} aria-label={isClosed ? `Déplier ${label}` : `Replier ${label}`}
                   onClick={() => setClosed((s) => { const n = new Set(s); if (n.has(c.id)) n.delete(c.id); else n.add(c.id); return n; })}>
                   {kids ? <Icon name={isClosed ? 'chevron-right' : 'chevron-down'} /> : <span className="muted">·</span>}
                 </button>
                 <span className="cat-order">
-                  <button type="button" className="ghost small" disabled={pos <= 0} aria-label={`Monter ${label}`} title="Monter" onClick={() => move(c, -1)}><Icon name="arrow-up" /></button>
-                  <button type="button" className="ghost small" disabled={pos < 0 || pos >= sib.length - 1} aria-label={`Descendre ${label}`} title="Descendre" onClick={() => move(c, 1)}><Icon name="arrow-down" /></button>
+                  <button type="button" className="ghost small" disabled={pos <= 0} aria-label={`Monter ${label}`} title="Monter" onClick={() => reorder(c, -1)}><Icon name="arrow-up" /></button>
+                  <button type="button" className="ghost small" disabled={pos < 0 || pos >= sib.length - 1} aria-label={`Descendre ${label}`} title="Descendre" onClick={() => reorder(c, 1)}><Icon name="arrow-down" /></button>
                 </span>
                 <input className="cat-name" key={c.name} defaultValue={c.name} aria-label={`Nom de la catégorie ${label}`} onBlur={(e) => rename(c, e.target.value)} />
                 <input className="cat-letter" value={c.letter || ''} maxLength={3} placeholder={depth ? categoryLetter(c, cats) : suggestCategoryLetter(c.name, taken)} title="Lettre dans les codes"

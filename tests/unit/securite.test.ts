@@ -5,6 +5,7 @@ import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { testPort } from './port';
 
 /*
  * Tests d'attaque sur le vrai serveur (PHP + SQLite) : chaque test joue le rôle d'un attaquant
@@ -12,7 +13,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
  * l'attaque échoue. Ignoré si PHP n'est pas installé.
  */
 const hasPhp = spawnSync('php', ['-v']).status === 0;
-const port = 6000 + Math.floor(Math.random() * 300);
+const port = testPort(6000, 300);
 const root = `http://127.0.0.1:${port}`;
 const rmPort = port + 400;
 let php: ChildProcess;

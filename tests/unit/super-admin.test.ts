@@ -3,13 +3,14 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { testPort } from './port';
 
 /*
  * Super admin défini dans fabevent-config.php ('super_admin' => [email, password]) : il se connecte même quand
  * le serveur n'a aucune base, crée les bases, et personne d'autre ne peut prendre le serveur une fois les bases supprimées.
  */
 const hasPhp = spawnSync('php', ['-v']).status === 0;
-const port = 6000 + Math.floor(Math.random() * 300);
+const port = testPort(6000, 300);
 const root = `http://127.0.0.1:${port}`;
 let php: ChildProcess;
 

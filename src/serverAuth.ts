@@ -101,9 +101,9 @@ export function goToAccountBase(): boolean {
 export interface ServerBase { ws: string; name: string; role: Role; userId: string; email?: string }
 const BASES = 'fab.bases';
 function keepBases(list: ServerBase[]) { try { localStorage.setItem(BASES, JSON.stringify(list)); } catch { /* sans stockage */ } }
-/** Bases connues (dernière liste reçue du serveur) ; un sous-traitant ne synchronise pas : ses bases ne sont pas proposées. */
+/** Bases connues (dernière liste reçue du serveur) ; un sous-traitant y reçoit seulement ses jobs. */
 export function knownBases(): ServerBase[] {
-  try { return (JSON.parse(localStorage.getItem(BASES) || '[]') as ServerBase[]).filter((b) => b.role !== 'subcontractor'); } catch { return []; }
+  try { return (JSON.parse(localStorage.getItem(BASES) || '[]') as ServerBase[]); } catch { return []; }
 }
 /** Liste à jour des bases ouvertes dans ce navigateur. */
 export async function refreshBases(): Promise<ServerBase[]> {
@@ -133,6 +133,27 @@ export async function serverSetup(user: User, code?: string): Promise<User> {
 export async function serverRecover(email: string, code: string, password: string): Promise<number> {
   const j = await call('recover', { email, code, password });
   return Number(j.accounts || 0);
+}
+
+/** Changer le mot de passe de son compte (toutes ses bases) : l'actuel est vérifié par le serveur ; cet appareil reste connecté. */
+export async function serverChangePassword(current: string, password: string): Promise<void> {
+  const j = await call('password', { current, password });
+  if (Array.isArray(j.bases)) keepBases(j.bases as ServerBase[]);
+  keepAccount(j.account as Account | undefined);
+  if (j.user) await keep(j.user as User);
+}
+
+/** Coordonnées de sa fiche technicien (compte relié à une personne de l'équipe), lues ou modifiées sur le serveur. */
+export type MyPerson = Partial<Record<'name' | 'phone' | 'email' | 'city' | 'emergencyContact' | 'birthDate' | 'drivingLicense' | 'status' | 'company' | 'vatNumber' | 'iban', string>>;
+export async function serverMyPerson(person?: MyPerson): Promise<{ person: MyPerson; review: boolean }> {
+  const j = await call('my_person', person ? { person } : undefined);
+  return { person: (j.person || {}) as MyPerson, review: !!j.review };
+}
+
+/** Ferme les sessions de son compte sur ses autres appareils ; renvoie le nombre de sessions fermées. */
+export async function serverLogoutOthers(): Promise<number> {
+  const j = await call('logout_others', {});
+  return Number(j.closed || 0);
 }
 
 /** Se déconnecter : toutes les bases ouvertes dans ce navigateur. */

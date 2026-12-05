@@ -4,13 +4,14 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { testPort } from './port';
 
 /*
  * Serveur réel (PHP + SQLite) avec la connexion propre à FabEvent (auth.php) :
  * aucune dépendance aux pages internes du site. Ignoré si PHP n'est pas installé.
  */
 const hasPhp = spawnSync('php', ['-v']).status === 0;
-const port = 5600 + Math.floor(Math.random() * 300);
+const port = testPort(5600, 300);
 const root = `http://127.0.0.1:${port}`;
 let php: ChildProcess;
 let fakeRentman: ChildProcess;
@@ -116,12 +117,18 @@ describe.skipIf(!hasPhp)('serveur FabEvent autonome (auth.php + sync.php)', () =
     const b = await collegue.sync('next', { ws: 'principal', key: 'F-2026', min: 4 });
     expect([a.json.n, b.json.n]).toEqual([4, 5]);
   });
-  it('un sous-traitant se connecte mais ne reçoit pas la base', async () => {
+  it('un sous-traitant se connecte mais ne reçoit pas la base (seulement sa vue : sa fiche, ses jobs)', async () => {
     const st = { id: 'sous-0001', name: 'Sam', email: 'sam@exemple.org', salt, passHash: hash('sam123'), role: 'subcontractor', active: true };
     await nico.sync('push', { ws: 'principal', changes: [{ t: 'users', id: st.id, d: { ...st, updatedAt: '2026-11-22T10:00:00Z' }, u: '2026-11-22T10:00:00Z' }] });
     const sam = new Agent();
     expect((await sam.auth('login', { ws: 'principal', email: 'sam@exemple.org', password: 'sam123' })).status).toBe(200);
-    expect((await sam.sync('pull', undefined, '&ws=principal&since=0')).status).toBe(403);
+    const pull = await sam.sync('pull', undefined, '&ws=principal&since=0');
+    expect(pull.status).toBe(200);
+    expect(pull.json.snapshot).toBe(true);
+    // sans fiche de l'équipe liée : seulement sa propre fiche et le nom de la société
+    expect([...new Set(pull.json.changes.map((c: { t: string }) => c.t))].sort()).toEqual(['settings', 'users']);
+    expect(pull.json.changes.filter((c: { t: string }) => c.t === 'users').map((c: { id: string }) => c.id)).toEqual(['sous-0001']);
+    expect((await sam.sync('next', { ws: 'principal', key: 'F-2026' }, '&ws=principal')).status).toBe(403);
   });
   it('MFA : le code est exigé, puis accepté', async () => {
     const secret = 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP';

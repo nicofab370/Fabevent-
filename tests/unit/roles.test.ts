@@ -26,15 +26,15 @@ describe('rôles et permissions', () => {
     expect(canManageUsers(u('warehouse'))).toBe(false);
     expect(ROLE_DEFAULT.warehouse).toBe('/entrepot');
   });
-  it('sous-traitant : seulement son planning, le planning et le matériel (lecture seule)', () => {
-    for (const p of ['/attribution', '/planning', '/materiel', '/materiel/x', '/q/ABC'])
+  it('sous-traitant : seulement ses jobs et son planning (jamais le matériel ni les projets)', () => {
+    for (const p of ['/mes-jobs', '/planning'])
       expect(pathAllowed(p, 'subcontractor')).toBe(true);
-    for (const p of ['/', '/projets', '/entrepot', '/inventaire', '/equipe', '/parametres', '/comptabilite'])
+    for (const p of ['/', '/projets', '/projets/x', '/attribution', '/materiel', '/materiel/x', '/entrepot', '/inventaire', '/equipe', '/parametres', '/comptabilite', '/emails'])
       expect(pathAllowed(p, 'subcontractor')).toBe(false);
     expect(canEditEquipment(u('subcontractor'))).toBe(false);
     expect(canEditPrices(u('subcontractor'))).toBe(false);
     expect(canManageUsers(u('subcontractor'))).toBe(false);
-    expect(ROLE_DEFAULT.subcontractor).toBe('/attribution');
+    expect(ROLE_DEFAULT.subcontractor).toBe('/mes-jobs');
   });
 });
 

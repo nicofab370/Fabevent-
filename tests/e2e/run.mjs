@@ -27,18 +27,7 @@ const results = [];
 const consoleErrors = [];
 let page;
 
-/*
- * E2E_SHARD="1/3" : ne lance qu'une part des scénarios, pour en faire tourner plusieurs en parallèle (tests/e2e/tout.mjs).
- * Une chaîne = les scénarios qui suivent un nouveau navigateur, ou un scénario qui commence par resetDemo() et
- * ceux qui le suivent (ils peuvent dépendre de leur état) ; les chaînes sont réparties entre les parts.
- * Une part qui saute le début d'une section charge la démo avant son premier resetDemo().
- */
-const [SHARD, SHARDS] = (process.env.E2E_SHARD || '1/1').split('/').map(Number);
-let chain = 0, newChain = true, inStep = false, demoReady = false;
 async function newContext() {
-  // un navigateur ouvert dans un scénario ne commence pas de chaîne (il ne s'ouvre pas dans les parts qui le sautent)
-  if (!inStep) newChain = true;
-  demoReady = false;
   const ctx = await browser.newContext({ viewport: { width: 1400, height: 950 }, acceptDownloads: true });
   await ctx.addInitScript(() => { window.print = () => {}; });
   ctx.on('page', (p) => {
@@ -58,13 +47,29 @@ async function newContext() {
 function expect(cond, msg) { if (!cond) throw new Error(msg); }
 /** E2E_ONLY="mot1|mot2" : ne lance que les scénarios dont le nom contient l'un de ces mots (plus le chargement de la démo) */
 const ONLY = process.env.E2E_ONLY ? new RegExp(process.env.E2E_ONLY, 'i') : null;
+/** nombre de scénarios du fichier (hors chargement de la démo et console), pour répartir les parties */
+const TOTAL_STEPS = (readFileSync(new URL(import.meta.url), 'utf8').match(/^\s*await step\('(?!Démo : chargement|Aucune erreur dans la console)/gm) || []).length;
+/** on ne coupe que devant un scénario qui repart d'une démo neuve (ses premières lignes rouvrent ou réinitialisent la démo) */
+const freshStart = (fn) => /newContext\(\)|openDemo\(\)|resetDemo\(\)/.test(String(fn).split('\n').slice(0, 4).join('\n'));
+/**
+ * E2E_SHARD="k/n" : ne lance que la k-ième des n parties (blocs de scénarios qui se suivent, plus le chargement de la démo
+ * et la vérification de la console) — pour lancer les parties en parallèle (tests/e2e/parallele.mjs).
+ * Les coupures se font seulement devant un scénario qui repart d'une démo neuve (il ne dépend pas des précédents).
+ */
+const SHARD = /^(\d+)\/(\d+)$/.exec(process.env.E2E_SHARD || '');
+const ALWAYS = /^Démo : chargement|^Aucune erreur dans la console/;
+let stepIndex = -1;
+let shardNow = 1;
 async function step(name, fn) {
-  const reset = /^\s*async\s*\(\)\s*=>\s*\{\s*await resetDemo\(\);/.test(fn.toString());
-  if (reset || newChain) { chain++; newChain = false; }
-  if (SHARDS > 1 && chain % SHARDS !== SHARD - 1 && !/^Aucune erreur dans la console/.test(name)) return;
-  if (ONLY && !ONLY.test(name) && !/^Démo : chargement/.test(name)) return;
-  if (reset && !demoReady) await openDemo();
-  inStep = true;
+  if (ONLY && !ONLY.test(name) && !ALWAYS.test(name)) return;
+  if (SHARD && !ALWAYS.test(name)) {
+    stepIndex++;
+    const n = +SHARD[2];
+    // passe à la partie suivante au premier point de coupure atteint après sa part des scénarios
+    if (shardNow < n && freshStart(fn) && stepIndex >= Math.round((TOTAL_STEPS * shardNow) / n)) shardNow++;
+    if (shardNow !== +SHARD[1]) return;
+  }
+  // durée de chaque scénario : repère ceux qui attendent pour rien
   const t0 = Date.now();
   const took = () => `(${((Date.now() - t0) / 1000).toFixed(1)} s)`;
   try {
@@ -74,8 +79,8 @@ async function step(name, fn) {
   } catch (e) {
     results.push({ name, ok: false, err: e.message.split('\n')[0] });
     console.log('  ✗', name, '—', e.message.split('\n')[0], took());
-    await page.screenshot({ path: `tests/e2e/echec-${SHARDS > 1 ? SHARD + '-' : ''}${results.length}.png`, fullPage: true }).catch(() => {});
-  } finally { inStep = false; }
+    await page.screenshot({ path: `tests/e2e/echec-${SHARD ? SHARD[1] + '-' : ''}${results.length}.png`, fullPage: true }).catch(() => {});
+  }
 }
 /** ouvre une page avec ses filtres par défaut (les filtres retenus d'une étape ne gênent pas la suivante) */
 // filtres oubliés à chaque page ; la liste des projets montre tous les projets (sa vue par défaut cache les passés)
@@ -106,11 +111,9 @@ const crewMode = async (n) => { await page.click(`.crew-modes button:has-text("$
 const field = (label) => page.locator('.field', { hasText: label });
 async function openDemo() {
   await go('');
-  if (demoReady && await page.locator('.demo-badge').count()) return;
   await page.click('text=Essayer avec des données de démo');
   await page.waitForSelector('.demo-badge', { timeout: 20000 });
   await page.waitForTimeout(800);
-  demoReady = true;
 }
 async function resetDemo() {
   await go('parametres?rubrique=bases');
@@ -176,6 +179,28 @@ await step('Démo : chargement et tableau de bord', async () => {
   const stats = await page.locator('.stats').first().innerText();
   expect(/1\s*factures échues/.test(stats), 'une facture échue attendue, reçu : ' + stats);
   expect(stats.includes('documents du personnel à renouveler'), 'alerte document du personnel attendue');
+});
+
+await step('Menu : chaque bulle dit ce qu\'elle compte, et la page ouverte l\'explique', async () => {
+  await page.goto(U + '#/');
+  await page.waitForSelector('.sidebar nav');
+  const groups = page.locator('.sidebar .nav-group-btn .nav-badge');
+  for (let i = 0; i < await groups.count(); i++) expect(((await groups.nth(i).getAttribute('data-tip')) || '').length > 5, 'bulle de sous-menu expliquée');
+  // déplie les sous-menus pour voir les bulles des pages
+  for (let i = 0; i < 20; i++) { const b = page.locator('.sidebar .nav-group:not(.open) .nav-group-btn').first(); if (!await b.count()) break; await b.click(); }
+  const bubbles = page.locator('.sidebar nav a .nav-badge');
+  const n = await bubbles.count();
+  expect(n > 0, 'au moins une bulle dans la démo');
+  for (let i = 0; i < n; i++) {
+    const b = bubbles.nth(i);
+    const nb = (await b.innerText()).trim();
+    const label = (await b.getAttribute('aria-label')) || '';
+    expect(label.startsWith(nb + ' ') || label.includes(' + '), `bulle ${nb} expliquée : « ${label} »`);
+    await b.click();
+    await page.locator('.badge-explain', { hasText: label }).waitFor({ timeout: 5000 });
+    const banner = await page.locator('.badge-explain').innerText();
+    expect(banner.includes(nb) && banner.length > label.length + 20, `bandeau en haut de la page (${label}) : ${JSON.stringify(banner)}`);
+  }
 });
 
 await step('Dépôts v2 : disponibilité tous dépôts confondus, propriétaire et ses dates, où aller chercher', async () => {
@@ -2152,6 +2177,15 @@ await step('Équipement : saisie rapide « 12 sm58 » + Entrée, quantité, flè
   await qa.press('Enter');
   await page.waitForTimeout(400);
   expect(await scene.locator('tr', { hasText: 'Micro Shure SM58' }).locator('input').first().inputValue() === '12', '12 micros ajoutés en une saisie');
+  // la liste défile jusqu'à l'article ajouté et l'éclaire un instant
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await qa.fill('1 rallonge');
+  await qa.press('Enter');
+  const added = page.locator('tr.line-added').first();
+  await added.waitFor({ timeout: 3000 });
+  await page.waitForTimeout(700);
+  const inView = await added.evaluate((el) => { const r = el.getBoundingClientRect(); return r.top >= 0 && r.bottom <= window.innerHeight; });
+  expect(inView, 'ligne ajoutée amenée à l\'écran : ' + (await added.innerText()).slice(0, 60));
   await scene.locator('input[aria-label="Quantité à ajouter"]').fill('5');
   await qa.fill('xlr');
   await qa.press('ArrowDown');
@@ -2642,7 +2676,7 @@ if (hasPhp) {
     await B.p.click('.login-card button[type=submit]');
     await B.p.waitForSelector('.layout'); await B.p.waitForTimeout(2500);
     expect((await B.p.locator('.net').innerText()).includes('synchronisé'), 'synchronisé sur le 2e appareil');
-    expect((await B.p.locator('.side-user').innerText()).includes('Nico'), 'connecté avec le compte du serveur');
+    expect(((await B.p.locator('.acct-btn').getAttribute('aria-label')) || '').includes('Nico'), 'connecté avec le compte du serveur');
   });
   await step('Synchro : un contact créé sur un appareil apparaît sur l’autre', async () => {
     await A.p.goto(SU + '#/contacts'); await A.p.waitForTimeout(500);
@@ -2920,7 +2954,7 @@ if (hasPhp) {
     await T.close();
     await C.p.click('button:text-is("Retour")');
     await loginWith(C.p, 'nouveaupass');
-    expect((await C.p.locator('.side-user').innerText()).includes('Nico'), 'connecté avec le nouveau mot de passe');
+    expect(((await C.p.locator('.acct-btn').getAttribute('aria-label')) || '').includes('Nico'), 'connecté avec le nouveau mot de passe');
     await C.c.close();
   });
   await step('Mot de passe oublié sans email : code d’installation (fabevent-config / fichier) puis connexion directe', async () => {
@@ -2937,7 +2971,7 @@ if (hasPhp) {
     await C.p.fill('input[aria-label="Répéter le nouveau mot de passe"]', 'parlecode1');
     await C.p.click('button:has-text("Changer le mot de passe")');
     await C.p.waitForSelector('.layout', { timeout: 15000 });
-    expect((await C.p.locator('.side-user').innerText()).includes('Nico'), 'connecté directement avec le nouveau mot de passe');
+    expect(((await C.p.locator('.acct-btn').getAttribute('aria-label')) || '').includes('Nico'), 'connecté directement avec le nouveau mot de passe');
     await C.c.close();
   });
   await A.c.close(); await B.c.close();
@@ -3480,7 +3514,7 @@ await step('Comptes et rôles : verrouillage, admin, entrepôt (sans les prix), 
   await addUser('Magasin', 'mag@fab.be', 'secret2', 'warehouse');
   await addUser('Sam', 'sam@fab.be', 'secret3', 'subcontractor', 'Sam Moreau (démo)');
   // entrepôt : menu restreint, prix verrouillés
-  await page.click('.side-user');
+  await page.click('.acct-btn'); await page.click('.acct-out');
   await loginAs('mag@fab.be', 'secret2');
   const labels = await page.locator('.sidebar nav a').allInnerTexts();
   expect(labels.some((l) => l.includes('Entrepôt')) && !labels.some((l) => l.includes('Projets')), 'menu entrepôt restreint : ' + labels.join(','));
@@ -3490,20 +3524,81 @@ await step('Comptes et rôles : verrouillage, admin, entrepôt (sans les prix), 
   await page.waitForSelector('.edit-inline');
   expect((await page.locator('.edit-inline').innerText()).includes("réservé à l'administrateur"), 'prix verrouillés pour l\'entrepôt');
   expect(await page.locator('.edit-inline input[aria-label="Désignation"]').count() === 1, 'mais le reste est modifiable');
-  // sous-traitant : 3 pages, projets interdits (redirection), planning perso
-  await page.click('.side-user');
+  // menu de l'avatar : compte connecté, mot de passe changé (l'actuel est vérifié), reconnexion avec le nouveau
+  expect(await page.locator('.sidebar .side-me').count() === 0, 'plus de déconnexion dans le menu de gauche');
+  await page.click('.acct-btn');
+  const head = await page.locator('.acct-head').innerText();
+  expect(head.includes('Magasin') && head.includes('mag@fab.be') && head.includes('Entrepôt'), 'en-tête du menu : nom, email, rôle (' + head + ')');
+  const items = await page.locator('.acct-menu > button').allInnerTexts();
+  expect(['Mon profil', 'Changer le mot de passe', 'Double authentification', 'Se déconnecter'].every((t) => items.some((x) => x.includes(t))), 'options du compte : ' + items.join(' | '));
+  await page.keyboard.press('Escape');
+  expect(await page.locator('.acct-menu').count() === 0, 'Échap ferme le menu');
+  await page.click('.acct-btn');
+  await page.click('.acct-menu button:has-text("Changer le mot de passe")');
+  await page.fill('input[aria-label="Mot de passe actuel"]', 'faux-mdp');
+  await page.fill('input[aria-label="Nouveau mot de passe"]', 'magasin-2027');
+  await page.fill('input[aria-label="Confirmer le nouveau mot de passe"]', 'magasin-2027');
+  await page.click('.modal button:text-is("Changer le mot de passe")');
+  await page.waitForSelector('.modal .avail.ko');
+  expect((await page.locator('.modal .avail.ko').innerText()).includes('actuel incorrect'), 'mot de passe actuel faux : refusé');
+  await page.fill('input[aria-label="Mot de passe actuel"]', 'secret2');
+  await page.click('.modal button:text-is("Changer le mot de passe")');
+  await page.waitForSelector('.modal .avail.ok');
+  await page.click('.modal button:text-is("Fermer")');
+  // profil : nom affiché
+  await page.click('.acct-btn');
+  await page.click('.acct-menu button:has-text("Mon profil")');
+  await page.fill('input[aria-label="Nom affiché"]', 'Magasin central');
+  await page.click('.modal button:text-is("Enregistrer")');
+  await page.waitForSelector('.modal .avail.ok');
+  await page.click('.modal button:text-is("Fermer")');
+  expect(((await page.locator('.acct-btn').getAttribute('aria-label')) || '').includes('Magasin central'), 'nom affiché changé');
+  await page.click('.acct-btn'); await page.click('.acct-out');
+  await page.waitForSelector('.login-card');
+  await page.locator('input[aria-label="Email"]').fill('mag@fab.be');
+  await page.locator('input[aria-label="Mot de passe"]').fill('secret2');
+  await page.click('button:text-is("Se connecter")');
+  await page.waitForTimeout(500);
+  expect(await page.locator('.login-card').count() === 1, 'ancien mot de passe refusé');
+  await page.locator('input[aria-label="Mot de passe"]').fill('magasin-2027');
+  await page.click('button:text-is("Se connecter")');
+  await page.waitForSelector('.sidebar nav');
+  // sous-traitant : ses jobs et son planning seulement, projets interdits (redirection), jamais de prix
+  await page.click('.acct-btn'); await page.click('.acct-out');
   await loginAs('sam@fab.be', 'secret3');
-  expect((await page.locator('.sidebar nav a').count()) === 3, 'sous-traitant : 3 entrées de menu');
+  const subNav = await page.locator('.sidebar nav a').allInnerTexts();
+  expect(subNav.map((x) => x.trim()).join('|') === 'Mes jobs|Mon planning', 'sous-traitant : Mes jobs et Mon planning (' + subNav.join(',') + ')');
   await go('projets');
   await page.waitForTimeout(600);
-  expect(page.url().includes('/attribution'), 'projets redirigé vers le planning perso');
+  expect(page.url().includes('/mes-jobs'), 'projets redirigé vers ses jobs');
+  await page.waitForSelector('main h1:has-text("Mes jobs")', { timeout: 5000 });
+  const jobs = await page.locator('main').innerText();
+  expect(!jobs.includes('€') && (jobs.includes('Mes horaires') || jobs.includes('Aucun job prévu')), 'ses jobs (ou aucun), sans prix : ' + jobs.slice(0, 80));
   await go('planning');
   expect(await page.locator('.cal, .calendar, main').count() >= 1, 'planning visible');
+  // son profil : sa fiche technicien (téléphone…) modifiable, fenêtre sur toute la page (pas enfermée dans la barre du haut)
+  await page.click('.acct-btn');
+  await page.click('.acct-menu button:has-text("Mon profil")');
+  await page.waitForSelector('.modal input[aria-label="Téléphone"]');
+  const box = await page.locator('.modal-bg').boundingBox();
+  expect(box && box.height > 600, 'fenêtre du profil sur toute la page (' + JSON.stringify(box) + ')');
+  expect(/ma fiche technicien/i.test(await page.locator('.modal').innerText()), 'rubrique Ma fiche technicien');
+  expect(await page.locator('.modal input[aria-label*="Tarif"], .modal input[aria-label*="tarif"]').count() === 0, 'jamais ses tarifs');
+  await page.fill('.modal input[aria-label="Téléphone"]', '+32 470 99 88 77');
+  await page.fill('.modal input[aria-label="Ville"]', 'Namur');
+  await page.click('.modal button:text-is("Enregistrer")');
+  await page.waitForSelector('.modal .avail.ok');
+  await page.click('.modal button:text-is("Fermer")');
+  await page.click('.acct-btn');
+  await page.click('.acct-menu button:has-text("Mon profil")');
+  await page.waitForSelector('.modal input[aria-label="Téléphone"]');
+  expect(await page.inputValue('.modal input[aria-label="Téléphone"]') === '+32 470 99 88 77' && await page.inputValue('.modal input[aria-label="Ville"]') === 'Namur', 'fiche technicien enregistrée');
+  await page.click('.modal button:text-is("Fermer")');
 });
 
 await step('MFA (TOTP) : activation par QR + code à 6 chiffres obligatoire à chaque connexion', async () => {
   // repasse en admin
-  await page.click('.side-user');
+  await page.click('.acct-btn'); await page.click('.acct-out');
   await page.waitForSelector('.login-card');
   await page.locator('input[aria-label="Email"]').fill('nico@fab.be');
   await page.locator('input[aria-label="Mot de passe"]').fill('secret1');
@@ -3523,7 +3618,7 @@ await step('MFA (TOTP) : activation par QR + code à 6 chiffres obligatoire à c
   await page.waitForTimeout(500);
   expect((await row.locator('button', { hasText: 'MFA…' }).count()) === 1, 'MFA activé sur le compte');
   // déconnexion → reconnexion : code demandé
-  await page.click('.side-user');
+  await page.click('.acct-btn'); await page.click('.acct-out');
   await page.waitForSelector('.login-card');
   await page.locator('input[aria-label="Email"]').fill('nico@fab.be');
   await page.locator('input[aria-label="Mot de passe"]').fill('secret1');
@@ -3538,7 +3633,7 @@ await step('MFA (TOTP) : activation par QR + code à 6 chiffres obligatoire à c
   await page.click('button:text-is("Vérifier le code")');
   await page.waitForLoadState('load');
   await page.waitForSelector('.sidebar nav');
-  expect((await page.locator('.side-user').innerText()).includes('Nicolas'), 'connexion avec MFA réussie');
+  expect(((await page.locator('.acct-btn').getAttribute('aria-label')) || '').includes('Nicolas'), 'connexion avec MFA réussie');
 });
 
 await step('Connexion externe (OAuth) : bouton Google, code à usage unique, rattachement par email (+ MFA)', async () => {
@@ -3565,7 +3660,7 @@ await step('Connexion externe (OAuth) : bouton Google, code à usage unique, rat
   await page.evaluate(() => { try { localStorage.setItem('fab.sync.url', 'http://localhost:9999/api/sync.php'); } catch {} });
   await page.reload();
   await page.waitForSelector('.sidebar nav, .login-card');
-  if (await page.locator('.sidebar nav').count()) { await page.click('.side-user'); await page.waitForSelector('.login-card'); }
+  if (await page.locator('.sidebar nav').count()) { await page.click('.acct-btn'); await page.click('.acct-out'); await page.waitForSelector('.login-card'); }
   const gBtn = page.locator('button[aria-label="Se connecter avec Google"]');
   expect((await gBtn.count()) === 1, 'bouton Google affiché (serveur configuré)');
   const [popup] = await Promise.all([page.waitForEvent('popup'), gBtn.click()]);
@@ -3583,7 +3678,7 @@ await step('Connexion externe (OAuth) : bouton Google, code à usage unique, rat
   await page.click('button:text-is("Vérifier le code")');
   await page.waitForLoadState('load');
   await page.waitForSelector('.sidebar nav');
-  expect((await page.locator('.side-user').innerText()).includes('Nicolas'), 'connecté via Google (rattaché à nico@fab.be) + MFA OK');
+  expect(((await page.locator('.acct-btn').getAttribute('aria-label')) || '').includes('Nicolas'), 'connecté via Google (rattaché à nico@fab.be) + MFA OK');
   await ctx.unroute('**/api/oauth.php**');
   await ctx.unroute('**/api/sync.php**');
   await page.evaluate(() => { try { localStorage.removeItem('fab.sync.url'); } catch {} });
@@ -3602,7 +3697,7 @@ await step('Mot de passe oublié : demande de lien depuis l’écran de connexio
   await page.evaluate(() => { try { localStorage.setItem('fab.sync.url', 'http://localhost:9999/api/sync.php'); } catch {} });
   await page.reload();
   await page.waitForSelector('.sidebar nav, .login-card');
-  if (await page.locator('.sidebar nav').count()) { await page.click('.side-user'); await page.waitForSelector('.login-card'); }
+  if (await page.locator('.sidebar nav').count()) { await page.click('.acct-btn'); await page.click('.acct-out'); await page.waitForSelector('.login-card'); }
   const forgotBtn = page.locator('button:has-text("Mot de passe oublié ?")');
   expect((await forgotBtn.count()) === 1, 'lien « Mot de passe oublié ? » affiché sur l’écran de connexion');
   await forgotBtn.click();
@@ -3790,6 +3885,72 @@ await step('Kits : type d’article simple / kit virtuel / kit fixe (caisse mont
   await page.waitForSelector('.modal', { state: 'detached' });
   const row = page.locator('table.list tbody tr', { hasText: 'Caisse micros test' });
   expect((await row.innerText()).includes('Kit fixe'), 'badge « Kit fixe » dans le catalogue');
+});
+
+await step('Kit fixe dans un projet : son contenu (bloqué dans les caisses) n’est pas compté en manque ni « en réparation »', async () => {
+  await resetDemo();
+  await go('projets');
+  await page.evaluate(async () => {
+    const open = () => new Promise((r) => { const q = indexedDB.open('fabevent_' + (localStorage.getItem('fabevent.workspace') || 'principal')); q.onsuccess = () => r(q.result); });
+    const d = await open();
+    const t = new Date().toISOString();
+    const put = (e) => new Promise((r) => { const tx = d.transaction('equipment', 'readwrite'); tx.objectStore('equipment').put(e); tx.oncomplete = r; });
+    const base = { createdAt: t, updatedAt: t, category: 'Lumière', dailyPrice: 10, isKit: false, kitItems: [] };
+    await put({ ...base, id: 'eq-fresnel-t', name: 'Fresnel test 1kW', quantity: 12 });
+    await put({ ...base, id: 'eq-kitfresnel-t', name: 'Kit Fresnel test', quantity: 2, isKit: true, kitType: 'fixe', kitCheck: true, kitItems: [{ equipmentId: 'eq-fresnel-t', qty: 6 }] });
+  });
+  await page.reload();
+  await page.waitForSelector('.sidebar nav');
+  await openProject('Conférence annuelle');
+  await tab('Équipement');
+  const scene = page.locator('.sub', { hasText: 'Salle plénière' }).locator('.eq-group[data-group="Scène"]');
+  const qa = scene.locator('input[aria-label="Ajouter un article"]');
+  await qa.fill('2 kit fresnel test');
+  await qa.press('Enter');
+  await page.waitForTimeout(600);
+  const kitRow = scene.locator('tr', { hasText: 'Kit Fresnel test' }).first();
+  await kitRow.waitFor({ timeout: 3000 }).catch(() => {});
+  expect(await kitRow.count() === 1, 'kit ajouté : ' + (await scene.innerText()).replace(/\s+/g, ' ').slice(0, 300));
+  const part = scene.locator('tr', { hasText: 'Fresnel test 1kW' }).first();
+  await part.waitFor({ timeout: 3000 });
+  const txt = await part.innerText();
+  expect(!txt.includes('manque') && !txt.includes('réparation'), 'contenu de la caisse : ni « manque » ni « réparation / transfert » (' + txt.replace(/\s+/g, ' ').slice(0, 90) + ')');
+  expect(txt.includes('dans la caisse'), 'contenu signalé « dans la caisse »');
+});
+
+await step('Catégories du matériel : remanier après coup (glisser sous une autre, déplacer plusieurs, fusionner un doublon)', async () => {
+  await resetDemo();
+  const okAll = (d) => d.accept().catch(() => {});
+  page.on('dialog', okAll);
+  await go('materiel');
+  await page.click('main button:text-is("Catégories")');
+  await page.waitForSelector('.modal .cat-tree');
+  const row = (path) => page.locator(`.modal .cat-row[data-path="${path}"]`);
+  // glisser « Lumière › Effets » sur « Son »
+  await row('Lumière › Effets').locator('.cat-grip').dragTo(row('Son'));
+  await row('Son › Effets').waitFor({ timeout: 3000 }).catch(() => {});
+  expect(await row('Son › Effets').count() === 1, 'glissé sous Son : ' + (await page.locator('.modal .cat-row[data-path]').evaluateAll((r) => r.map((x) => x.dataset.path))).join(' | '));
+  expect(await row('Lumière › Effets').count() === 0, 'glissé : Effets rangé sous Son');
+  // cocher deux sous-catégories et les déplacer d'un coup sous Vidéo
+  await row('Son › Effets').locator('input[type=checkbox]').check();
+  await row('Son › Micro').locator('input[type=checkbox]').check();
+  expect((await page.locator('.modal .cat-bulk').innerText()).includes('2 cochée'), 'barre « 2 cochée(s) »');
+  const bulk = page.locator('.modal select[aria-label="Déplacer les catégories cochées dans"]');
+  expect(!(await bulk.innerText()).includes('Son › Micro'), 'on ne propose pas de ranger une catégorie dans elle-même');
+  await bulk.selectOption({ label: 'Dans : Vidéo' });
+  await page.click('.modal .cat-bulk button:text-is("Déplacer")');
+  await row('Vidéo › Micro').waitFor({ timeout: 3000 });
+  expect(await row('Vidéo › Effets').count() === 1 && await row('Son › Micro').count() === 0, 'déplacées ensemble sous Vidéo');
+  // fusionner le doublon « Son › Console » dans « Lumière › Console » : le matériel suit
+  const n = async (path) => Number(((await row(path).locator('.cat-count').innerText()).match(/\d+/) || ['0'])[0]);
+  const a = await n('Son › Console'); const b = await n('Lumière › Console');
+  await row('Son › Console').locator('input[type=checkbox]').check();
+  await bulk.selectOption({ label: 'Dans : Lumière › Console' });
+  await page.click('.modal .cat-bulk button:text-is("Fusionner dedans")');
+  await row('Son › Console').waitFor({ state: 'detached', timeout: 3000 });
+  expect(await n('Lumière › Console') === a + b, `fusion : ${a} + ${b} articles dans Lumière › Console`);
+  page.off('dialog', okAll);
+  await page.keyboard.press('Escape');
 });
 
 await step('Catalogue modifié : rien ne change tout seul dans les projets, mise à jour proposée et choisie', async () => {
@@ -4227,6 +4388,65 @@ await step('Bon de commande : créé, approuvé, montant dépassé → nouvelle 
   await page.click('.modal button:text-is("Enregistrer")');
   await page.waitForTimeout(300);
   expect((await inPage('table.list').innerText()).includes('À approuver'), 'repasse à approuver');
+});
+
+await step('Mails reçus : rangés dans le projet, « à classer » avec bulle, rangement en un clic', async () => {
+  await resetDemo();
+  await go('projets');
+  await page.evaluate(async () => {
+    const open = () => new Promise((r) => { const q = indexedDB.open('fabevent_' + (localStorage.getItem('fabevent.workspace') || 'principal')); q.onsuccess = () => r(q.result); });
+    const d = await open();
+    const all = (t) => new Promise((r) => { const q = d.transaction(t).objectStore(t).getAll(); q.onsuccess = () => r(q.result); });
+    const p = (await all('projects')).find((x) => x.name.includes('Mariage Dupont'));
+    const t = new Date().toISOString();
+    const put = (m) => new Promise((r) => { const tx = d.transaction('mails', 'readwrite'); tx.objectStore('mails').put(m); tx.oncomplete = r; });
+    await put({ id: 'in-test-1', createdAt: t, updatedAt: t, incoming: true, ok: true, from: 'claire@exemple.be', fromName: 'Claire Dupont', to: ['projets@fabri.live'], subject: 'Plan de table définitif', text: 'Bonjour,\nvoici le plan de table.\nMerci', projectId: p.id, matchedBy: 'client', attachments: ['plan.pdf'] });
+    await put({ id: 'in-test-2', createdAt: t, updatedAt: t, incoming: true, ok: true, from: 'inconnu@exemple.be', to: ['projets@fabri.live'], subject: 'Demande de prix sono', text: 'Quel est votre tarif ?' });
+  });
+  await page.reload();
+  await page.waitForSelector('.sidebar nav');
+  const badge = page.locator('.sidebar a[href="#/emails"] .nav-badge');
+  if (!await badge.count()) await page.locator('.sidebar .nav-group-btn', { has: page.locator('.nav-badge') }).last().click();
+  expect((await page.locator('.sidebar a[href="#/emails"] .nav-badge').getAttribute('aria-label')) === '1 mail reçu à classer', 'bulle « 1 mail reçu à classer »');
+  await go('emails');
+  await page.waitForSelector('#a-classer .rmail');
+  expect((await page.locator('#a-classer h2').innerText()).includes('(1)'), 'un mail à classer');
+  expect((await page.locator('main').innerText()).includes('Plan de table définitif'), 'le mail rangé figure dans la liste');
+  const sel = page.locator('#a-classer select[aria-label="Ranger dans"]');
+  const val = await sel.locator('option', { hasText: 'Mariage Dupont' }).first().getAttribute('value');
+  await sel.selectOption(val);
+  // sans serveur (démo) : la section disparaît quand il n'y a plus rien à classer
+  await page.locator('#a-classer').waitFor({ state: 'detached', timeout: 5000 });
+  await openProject('Mariage Dupont-Lemaire');
+  const card = page.locator('.card.notes-private');
+  await card.waitFor();
+  const txt = await card.innerText();
+  expect(txt.includes('Mails reçus (2)') && txt.includes('Plan de table définitif') && txt.includes('Demande de prix sono'), 'les deux mails dans le projet');
+  expect(txt.includes('Claire Dupont') && txt.includes('voici le plan de table') && txt.includes('plan.pdf'), 'expéditeur, texte, pièces jointes');
+  expect(txt.includes("rangé par l'adresse du client"), 'comment le mail a été rangé');
+  await resetDemo();
+});
+
+await step('Projet : notes publiques (équipe, sous-traitants) et notes privées (bureau) séparées', async () => {
+  await openProject('Mariage Dupont-Lemaire');
+  const pub = page.locator('.card.notes-public');
+  const priv = page.locator('.card.notes-private');
+  expect(await pub.count() === 1 && await priv.count() === 1, 'deux cartes : notes publiques et notes privées');
+  expect((await priv.innerText()).includes('jamais montrées aux sous-traitants'), 'la carte privée dit qui la voit');
+  await priv.locator('textarea[aria-label="Notes privées"]').fill('Budget serré, ne pas dépasser 3000');
+  await pub.locator('h2').click();
+  await page.waitForTimeout(400);
+  await openProject('Mariage Dupont-Lemaire');
+  expect(await page.locator('.card.notes-private textarea').inputValue() === 'Budget serré, ne pas dépasser 3000', 'note privée enregistrée');
+  await pub.locator('button', { hasText: '+ Note pour les documents' }).click();
+  const item = pub.locator('.note-item').last();
+  await item.waitFor();
+  const vis = item.locator('label', { hasText: "Visible par l'équipe" }).locator('input');
+  expect(!(await vis.isChecked()), 'note de devis : pas visible par l’équipe par défaut');
+  await item.locator('label', { hasText: 'Feuille de route' }).locator('input').click();
+  await page.waitForTimeout(300);
+  expect(await vis.isChecked() && await vis.isDisabled(), 'imprimée sur la feuille de route : forcément visible par l’équipe');
+  await resetDemo();
 });
 
 await step('Disponibilité rapide : article et période → quantité libre', async () => {

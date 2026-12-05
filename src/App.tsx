@@ -1,13 +1,13 @@
 import { useEffect, useState } from 'react';
 import { Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { useAlerts } from './alerts';
-import { hasUsers, logout, useUserState } from './auth';
+import { alertBadges, useAlerts } from './alerts';
+import type { Badge } from './alerts';
+import { hasUsers, useUserState } from './auth';
 import { Login } from './components/Login';
 import { GlobalSearch, openGlobalSearch } from './components/GlobalSearch';
 import { pathAllowed, roleHome, setCustomRoles } from './roles';
 import { useSettings } from './components/ui';
-import { ROLE_LABELS } from './types';
 import { currentWorkspace, db } from './db';
 import { patch, save } from './utils';
 import { APP_PR, APP_PR_URL, APP_VERSION } from './version';
@@ -36,7 +36,8 @@ import Vehicles from './pages/Vehicles';
 import Shortages from './pages/Shortages';
 import { SyncBadge, useSyncState } from './components/SyncPanel';
 import { BaseSwitcher } from './components/BaseSwitcher';
-import { loginRequested, serverLogout, serverOn } from './serverAuth';
+import { AccountMenu } from './components/AccountMenu';
+import { loginRequested, serverOn } from './serverAuth';
 import Venues, { VenueDetail } from './pages/Venues';
 import CrewAssignmentPage from './pages/crewAssign';
 import QrCard from './pages/QrCard';
@@ -49,15 +50,17 @@ import { checkNotifications } from './notify';
 import { QuickAvailability } from './components/QuickAvailability';
 import TasksPage from './pages/TasksPage';
 import EmailsPage from './pages/EmailsPage';
+import MyJobs from './pages/MyJobs';
 import PurchaseOrders from './pages/PurchaseOrders';
 import Plans from './pages/Plans';
 import Owners from './pages/Owners';
-import { reloadApp, showLoading, Splash } from './splash';
+import { Splash } from './splash';
 
 type NavItem = [string, string, IconName];
 /** menu : entrées isolées ou sous-menus repliables [titre, icône, entrées] */
 const NAV: (NavItem | [string, IconName, NavItem[]])[] = [
   ['/', 'Tableau de bord', 'grid'],
+  ['/mes-jobs', 'Mes jobs', 'clock'],
   ['Projets', 'folder', [
     ['/projets', 'Projets', 'folder'],
     ['/planning', 'Planning', 'calendar'],
@@ -84,7 +87,7 @@ const NAV: (NavItem | [string, IconName, NavItem[]])[] = [
   ['Gestion', 'receipt', [
     ['/comptabilite', 'Export comptable', 'receipt'],
     ['/bons-de-commande', 'Bons de commande', 'file'],
-    ['/emails', 'Emails envoyés', 'mail'],
+    ['/emails', 'Emails', 'mail'],
     ['/rapports', 'Rapports', 'chart'],
   ]],
   ['Configuration', 'sliders', [
@@ -93,11 +96,21 @@ const NAV: (NavItem | [string, IconName, NavItem[]])[] = [
   ]],
 ];
 /** initiales pour l'avatar (« Nicolas Fabri » → « NF ») */
-const initials = (name = '') => name.trim().split(/\s+/).slice(0, 2).map((w) => w[0] || '').join('').toUpperCase() || '?';
 const isGroup = (x: NavItem | [string, IconName, NavItem[]]): x is [string, IconName, NavItem[]] => Array.isArray(x[2]);
 const onPath = (path: string, to: string) => (to === '/' ? path === '/' : path === to || path.startsWith(to + '/'));
 const OPEN_KEY = 'fabevent.menuOpen';
 const readOpen = (): string[] => { try { return JSON.parse(localStorage.getItem(OPEN_KEY) || '[]'); } catch { return []; } };
+
+/** En haut de la page ouverte depuis une bulle du menu : ce que compte le nombre */
+function BadgeExplain({ b }: { b?: Badge }) {
+  if (!b || b.n <= 0) return null;
+  return (
+    <div className="info badge-explain" role="note">
+      <span className="nav-badge">{b.n}</span>
+      <div><strong>{b.text}</strong><br /><span className="muted">{b.detail}</span></div>
+    </div>
+  );
+}
 
 /** Retour à la page précédente (dans FabEvent) */
 function BackButton() {
@@ -132,15 +145,8 @@ export default function App() {
   const role = me?.role;
   const appSettings = useSettings();
   setCustomRoles(appSettings.customRoles, me);
-  /** badge d'alerte par entrée du menu */
-  const badge: Record<string, [number, string]> = {
-    '/penuries': [alerts.penuries, 'manque(s) réel(s) de matériel à venir ou consommable(s) à racheter'],
-    '/comptabilite': [alerts.enRetard, 'facture(s) en retard de paiement'],
-    '/maintenance': [alerts.controles, 'contrôle(s) périodique(s) à faire dans les 30 jours'],
-    '/attribution': [alerts.postes, 'poste(s) sans technicien sur les projets confirmés à venir'],
-    '/taches': [alerts.taches, 'tâche(s) en retard'],
-    '/bons-de-commande': [alerts.bons, 'bon(s) de commande à approuver'],
-  };
+  /** bulle d'alerte par entrée du menu : le nombre et ce qu'il compte */
+  const badge = alertBadges(alerts);
   // devis accepté en ligne avec des options choisies : les lignes passent en « non optionnelles » (facturées), une seule fois
   const pendingOpts = useLiveQuery(() => db.docs.filter((d) => d.type === 'devis' && d.status === 'accepte' && (d.acceptedOptions || []).length > 0 && !d.optionsApplied).toArray(), []) || [];
   useEffect(() => {
@@ -160,16 +166,21 @@ export default function App() {
   useEffect(() => setMenu(false), [loc.pathname, loc.search]);
   // notifications : vérifiées au démarrage puis toutes les heures (devis expirés, factures échues, devis en ligne…)
   useEffect(() => {
-    if (locked) return;
+    // sous-traitant : ni alertes du bureau, ni liens des propriétaires, ni boîte des projets
+    if (locked || role === 'subcontractor') return;
     const run = () => { void checkNotifications().catch(() => undefined); };
     // liens des propriétaires : fiche publiée à jour, blocages faits depuis leur lien notifiés (toutes les 10 minutes)
     const portals = () => { void import('./ownerPortal').then((m) => m.publishOwnerPortals()).catch(() => undefined); };
     const p0 = setTimeout(portals, 5000);
     const pt = setInterval(portals, 600_000);
+    // boîte des projets (mails en Cc ou transférés) : relevée à l'ouverture puis toutes les 2 minutes
+    const inbox = () => { void import('./inbox').then((m) => m.pollInbox()).catch(() => undefined); };
+    const i0 = setTimeout(inbox, 6000);
+    const it = setInterval(inbox, 120_000);
     const t0 = setTimeout(run, 3000);
     const t = setInterval(run, 3600_000);
-    return () => { clearTimeout(t0); clearInterval(t); clearTimeout(p0); clearInterval(pt); };
-  }, [locked]);
+    return () => { clearTimeout(t0); clearInterval(t); clearTimeout(p0); clearInterval(pt); clearTimeout(i0); clearInterval(it); };
+  }, [locked, role]);
   useEffect(() => {
     const on = () => setOnline(true), off = () => setOnline(false);
     window.addEventListener('online', on);
@@ -190,11 +201,12 @@ export default function App() {
         <button type="button" className="ghost side-close" onClick={() => setMenu(false)} aria-label="Fermer le menu"><Icon name="x" /></button>
         <nav>
           {(() => {
-            const allowed = (to: string) => !role || role === 'admin' || pathAllowed(to, role);
+            // « Mes jobs » : la page du sous-traitant seulement
+            const allowed = (to: string) => (to === '/mes-jobs' ? role === 'subcontractor' : !role || role === 'admin' || pathAllowed(to, role));
             const link = ([to, label, icon]: NavItem, sub?: boolean) => (
               <NavLink key={to} to={to} end={to === '/'} className={sub ? 'nav-sub' : undefined} onClick={() => setMenu(false)}>
-                <Icon name={icon} />{role === 'subcontractor' && to === '/attribution' ? 'Mon planning' : label}
-                {badge[to]?.[0] > 0 && <span className="nav-badge" role="img" aria-label={`${badge[to][0]} ${badge[to][1]}`} data-tip={`${badge[to][0]} ${badge[to][1]}`}>{badge[to][0]}</span>}
+                <Icon name={icon} />{role === 'subcontractor' && to === '/planning' ? 'Mon planning' : label}
+                {badge[to]?.n > 0 && <span className="nav-badge" role="img" aria-label={badge[to].text} data-tip={badge[to].text}>{badge[to].n}</span>}
               </NavLink>
             );
             const entries = NAV.map((x) => (isGroup(x) ? ([x[0], x[1], x[2].filter(([to]) => allowed(to))] as [string, IconName, NavItem[]]) : x)).filter((x) => (isGroup(x) ? x[2].length > 0 : allowed(x[0])));
@@ -207,9 +219,9 @@ export default function App() {
               if (items.length === 1) return link(items[0]);
               const here = items.some(([to]) => onPath(loc.pathname, to));
               const open = here || openGroups.includes(title);
-              const alerts = items.reduce((n, [to]) => n + (badge[to]?.[0] || 0), 0);
+              const alerts = items.reduce((n, [to]) => n + (badge[to]?.n || 0), 0);
               // détail de la bulle d'un menu replié : chaque alerte avec sa page
-              const detail = items.filter(([to]) => badge[to]?.[0] > 0).map(([to, label]) => `• ${badge[to][0]} ${badge[to][1]} (${label})`).join('\n');
+              const detail = items.filter(([to]) => badge[to]?.n > 0).map(([to, label]) => `• ${badge[to].text} (${label})`).join('\n');
               return (
                 <div key={title} className={'nav-group' + (open ? ' open' : '') + (here ? ' here' : '')}>
                   <button type="button" className="nav-group-btn" aria-expanded={open} onClick={() => toggleGroup(title)} disabled={here} title={here ? undefined : open ? 'Replier' : 'Déplier'}>
@@ -224,16 +236,10 @@ export default function App() {
           })()}
         </nav>
         <SyncBadge online={online} />
-        {me && anyUsers === true && (
-          <button className="side-user side-me" onClick={async () => { showLoading(); await serverLogout(); logout(); reloadApp(); }} title="Se déconnecter">
-            <span className="avatar" aria-hidden="true">{initials(me.name)}</span>
-            <span className="side-me-txt"><strong>{me.name}</strong><small>{ROLE_LABELS[me.role].split(' (')[0]} — se déconnecter</small></span>
-          </button>
-        )}
         <div className="side-version">v{APP_VERSION} · <a href={APP_PR_URL} target="_blank" rel="noreferrer">PR #{APP_PR}</a></div>
       </aside>
       {menu && <div className="side-backdrop" onClick={() => setMenu(false)} aria-hidden="true" />}
-      <GlobalSearch role={role} />
+      {role !== 'subcontractor' && <GlobalSearch role={role} />}
       <div className="content">
       <div className="topbar">
         <button className="ghost tb-menu" onClick={() => setMenu(!menu)} aria-label={menu ? 'Fermer le menu' : 'Menu'} aria-expanded={menu}><Icon name={menu ? 'x' : 'menu'} /></button>
@@ -243,15 +249,18 @@ export default function App() {
           <Icon name="search" /><span className="tb-search-ph">Rechercher un projet, du matériel, un contact…</span><kbd>Ctrl K</kbd>
         </button>
         <div className="tb-tools">
-          <UndoButton />
-          <QuickAvailability />
-          <NotificationBell />
+          {role !== 'subcontractor' && <>
+            <UndoButton />
+            <QuickAvailability />
+            <NotificationBell />
+          </>}
           {(!role || role === 'admin') && <NavLink to="/projets?nouveau=1" className="tb-create" title="Nouveau projet" aria-label="Nouveau projet"><Icon name="plus" /></NavLink>}
-          {me?.id && me.name && <span className="avatar tb-avatar" title={`${me.name} · ${ROLE_LABELS[me.role].split(' (')[0]}`} aria-hidden="true">{initials(me.name)}</span>}
+          {me?.id && anyUsers === true && <AccountMenu me={me} />}
         </div>
       </div>
       <main className="main">
-        <OpenTabs />
+        {role !== 'subcontractor' && <OpenTabs />}
+        <BadgeExplain b={Object.entries(badge).find(([to]) => onPath(loc.pathname, to))?.[1]} />
         {role && role !== 'admin' && !pathAllowed(loc.pathname, role) ? <Navigate to={roleHome(role)} replace /> : null}
         <Routes>
           <Route path="/" element={<Dashboard />} />
@@ -259,6 +268,7 @@ export default function App() {
           <Route path="/projets/:id" element={<ProjectDetail />} />
           <Route path="/documents/:id" element={<DocumentView />} />
           <Route path="/planning" element={<Calendar />} />
+          <Route path="/mes-jobs" element={<MyJobs />} />
           <Route path="/materiel" element={<EquipmentList />} />
           <Route path="/materiel/:id" element={<EquipmentDetail />} />
           <Route path="/lieux" element={<Venues />} />

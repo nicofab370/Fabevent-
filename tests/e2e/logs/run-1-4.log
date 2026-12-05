@@ -1,0 +1,95 @@
+
+FabEvent — tests de bout en bout
+
+
+  — audit des autres fonctionnalités —
+  ✓ Import CSV : matériel (séparateur ;, virgule décimale) et contacts (1.5 s)
+  ✓ Accessoires automatiques et quantité qui suit (1.9 s)
+  ✓ Consommables : passés en « Terminé », ils sortent du stock (2.5 s)
+  ✓ Indisponibilité d’un technicien signalée sur un poste (1.7 s)
+  ✓ Véhicule réservé deux fois : conflit signalé (5.1 s)
+  ✓ Maintenance : réparation (dispo −1) et contrôle non conforme (2.3 s)
+  ✓ Planning : export agenda .ics avec liens vers les projets (0.4 s)
+  ✓ Export comptable : journal CSV et PDF groupé (0.9 s)
+  ✓ Rapports : chiffre d’affaires et valeur du parc (0.4 s)
+  ✓ Projet : tâches, notes, fichiers et registre (3.1 s)
+  ✓ Projet : glisser-déposer un fichier sur la page le joint au projet (2.2 s)
+  ✓ Distance (cartographie simulée) : transport recalculé (4.1 s)
+  ✓ Groupe d’équipement limité à un créneau : 1 jour facturé (1.4 s)
+  ✓ Documents : bon de sortie à cocher, export HTML, Peppol taux normal (3.5 s)
+  ✓ Transfert manuel définitif : le stock change de dépôt (2.2 s)
+  ✓ Bases séparées : une nouvelle base est vide (3.4 s)
+  ✓ Bases séparées : suppression d’une base (1.7 s)
+  ✓ Bases : supprimer la base par défaut (« principal »), puis la dernière base (7.1 s)
+  ✓ Entrepôt : scan d’un code-barres en sortie (4.3 s)
+  ✓ Hors ligne : l’application se recharge sans réseau (3.5 s)
+
+  — compléments Rentman —
+
+  — lot 3 : relecture du manuel Rentman —
+
+  — base des lieux —
+  ✓ Lieux : liste, recherche dans les commentaires, fiche avec projets (4.2 s)
+  ✓ Lieux : commentaire ajouté depuis un projet, alerte et feuille de route (5.2 s)
+
+  — services clients et endroits —
+
+  — glisser-déposer, champs numériques, postes et attribution —
+
+  — emails avec pièces jointes —
+
+  — checklist et inventaire (FABRI.live intégré) —
+  ✓ Checklist : unité scannée, doublon refusé, « ajouter en plus », code inconnu associé (7.4 s)
+  ✓ Checklist : retour, unité abîmée, bilan, déclarer perdu puis retrouver (6.6 s)
+  ✓ Checklist libre : bon collé, articles reconnus et scannés (1.5 s)
+  ✓ Checklist libre : mode édition, kit, filtres, menu (dupliquer, tout décocher) (2.4 s)
+  ✓ Checklist libre : import d’un bon PDF (0.6 s)
+
+  — codes du matériel —
+
+  — mails, équipe, devis, feuille de route, sous-projets —
+
+  — fichiers, équipe, planning, coûts, documents —
+  ✓ Fichiers : un PDF joint s’ouvre dans FabEvent, sans téléchargement (4.6 s)
+  ✓ Équipe : « Sait aussi faire » accepte les espaces et les virgules en tapant (1.6 s)
+  ✓ Équipe : liste de postes préétablie, coût client prévu, postes sans technicien bien visibles (3.6 s)
+  ✓ Techniciens : tarif propre à une fonction (2.5 s)
+  ✓ Planning : envoyé (provisoire compris), puis horaires changés signalés (3.6 s)
+  ✓ Coûts supplémentaires : fournisseur libre, saisie TVA comprise (2.1 s)
+  ✓ Documents : le plus récent de chaque type, les anciens sur demande (1.7 s)
+  ✓ Document : réordonner les salles (sous-projets) avec Ordre des salles ↑ / ↓ (3.7 s)
+
+  — synchronisation entre appareils (serveur PHP) —
+  ✓ Serveur autonome : jamais connecté = écran de connexion d’office ; le premier compte administrateur se crée depuis l’application (5.5 s)
+  ✓ Serveur autonome : un 2e appareil se connecte avec le compte FabEvent (aucune page interne) (5.2 s)
+  ✓ Synchro : un contact créé sur un appareil apparaît sur l’autre (6.2 s)
+  ✓ Synchro : modification et numérotation sans doublon entre appareils (7.3 s)
+  ✓ Mail : envoyé directement depuis FabEvent, PDF joint (1.4 s)
+  ✓ Devis en ligne : le client s’identifie, signe, confirme par code email ; confirmation et signature reçues (3.6 s)
+  ✓ Équipe : demande de dispo par lien, le technicien répond, la réponse revient dans FabEvent (7.5 s)
+  ✓ Équipe : formulaire d’inscription public, fiche à valider (9.8 s)
+  ✓ Équipe : lien d’agenda en ligne (abonnement Google / iPhone / Outlook) (0.6 s)
+  ✓ Plusieurs bases avec le même compte : sélecteur de base, sans se reconnecter (10.9 s)
+  ✓ Base supprimée puis recréée avec le même nom : l’ancienne copie d’un appareil ne revient pas (21.3 s)
+  ✓ Mot de passe oublié : lien reçu par email, nouveau mot de passe, connexion (2.2 s)
+  ✓ Mot de passe oublié sans email : code d’installation (fabevent-config / fichier) puis connexion directe (2.1 s)
+  ✓ Choix du matériel : regrouper par propriétaire / dépôt, filtrer propriétaire et catégories (5.9 s)
+  ✓ Équipe : bouton « Lien ma fiche » par personne (3.7 s)
+
+  — nouveautés —
+  ✓ Kit ajouté au projet : le scan d’un composant du kit est reconnu (pas « en plus ») (5.6 s)
+  ✓ Devis : groupes d'options au choix + version (n° de PR) affichée (6.1 s)
+  ✓ Remplissage automatique : adresse d’un lieu trouvée sur la carte, article complété depuis un article semblable (4.1 s)
+  ✓ Tableaux : clic sur le titre d’une colonne = tri A → Z, puis Z → A (texte et montants) (4.0 s)
+
+  — vérification de la liste (v51) —
+  ✓ Kit : un élément manquant ne met pas tout le kit en manque (« incomplet » + élément en cause) (4.8 s)
+  ✓ Notifications : facture échue dans la cloche, tout marquer comme lu (8.3 s)
+  ✓ Avertissement sur un contact : affiché dans le projet (1.8 s)
+  ✓ Tâches : tâche relative au projet et tâche libre dans la page Tâches (2.1 s)
+  ✓ Bon de commande : créé, approuvé, montant dépassé → nouvelle approbation (1.4 s)
+  ✓ Disponibilité rapide : article et période → quantité libre (0.1 s)
+  ✓ Tableau de bord : tableau « Mes finances » et widget ajouté (0.7 s)
+  ✓ Aucune erreur dans la console du navigateur (0.0 s)
+
+62/62 scénarios réussis

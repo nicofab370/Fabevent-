@@ -110,7 +110,7 @@ function ProjectPage({ d }: { d: ProjectData }) {
         </div>
       )}
 
-      <div className="stats" style={project.color ? { borderLeft: `4px solid ${project.color}`, paddingLeft: 10 } : undefined}>
+      <div className="stats">
         <div className="stat"><b style={{ fontSize: 15 }}>{client?.company || '—'}</b><span>client{project.contactPerson && ` · ${project.contactPerson}`}</span></div>
         <div className="stat"><b style={{ fontSize: 15 }}>{fmtRange(project.start, project.end)}</b><span>{project.venue || 'lieu non défini'} · {subs.length} sous-projet(s)</span></div>
         <div className="stat"><b>{money(finance.totalHT)}</b><span>total HT</span></div>
@@ -129,7 +129,7 @@ function ProjectPage({ d }: { d: ProjectData }) {
         </div>
       )}
       {project.isTemplate && (
-        <div className="info" style={{ borderLeft: '4px solid #7c3aed' }}>
+        <div className="info">
           <strong>Modèle de projet</strong> — il n'apparaît pas dans le planning et ne réserve rien. Utilise-le depuis « Projets → + Nouveau projet → À partir d'un modèle ».
         </div>
       )}

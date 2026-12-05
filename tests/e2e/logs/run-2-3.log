@@ -1,0 +1,111 @@
+
+FabEvent — tests de bout en bout
+
+  ✓ Création complète : contact, article, projet, horaires, matériel, devis (4.2 s)
+
+  — audit des autres fonctionnalités —
+  ✓ Import CSV : matériel (séparateur ;, virgule décimale) et contacts (1.5 s)
+  ✓ Accessoires automatiques et quantité qui suit (1.8 s)
+  ✓ Consommables : passés en « Terminé », ils sortent du stock (2.5 s)
+  ✓ Indisponibilité d’un technicien signalée sur un poste (1.6 s)
+  ✓ Véhicule réservé deux fois : conflit signalé (5.1 s)
+  ✓ Maintenance : réparation (dispo −1) et contrôle non conforme (2.2 s)
+  ✓ Planning : export agenda .ics avec liens vers les projets (0.4 s)
+  ✓ Export comptable : journal CSV et PDF groupé (0.8 s)
+  ✓ Rapports : chiffre d’affaires et valeur du parc (0.4 s)
+  ✓ Projet : tâches, notes, fichiers et registre (3.0 s)
+  ✓ Projet : glisser-déposer un fichier sur la page le joint au projet (2.1 s)
+  ✓ Distance (cartographie simulée) : transport recalculé (4.1 s)
+  ✓ Groupe d’équipement limité à un créneau : 1 jour facturé (1.4 s)
+  ✓ Documents : bon de sortie à cocher, export HTML, Peppol taux normal (3.2 s)
+  ✓ Transfert manuel définitif : le stock change de dépôt (2.0 s)
+  ✓ Bases séparées : une nouvelle base est vide (3.4 s)
+  ✓ Bases séparées : suppression d’une base (1.7 s)
+  ✓ Bases : supprimer la base par défaut (« principal »), puis la dernière base (7.1 s)
+  ✓ Entrepôt : scan d’un code-barres en sortie (32.3 s)
+  ✓ Hors ligne : l’application se recharge sans réseau (3.4 s)
+
+  — compléments Rentman —
+
+  — lot 3 : relecture du manuel Rentman —
+  ✓ Aperçu financier : par catégorie (matériel location / vente), et par sous-projet (5.2 s)
+  ✓ Entrepôt : 1re sortie → En cours, tout rentré → Exécution terminée (5.9 s)
+  ✓ Entrepôt : une salle en attente n’apparaît qu’une fois prête pour la préparation (2.5 s)
+  ✓ Champ en liste déroulante : colonne et filtre des projets (0.6 s)
+
+  — base des lieux —
+
+  — services clients et endroits —
+
+  — glisser-déposer, champs numériques, postes et attribution —
+  ✓ Matériel : glisser un article du catalogue dans un groupe (5.2 s)
+  ✓ Matériel : déplacer une ligne vers un autre groupe, « + » du catalogue sur le groupe choisi (1.4 s)
+  ✓ Champ numérique : on peut le vider sans qu’un 0 reste (1.1 s)
+  ✓ Sous-projets : le vocabulaire « sous-projet » remplace « salle » (1.4 s)
+  ✓ Postes : prévoir 3 techniciens sur un créneau, sans les attribuer (2.5 s)
+  ✓ Attribution : page de tous les projets, candidats disponibles d’abord (0.9 s)
+
+  — emails avec pièces jointes —
+
+  — checklist et inventaire (FABRI.live intégré) —
+  ✓ Inventaire : kit compté d’un coup, annulation, comptage gardé au rechargement (6.0 s)
+  ✓ Inventaire : compté en plusieurs endroits (dépôt + camion), corriger, annuler le dernier (0.9 s)
+  ✓ Inventaire : après avoir validé une quantité, on reste à la même position dans la liste (2.0 s)
+  ✓ Inventaire : kit compté kit par kit (contenu coché, kit complet tout seul) (0.8 s)
+  ✓ Inventaire : kit avec article sérialisé compté à la main (+, numéro touché, kit complet) (0.9 s)
+  ✓ Inventaire : unités en pastilles, scan limité à l’article, scan qui ouvre l’article (1.0 s)
+  ✓ Inventaire : scan de l’étiquette article sérialisé → 1 unité = comptée d’office, plusieurs = sélecteur manuel (2.5 s)
+  ✓ Inventaire : fiche (ajout de stock, état d’une unité, où est-il ?), unité perdue retrouvée au scan (2.3 s)
+  ✓ Inventaire : unités non vues → en réparation, visibles en maintenance (2.1 s)
+  ✓ Inventaire : écarts envoyés article par article, nouvel article créé sur place (1.1 s)
+
+  — codes du matériel —
+
+  — mails, équipe, devis, feuille de route, sous-projets —
+
+  — fichiers, équipe, planning, coûts, documents —
+  ✓ Fichiers : un PDF joint s’ouvre dans FabEvent, sans téléchargement (5.3 s)
+  ✓ Équipe : « Sait aussi faire » accepte les espaces et les virgules en tapant (1.7 s)
+  ✓ Équipe : liste de postes préétablie, coût client prévu, postes sans technicien bien visibles (3.6 s)
+  ✓ Techniciens : tarif propre à une fonction (2.5 s)
+  ✓ Planning : envoyé (provisoire compris), puis horaires changés signalés (3.4 s)
+  ✓ Coûts supplémentaires : fournisseur libre, saisie TVA comprise (32.2 s)
+  ✓ Documents : le plus récent de chaque type, les anciens sur demande (1.7 s)
+  ✓ Document : réordonner les salles (sous-projets) avec Ordre des salles ↑ / ↓ (3.6 s)
+
+  — synchronisation entre appareils (serveur PHP) —
+  ✓ Serveur autonome : jamais connecté = écran de connexion d’office ; le premier compte administrateur se crée depuis l’application (5.4 s)
+  ✓ Serveur autonome : un 2e appareil se connecte avec le compte FabEvent (aucune page interne) (5.0 s)
+  ✓ Synchro : un contact créé sur un appareil apparaît sur l’autre (6.2 s)
+  ✓ Synchro : modification et numérotation sans doublon entre appareils (6.9 s)
+  ✓ Mail : envoyé directement depuis FabEvent, PDF joint (1.1 s)
+  ✓ Devis en ligne : le client s’identifie, signe, confirme par code email ; confirmation et signature reçues (3.3 s)
+  ✓ Équipe : demande de dispo par lien, le technicien répond, la réponse revient dans FabEvent (7.3 s)
+  ✓ Équipe : formulaire d’inscription public, fiche à valider (9.8 s)
+  ✓ Équipe : lien d’agenda en ligne (abonnement Google / iPhone / Outlook) (0.6 s)
+  ✓ Plusieurs bases avec le même compte : sélecteur de base, sans se reconnecter (10.9 s)
+  ✓ Base supprimée puis recréée avec le même nom : l’ancienne copie d’un appareil ne revient pas (21.1 s)
+  ✓ Mot de passe oublié : lien reçu par email, nouveau mot de passe, connexion (2.2 s)
+  ✓ Mot de passe oublié sans email : code d’installation (fabevent-config / fichier) puis connexion directe (2.0 s)
+  ✓ Fiche produit : édition directement dans la page + autres codes (alias) (4.0 s)
+  ✓ Fiche produit : fiche publique (QR) — informations d’utilisation et document joint (2.1 s)
+  ✓ Projet : accessoires facultatifs proposés dans une fenêtre après l’ajout (rien de coché par défaut) (5.5 s)
+  ✓ Devis : bouton lien d'acceptation en ligne (4.9 s)
+
+  — nouveautés —
+  ✓ Kit ajouté au projet : le scan d’un composant du kit est reconnu (pas « en plus ») (5.8 s)
+  ✓ Email : les destinataires proposent d’abord ceux liés au projet (5.3 s)
+  ✓ Modèles : décocher une section la retire de l’aperçu pour ce type de document (1.3 s)
+  ✓ Document : mise en page identique en impression depuis téléphone (390 px) et ordinateur (1400 px) (4.3 s)
+  ✓ Kits : type d’article simple / kit virtuel / kit fixe (caisse montée, contenu bloqué, vérification au choix) (4.0 s)
+  ✓ Tableaux : clic sur le titre d’une colonne = tri A → Z, puis Z → A (texte et montants) (4.1 s)
+
+  — vérification de la liste (v51) —
+  ✓ Projet : dupliquer pour l'édition suivante (dates +1 an, éditions reliées, sans les documents) (7.2 s)
+  ✓ Facture : service et contact de facturation du client, RPM de la société (7.2 s)
+  ✓ Retour : on revient à l'endroit où l'on était (menu, document → projet, fiche → liste) (5.5 s)
+  ✓ Bouton Enregistrer toujours visible (Paramètres, Modèles de documents) (1.4 s)
+  ✓ Import : la référence unique relie et met à jour les articles existants (1.1 s)
+  ✓ Aucune erreur dans la console du navigateur (0.0 s)
+
+78/78 scénarios réussis
