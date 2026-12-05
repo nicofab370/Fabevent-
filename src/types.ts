@@ -10,6 +10,8 @@ export interface EquipmentOwner {
   contactId?: ID;
   /** lettre du propriétaire en tête des codes du matériel (codes « propriétaire-catégorie-numéro ») */
   letter?: string;
+  /** logo du propriétaire (image, data URL) : imprimé sur les étiquettes de son matériel */
+  logo?: string;
   /** lien privé du propriétaire (public.php?o=…) : il voit son matériel et mes réservations, et bloque ses dates */
   token?: string;
 }

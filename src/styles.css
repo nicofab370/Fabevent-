@@ -152,13 +152,13 @@ button, .btn { background: var(--accent); color: var(--accent-ink); border: 1px 
 /* survol à faible spécificité (:where) : les composants qui ont leur propre fond le gardent */
 :where(button, .btn):where(:not(.secondary, .ghost, .danger)):hover { background: var(--accent-hover); text-decoration: none; }
 button:focus-visible, .btn:focus-visible { outline: none; box-shadow: var(--ring); }
-button.secondary { background: var(--panel); color: var(--text); border-color: var(--border-strong); }
-button.secondary:hover { background: var(--hover); border-color: color-mix(in srgb, var(--accent) 35%, var(--border-strong)); }
+button.secondary, .btn.secondary { background: var(--panel); color: var(--text); border-color: var(--border-strong); }
+button.secondary:hover, .btn.secondary:hover { background: var(--hover); border-color: color-mix(in srgb, var(--accent) 35%, var(--border-strong)); }
 button.ghost { background: transparent; color: inherit; padding: 4px 8px; box-shadow: none; }
 button.ghost:hover { background: var(--soft); }
 button.danger { background: var(--panel); color: var(--danger); border-color: color-mix(in srgb, var(--danger) 45%, var(--border)); }
 button.danger:hover { background: var(--danger-soft); }
-button.small { padding: 3px 9px; font-size: 12px; }
+button.small, .btn.small { padding: 3px 9px; font-size: 12px; }
 button:disabled, button:disabled:hover { opacity: .5; cursor: default; filter: none; }
 
 /* ---------- Champs ---------- */
@@ -1584,3 +1584,8 @@ table.list td > .badge:is(.st-demande, .st-brouillon, .st-execute, .st-option, .
 /* choix de matériel regroupé par propriétaire / dépôt */
 .pick-group { position: sticky; top: 0; z-index: 1; padding: 6px 10px; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .03em; color: var(--muted); background: var(--soft); border-bottom: 1px solid var(--border); }
 table.list tr.group-row td { background: var(--soft); font-size: 12px; text-transform: uppercase; letter-spacing: .03em; }
+.owner-logo { height: 32px; max-width: 90px; object-fit: contain; border: 1px solid var(--border); border-radius: 6px; background: #fff; padding: 2px; }
+.owner-cats { display: grid; gap: 6px; }
+.owner-cat { display: grid; grid-template-columns: minmax(0, 1fr) 240px; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 10px; }
+.owner-cat select { width: 100%; }
+@media (max-width: 600px) { .owner-cat { grid-template-columns: 1fr; } }

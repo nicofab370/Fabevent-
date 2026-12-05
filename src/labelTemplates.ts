@@ -106,6 +106,8 @@ export interface LabelTemplate {
   radius?: number;
   /** logo de la société */
   logo?: 'aucun' | 'haut' | 'bas';
+  /** le logo imprimé est celui du propriétaire de l'article (le mien pour mon matériel ou s'il n'a pas de logo) */
+  ownerLogo?: boolean;
   /* ----- mise en page libre ----- */
   symbol?: 'qr' | 'code-barres' | 'les-deux' | 'aucun';
   symbolPos?: 'gauche' | 'droite' | 'dessus' | 'dessous';
@@ -165,6 +167,7 @@ export const LABEL_VARS: { key: string; label: string; example: string }[] = [
   { key: 'code', label: 'Code', example: 'F-S-0010-03' },
   { key: 'serie', label: 'N° de série', example: 'SN 4521' },
   { key: 'unite', label: 'N° d’unité (#3)', example: '#3' },
+  { key: 'proprietaire', label: 'Propriétaire de l’article (ma société pour mon matériel)', example: 'MiiL' },
   { key: 'unite3', label: 'N° d’unité sur 3 chiffres (#052)', example: '#052' },
   { key: 'article', label: 'Nom de l’article (sans n° d’unité)', example: 'Table de mix' },
   { key: 'marque', label: 'Marque', example: 'Allen & Heath' },
@@ -194,7 +197,7 @@ export function labelVars(l: SheetLabel, company: string): Record<string, string
   const [article, no] = splitUnitNo(l.title);
   return {
     nom: l.title, code: l.code, serie: l.serial || '', categorie: l.category || '', emplacement: l.location || '', contenu: l.contents || '',
-    article, unite: no.trim(), unite3: no.trim() ? '#' + no.trim().slice(1).padStart(3, '0') : '', societe: company, date: new Date().toLocaleDateString('fr-BE'),
+    article, unite: no.trim(), unite3: no.trim() ? '#' + no.trim().slice(1).padStart(3, '0') : '', societe: company, proprietaire: company, date: new Date().toLocaleDateString('fr-BE'),
     ...(l.vars || {}),
   };
 }
@@ -257,11 +260,11 @@ export const BUILTIN_TEMPLATES: LabelTemplate[] = [
     { id: 'ligne', type: 'cadre', x: 20.5, y: 16, w: 28, h: 0.3, fill: true },
     { id: 'societe', type: 'texte', text: '{societe}', x: 20.5, y: 17, w: 28, h: 6.5, size: 6.5, wrap: false, vAlign: 'bas', align: 'droite' },
   ] }),
-  std({ id: 'fiche-projecteur', name: 'Fiche technique projecteur — 89 × 36 mm (logo, nom, n° d’unité, fabricant, puissance, poids)', sheet: 'rouleau', device: 'dymo-lw', w: 89, h: 36, layout: 'editeur', fields: [], font: 'arial', elements: [
+  std({ id: 'fiche-projecteur', name: 'Fiche technique projecteur — 89 × 36 mm (logo du propriétaire, nom, n° d’unité, fabricant, puissance, poids)', sheet: 'rouleau', device: 'dymo-lw', w: 89, h: 36, layout: 'editeur', fields: [], font: 'arial', ownerLogo: true, elements: [
     { id: 'cadre', type: 'cadre', x: 1, y: 1, w: 87, h: 34, stroke: 0.35, radius: 2.5 },
     { id: 'logo-cadre', type: 'cadre', x: 3, y: 3, w: 21, h: 21, stroke: 0.3, radius: 2 },
     { id: 'logo', type: 'logo', x: 4.5, y: 4.5, w: 18, h: 18 },
-    { id: 'societe', type: 'texte', text: '{societe}', x: 3, y: 25.5, w: 21, h: 7.5, size: 6, align: 'centre', wrap: true },
+    { id: 'societe', type: 'texte', text: '{proprietaire}', x: 3, y: 25.5, w: 21, h: 7.5, size: 6, align: 'centre', wrap: true },
     { id: 'nom', type: 'texte', text: '{article}', x: 27, y: 3, w: 40, h: 11, size: 15, bold: true, vAlign: 'centre', wrap: false },
     { id: 'num-cadre', type: 'cadre', x: 68.5, y: 3, w: 17.5, h: 11, stroke: 0.3, radius: 1.5 },
     { id: 'num', type: 'texte', text: '{unite3}', x: 68.5, y: 3, w: 17.5, h: 11, size: 14, align: 'centre', vAlign: 'centre', wrap: false },
@@ -271,11 +274,11 @@ export const BUILTIN_TEMPLATES: LabelTemplate[] = [
     { id: 'puissance', type: 'texte', text: 'Consommation : {puissance}', x: 28.5, y: 24.6, w: 56, h: 3.9, size: 7.5, wrap: false },
     { id: 'poids', type: 'texte', text: 'Poids : {poids}', x: 28.5, y: 28.5, w: 56, h: 3.9, size: 7.5, wrap: false },
   ] }),
-  std({ id: 'fiche-projecteur-qr', name: 'Fiche technique projecteur avec QR — 89 × 36 mm', sheet: 'rouleau', device: 'dymo-lw', w: 89, h: 36, layout: 'editeur', fields: [], font: 'arial', elements: [
+  std({ id: 'fiche-projecteur-qr', name: 'Fiche technique projecteur avec QR — 89 × 36 mm', sheet: 'rouleau', device: 'dymo-lw', w: 89, h: 36, layout: 'editeur', fields: [], font: 'arial', ownerLogo: true, elements: [
     { id: 'cadre', type: 'cadre', x: 1, y: 1, w: 87, h: 34, stroke: 0.35, radius: 2.5 },
     { id: 'logo-cadre', type: 'cadre', x: 3, y: 3, w: 21, h: 21, stroke: 0.3, radius: 2 },
     { id: 'logo', type: 'logo', x: 4.5, y: 4.5, w: 18, h: 18 },
-    { id: 'societe', type: 'texte', text: '{societe}', x: 3, y: 25.5, w: 21, h: 7.5, size: 6, align: 'centre', wrap: true },
+    { id: 'societe', type: 'texte', text: '{proprietaire}', x: 3, y: 25.5, w: 21, h: 7.5, size: 6, align: 'centre', wrap: true },
     { id: 'nom', type: 'texte', text: '{article}', x: 27, y: 3, w: 40, h: 11, size: 15, bold: true, vAlign: 'centre', wrap: false },
     { id: 'num-cadre', type: 'cadre', x: 68.5, y: 3, w: 17.5, h: 11, stroke: 0.3, radius: 1.5 },
     { id: 'num', type: 'texte', text: '{unite3}', x: 68.5, y: 3, w: 17.5, h: 11, size: 14, align: 'centre', vAlign: 'centre', wrap: false },
@@ -674,7 +677,8 @@ export function elementsFrom(t: LabelTemplate): LabelElement[] {
   return out;
 }
 
-export function labelHtml(t: LabelTemplate, l: SheetLabel, company: string, qrPayload: (code: string) => string = (c) => c, logo?: string): string {
+export function labelHtml(t: LabelTemplate, l: SheetLabel, company: string, qrPayload: (code: string) => string = (c) => c, companyLogo?: string): string {
+  const logo = (t.ownerLogo && l.vars?._logo) || companyLogo;
   if (t.layout === 'editeur') return editorHtml(t, l, company, qrPayload, logo);
   const img = logo && t.logo && t.logo !== 'aucun' ? `<img class="logo" src="${esc(logo)}" alt="">` : '';
   const allLines = lines(t, l, company);

@@ -255,3 +255,25 @@ describe('fiche technique projecteur', () => {
     expect(BUILTIN_TEMPLATES.find((x) => x.id === 'fiche-projecteur-qr')!.elements!.some((e) => e.type === 'qr')).toBe(true);
   });
 });
+
+describe('logo du propriétaire sur l’étiquette', () => {
+  it('logo et nom du propriétaire de l’unité ; le mien pour mon matériel', async () => {
+    const { labelHtml, BUILTIN_TEMPLATES } = await import('../../src/labelTemplates');
+    const { equipmentLabelVars } = await import('../../src/labelVars');
+    const t = BUILTIN_TEMPLATES.find((x) => x.id === 'fiche-projecteur')!;
+    expect(t.ownerLogo).toBe(true);
+    const s = { depots: [{ id: 'd', name: 'Dépôt' }], owners: [{ id: 'miil', name: 'MiiL', logo: 'data:image/png;base64,MIIL' }], company: { name: 'Fabri' } as never };
+    const eq = { id: 'e', name: 'Mac Aura', quantity: 2, dailyPrice: 0, isKit: false, kitItems: [], trackSerials: true } as never;
+    const theirs = { id: 'u', equipmentId: 'e', serial: '52', status: 'ok', ownerId: 'miil' } as never;
+    const mine = { id: 'u2', equipmentId: 'e', serial: '53', status: 'ok' } as never;
+    const h1 = labelHtml(t, { code: 'M-L-0001-52', title: 'Mac Aura #52', vars: equipmentLabelVars(eq, theirs, s) }, 'Fabri', undefined, 'data:image/png;base64,FABRI');
+    expect(h1).toContain('base64,MIIL');
+    expect(h1).not.toContain('base64,FABRI');
+    expect(h1).toContain('>MiiL<');
+    const h2 = labelHtml(t, { code: 'F-L-0001-53', title: 'Mac Aura #53', vars: equipmentLabelVars(eq, mine, s) }, 'Fabri', undefined, 'data:image/png;base64,FABRI');
+    expect(h2).toContain('base64,FABRI');
+    expect(h2).toContain('>Fabri<');
+    // modèle sans « logo du propriétaire » : toujours le mien
+    expect(labelHtml({ ...t, ownerLogo: undefined }, { code: 'x', title: 'Mac Aura #52', vars: equipmentLabelVars(eq, theirs, s) }, 'Fabri', undefined, 'data:image/png;base64,FABRI')).toContain('base64,FABRI');
+  });
+});

@@ -3,7 +3,8 @@ import { useState } from 'react';
 import { categoryTree, descendants, inCategory, mainCategories, moveCategory, siblings, subCategories } from '../categories';
 import { categoryLetter, cleanLetter, suggestCategoryLetter } from '../codegen';
 import { db } from '../db';
-import type { Category } from '../types';
+import type { Category, EquipmentOwner } from '../types';
+import { OwnerCategories } from './OwnerCategories';
 import { patch, save } from '../utils';
 import { Icon } from './Icon';
 import { Modal } from './ui';
@@ -13,7 +14,8 @@ import { Modal } from './ui';
  * renommer, déplacer, supprimer. Supprimer une catégorie ne supprime pas son matériel : il passe dans la catégorie
  * au-dessus (ou sans catégorie), et ses sous-catégories remontent d'un niveau.
  */
-export function CategoriesModal({ onClose }: { onClose: () => void }) {
+export function CategoriesModal({ onClose, onOwners }: { onClose: () => void; /** brouillon de Paramètres ouvert : propriétaires créés */ onOwners?: (owners: EquipmentOwner[]) => void }) {
+  const [asOwners, setAsOwners] = useState(false);
   const cats = useLiveQuery(() => db.categories.toArray(), []) || [];
   const equipment = useLiveQuery(() => db.equipment.toArray(), []) || [];
   const [newMain, setNewMain] = useState('');
@@ -63,6 +65,10 @@ export function CategoriesModal({ onClose }: { onClose: () => void }) {
         Filtrer sur une catégorie montre aussi le matériel de toutes ses sous-catégories. La lettre sert dans les codes des articles
         (F-S-0010) ; une sous-catégorie sans lettre prend celle de la catégorie au-dessus.
       </p>
+      <button type="button" className="secondary small" style={{ marginBottom: 8 }} onClick={() => setAsOwners(true)}>
+        Mes catégories principales sont des propriétaires (ex. MiiL › Lumière, Fabri › Son)…
+      </button>
+      {asOwners && <OwnerCategories onClose={() => setAsOwners(false)} onOwners={onOwners} />}
       <div className="cat-tree">
         {tree.filter(({ cat }) => !hidden(cat)).map(({ cat: c, depth, label }) => {
           const kids = subCategories(cats, c.id).length;

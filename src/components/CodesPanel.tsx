@@ -78,7 +78,7 @@ export function CodesPanel({ s, setS }: { s: Settings; setS: (s: Settings) => vo
       <div className="code-cats">
         {tree.map(({ cat, depth }) => catRow(cat, depth))}
       </div>
-      {organize && <CategoriesModal onClose={() => setOrganize(false)} />}
+      {organize && <CategoriesModal onClose={() => setOrganize(false)} onOwners={(owners) => setS({ ...s, owners })} />}
       <div className="toolbar" style={{ marginTop: 8, flexWrap: 'wrap' }}>
         <input placeholder="Nouvelle catégorie" aria-label="Nom de la nouvelle catégorie" value={newCat.name} onChange={(e) => setNewCat({ ...newCat, name: e.target.value })} style={{ maxWidth: 200 }} />
         <select aria-label="Catégorie au-dessus" value={newCat.parentId} onChange={(e) => setNewCat({ ...newCat, parentId: e.target.value })} style={{ width: 'auto' }}>

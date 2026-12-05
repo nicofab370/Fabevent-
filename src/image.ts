@@ -1,5 +1,6 @@
 /** Réduit une image (photo d'article) pour la stocker légèrement : JPEG, côté max 480 px. */
-export function resizeImage(file: File, max = 480): Promise<string> {
+/** `png` : garde la transparence (logos) */
+export function resizeImage(file: File, max = 480, png = false): Promise<string> {
   return new Promise((resolve, reject) => {
     const img = new Image();
     const url = URL.createObjectURL(file);
@@ -10,7 +11,7 @@ export function resizeImage(file: File, max = 480): Promise<string> {
       c.height = Math.round(img.height * k);
       c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height);
       URL.revokeObjectURL(url);
-      resolve(c.toDataURL('image/jpeg', 0.8));
+      resolve(png ? c.toDataURL('image/png') : c.toDataURL('image/jpeg', 0.8));
     };
     img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Image illisible')); };
     img.src = url;

@@ -3053,6 +3053,29 @@ await step('Choix du matériel : regrouper par propriétaire / dépôt, filtrer 
   expect((await page.locator('.chips .chip', { hasText: 'Câblage' }).count()) === 1, 'catégories sur la page étiquettes');
 });
 
+await step('Catégories principales qui sont des propriétaires (MiiL › Son) : propriétaire créé, sous-catégories réunies', async () => {
+  await resetDemo();
+  await go('materiel');
+  await page.click('button:has-text("Catégories")');
+  await page.waitForSelector('.cat-tree');
+  await page.fill('input[aria-label="Nouvelle catégorie"]', 'MiiL');
+  await page.keyboard.press('Enter');
+  await page.click('button[aria-label="Nouvelle sous-catégorie de MiiL"]');
+  await page.fill('input[aria-label="Nom de la nouvelle sous-catégorie de MiiL"]', 'son');
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(300);
+  await page.click('button:has-text("Mes catégories principales sont des propriétaires")');
+  await page.waitForSelector('.owner-cats');
+  await page.selectOption('select[aria-label="Propriétaire pour MiiL"]', 'nouveau');
+  await page.click('.modal .form-actions button:text-is("Appliquer")');
+  await page.waitForSelector('.modal .flash.ok');
+  await page.click('.modal .form-actions button:text-is("Fermer")');
+  expect((await page.locator('.cat-tree input[aria-label="Nom de la catégorie MiiL"]').count()) === 0, 'catégorie MiiL retirée');
+  expect((await page.locator('.cat-tree input[aria-label="Nom de la catégorie Son › son"]').count()) === 0, '« son » fusionnée dans « Son »');
+  await go('parametres');
+  expect((await page.locator('input[aria-label^="Nom du propriétaire"]').evaluateAll((l) => l.map((x) => x.value))).includes('MiiL'), 'propriétaire MiiL créé');
+});
+
 await step('Projet : accessoires facultatifs proposés dans une fenêtre après l’ajout (rien de coché par défaut)', async () => {
   await resetDemo();
   await openProject('Beurs Maastricht');
