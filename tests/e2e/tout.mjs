@@ -5,7 +5,7 @@
  *
  * Usage : node tests/e2e/tout.mjs            (npm run test:e2e:tout)
  *   E2E_JOBS=4   nombre de tests lancés en même temps (par défaut : le nombre de processeurs)
- *   E2E_PARTS=3  nombre de parts de run.mjs
+ *   E2E_PARTS=4  nombre de parts de run.mjs
  *   --sans-build ne reconstruit pas l'application (dist/ déjà à jour)
  */
 import { spawn, spawnSync } from 'node:child_process';
@@ -22,7 +22,7 @@ if (!process.argv.includes('--sans-build')) {
   console.log(`  construite en ${sec(Date.now() - t0)}`);
 }
 
-const PARTS = Number(process.env.E2E_PARTS) || 3;
+const PARTS = Number(process.env.E2E_PARTS) || 4;
 const JOBS = Number(process.env.E2E_JOBS) || availableParallelism();
 /** les plus longs d'abord : ils fixent la durée totale */
 const jobs = [
