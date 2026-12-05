@@ -1703,3 +1703,14 @@ tr.line-added > td { animation: line-added 2s ease-out; }
   .mail-reader.has-open .mail-list { display: none; }
   .mail-back { display: inline-block; }
 }
+
+/* popup « mail reçu » : reste jusqu'à « OK » */
+.mail-popups { position: fixed; top: 68px; right: 20px; z-index: 45; display: grid; gap: 8px; width: min(360px, calc(100vw - 32px)); }
+.mail-popup { background: var(--panel); border: 1px solid var(--border); border-left: 4px solid var(--accent); border-radius: var(--radius); box-shadow: var(--shadow-lg); padding: 10px 12px; }
+.mail-popup.to-file { border-left-color: #e8a13a; }
+.mail-popup-title { font-weight: 650; font-size: 14px; }
+.mail-popup-text { font-size: 13px; margin-top: 2px; overflow-wrap: anywhere; }
+.mail-popup-actions { display: flex; gap: 6px; justify-content: flex-end; margin-top: 8px; }
+.mail-popup-more { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 4px 6px 4px 12px; box-shadow: var(--shadow-lg); }
+.mail-popup-more button { margin-left: auto; }
+@media (max-width: 760px) { .mail-popups { top: 64px; right: 16px; } }

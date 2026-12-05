@@ -50,6 +50,7 @@ import { checkNotifications } from './notify';
 import { QuickAvailability } from './components/QuickAvailability';
 import TasksPage from './pages/TasksPage';
 import EmailsPage from './pages/EmailsPage';
+import { MailPopups } from './components/ReceivedMails';
 import MyJobs from './pages/MyJobs';
 import PurchaseOrders from './pages/PurchaseOrders';
 import Plans from './pages/Plans';
@@ -262,6 +263,7 @@ export default function App() {
         </div>
       </div>
       <main className="main">
+        {role !== 'subcontractor' && <MailPopups />}
         {role !== 'subcontractor' && <OpenTabs />}
         <BadgeExplain b={Object.entries(badge).find(([to]) => onPath(loc.pathname, to))?.[1]} />
         {role && role !== 'admin' && !pathAllowed(loc.pathname, role) ? <Navigate to={roleHome(role)} replace /> : null}

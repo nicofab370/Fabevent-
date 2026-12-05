@@ -4390,7 +4390,7 @@ await step('Bon de commande : créé, approuvé, montant dépassé → nouvelle 
   expect((await inPage('table.list').innerText()).includes('À approuver'), 'repasse à approuver');
 });
 
-await step('Mails reçus : alerte, lecteur (liste + mail ouvert), à classer / triés, changer de projet', async () => {
+await step('Mails reçus : alerte et popup jusqu’à « OK », lecteur (liste + mail ouvert), à classer / triés, changer de projet', async () => {
   await resetDemo();
   await go('projets');
   await page.evaluate(async () => {
@@ -4415,6 +4415,16 @@ await step('Mails reçus : alerte, lecteur (liste + mail ouvert), à classer / t
     return new Promise((r) => { const q = d.transaction('notifications').objectStore('notifications').getAll(); q.onsuccess = () => r(q.result.map((n) => n.key + '|' + n.text)); });
   });
   expect(keys.some((k) => k.startsWith('mail:in-test-1|') && k.includes('rangé dans')) && keys.some((k) => k.startsWith('mail:in-test-2|') && k.includes('à classer')), 'alerte pour le mail rangé et pour le mail à classer');
+  // popup à l'écran tant qu'on n'a pas fait « OK »
+  await page.waitForSelector('.mail-popups .mail-popup');
+  expect(await page.locator('.mail-popups .mail-popup').count() === 2, 'deux popups de mail reçu');
+  await page.locator('.mail-popup', { hasText: 'Demande de prix sono' }).locator('button:text-is("OK")').click();
+  await page.waitForFunction(() => document.querySelectorAll('.mail-popups .mail-popup').length === 1, null, { timeout: 5000 });
+  await page.reload();
+  await page.waitForSelector('.mail-popups .mail-popup');
+  expect(await page.locator('.mail-popups .mail-popup').count() === 1, 'la popup non acquittée reste après rechargement');
+  await page.locator('.mail-popup button:text-is("OK")').click();
+  await page.locator('.mail-popups').waitFor({ state: 'detached', timeout: 5000 });
   await go('emails');
   await page.waitForSelector('#a-classer .mail-row');
   expect((await page.locator('#a-classer [role="tab"]').first().innerText()).includes('À classer (1)'), 'un mail à classer');

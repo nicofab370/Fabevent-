@@ -5,7 +5,7 @@
  */
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { db } from '../db';
 import { fileMail, markMailRead, useInboxAddress } from '../inbox';
 import type { MailLog } from '../types';
@@ -140,6 +140,39 @@ export function ProjectMails({ projectId, number }: { projectId: string; number:
         </p>
       )}
       <MailReader list={list} empty="Aucun mail reçu pour ce projet." />
+    </div>
+  );
+}
+
+/**
+ * Popup des mails reçus : reste à l'écran tant que tu n'as pas cliqué « OK » (ou ouvert le mail).
+ * Une carte par alerte « Mail reçu » non lue (les 3 plus récentes, puis « + n autres »).
+ */
+export function MailPopups() {
+  const nav = useNavigate();
+  const list = useLiveQuery(() => db.notifications.where('kind').equals('mail_recu').filter((n) => !n.read).toArray()
+    .then((l) => l.sort((a, b) => b.createdAt.localeCompare(a.createdAt))), []) || [];
+  if (!list.length) return null;
+  const ack = (ids: string[]) => db.notifications.where('id').anyOf(ids).modify({ read: true });
+  const shown = list.slice(0, 3);
+  return (
+    <div className="mail-popups" role="region" aria-label="Mails reçus">
+      {shown.map((n) => (
+        <div key={n.id} className={'mail-popup' + (n.title.includes('classer') ? ' to-file' : '')} role="alert">
+          <div className="mail-popup-title">✉️ {n.title}</div>
+          <div className="mail-popup-text">{n.text}</div>
+          <div className="mail-popup-actions">
+            {n.link && <button type="button" className="small" onClick={() => { void ack([n.id]); nav(n.link!); }}>Ouvrir</button>}
+            <button type="button" className="secondary small" onClick={() => void ack([n.id])}>OK</button>
+          </div>
+        </div>
+      ))}
+      {list.length > 1 && (
+        <div className="mail-popup-more">
+          {list.length > 3 && <span>+ {list.length - 3} autre{list.length > 4 ? 's' : ''}</span>}
+          <button type="button" className="ghost small" onClick={() => void ack(list.map((n) => n.id))}>Tout marquer vu ({list.length})</button>
+        </div>
+      )}
     </div>
   );
 }
