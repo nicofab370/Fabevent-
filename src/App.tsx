@@ -177,9 +177,12 @@ export default function App() {
     const inbox = () => { void import('./inbox').then((m) => m.pollInbox()).catch(() => undefined); };
     const i0 = setTimeout(inbox, 6000);
     const it = setInterval(inbox, 120_000);
+    // alerte pour chaque mail reçu (rangé ou à classer), dès qu'il arrive par la synchronisation
+    let stopMails: (() => void) | undefined, stopped = false;
+    void import('./inbox').then((m) => { if (!stopped) stopMails = m.watchNewMails(); }).catch(() => undefined);
     const t0 = setTimeout(run, 3000);
     const t = setInterval(run, 3600_000);
-    return () => { clearTimeout(t0); clearInterval(t); clearTimeout(p0); clearInterval(pt); clearTimeout(i0); clearInterval(it); };
+    return () => { clearTimeout(t0); clearInterval(t); clearTimeout(p0); clearInterval(pt); clearTimeout(i0); clearInterval(it); stopped = true; stopMails?.(); };
   }, [locked, role]);
   useEffect(() => {
     const on = () => setOnline(true), off = () => setOnline(false);

@@ -4390,7 +4390,7 @@ await step('Bon de commande : créé, approuvé, montant dépassé → nouvelle 
   expect((await inPage('table.list').innerText()).includes('À approuver'), 'repasse à approuver');
 });
 
-await step('Mails reçus : rangés dans le projet, « à classer » avec bulle, rangement en un clic', async () => {
+await step('Mails reçus : alerte, lecteur (liste + mail ouvert), à classer / triés, changer de projet', async () => {
   await resetDemo();
   await go('projets');
   await page.evaluate(async () => {
@@ -4408,22 +4408,39 @@ await step('Mails reçus : rangés dans le projet, « à classer » avec bulle, 
   const badge = page.locator('.sidebar a[href="#/emails"] .nav-badge');
   if (!await badge.count()) await page.locator('.sidebar .nav-group-btn', { has: page.locator('.nav-badge') }).last().click();
   expect((await page.locator('.sidebar a[href="#/emails"] .nav-badge').getAttribute('aria-label')) === '1 mail reçu à classer', 'bulle « 1 mail reçu à classer »');
+  // une alerte par mail reçu (rangé ou à classer)
+  await page.waitForTimeout(800);
+  const keys = await page.evaluate(async () => {
+    const d = await new Promise((r) => { const q = indexedDB.open('fabevent_' + (localStorage.getItem('fabevent.workspace') || 'principal')); q.onsuccess = () => r(q.result); });
+    return new Promise((r) => { const q = d.transaction('notifications').objectStore('notifications').getAll(); q.onsuccess = () => r(q.result.map((n) => n.key + '|' + n.text)); });
+  });
+  expect(keys.some((k) => k.startsWith('mail:in-test-1|') && k.includes('rangé dans')) && keys.some((k) => k.startsWith('mail:in-test-2|') && k.includes('à classer')), 'alerte pour le mail rangé et pour le mail à classer');
   await go('emails');
-  await page.waitForSelector('#a-classer .rmail');
-  expect((await page.locator('#a-classer h2').innerText()).includes('(1)'), 'un mail à classer');
-  expect((await page.locator('main').innerText()).includes('Plan de table définitif'), 'le mail rangé figure dans la liste');
-  const sel = page.locator('#a-classer select[aria-label="Ranger dans"]');
+  await page.waitForSelector('#a-classer .mail-row');
+  expect((await page.locator('#a-classer [role="tab"]').first().innerText()).includes('À classer (1)'), 'un mail à classer');
+  expect((await page.locator('#a-classer .mail-row.unread').count()) === 1, 'non lu en gras');
+  await page.locator('#a-classer .mail-row', { hasText: 'Demande de prix sono' }).click();
+  await page.waitForSelector('#a-classer .mail-view');
+  expect((await page.locator('#a-classer .mail-view').innerText()).includes('Quel est votre tarif ?'), 'le mail ouvert se lit en entier');
+  await page.locator('#a-classer .mail-row:not(.unread)').waitFor({ timeout: 5000 });
+  const sel = page.locator('#a-classer select[aria-label="Ranger dans un projet"]');
   const val = await sel.locator('option', { hasText: 'Mariage Dupont' }).first().getAttribute('value');
   await sel.selectOption(val);
-  // sans serveur (démo) : la section disparaît quand il n'y a plus rien à classer
-  await page.locator('#a-classer').waitFor({ state: 'detached', timeout: 5000 });
+  await page.waitForFunction(() => document.querySelector('#a-classer [role="tab"]')?.textContent?.includes('À classer (0)'), null, { timeout: 5000 });
+  // mails triés : on peut les changer de projet
+  await page.click('#a-classer [role="tab"]:has-text("Triés")');
+  await page.locator('#a-classer .mail-row', { hasText: 'Plan de table définitif' }).click();
+  expect(await page.locator('#a-classer select[aria-label="Déplacer vers un autre projet"]').count() === 1, 'mail trié : déplacer vers un autre projet');
+  expect((await page.locator('#a-classer .mail-row', { hasText: 'Plan de table définitif' }).innerText()).includes('Mariage Dupont'), 'le projet du mail trié est affiché');
   await openProject('Mariage Dupont-Lemaire');
-  const card = page.locator('.card.notes-private');
+  const card = page.locator('.card.project-mails');
   await card.waitFor();
   const txt = await card.innerText();
   expect(txt.includes('Mails reçus (2)') && txt.includes('Plan de table définitif') && txt.includes('Demande de prix sono'), 'les deux mails dans le projet');
-  expect(txt.includes('Claire Dupont') && txt.includes('voici le plan de table') && txt.includes('plan.pdf'), 'expéditeur, texte, pièces jointes');
-  expect(txt.includes("rangé par l'adresse du client"), 'comment le mail a été rangé');
+  await card.locator('.mail-row', { hasText: 'Plan de table définitif' }).click();
+  const view = await card.locator('.mail-view').innerText();
+  expect(view.includes('Claire Dupont') && view.includes('voici le plan de table') && view.includes('plan.pdf'), 'expéditeur, texte, pièces jointes');
+  expect(view.includes("rangé par l'adresse du client"), 'comment le mail a été rangé');
   await resetDemo();
 });
 

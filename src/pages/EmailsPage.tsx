@@ -3,7 +3,7 @@
  * Aussi en section dans les fiches (contact, technicien, projet) via <MailHistory>.
  */
 import { useLiveQuery } from 'dexie-react-hooks';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { Empty, PageHead } from '../components/ui';
 import { inPreset, PeriodFilter } from '../components/PeriodFilter';
 import { db } from '../db';
@@ -11,7 +11,8 @@ import { MAIL_KINDS } from '../mailer';
 import type { MailLog } from '../types';
 import { fmtDate } from '../utils';
 import { useFilter } from '../filterMemory';
-import { ReceivedMail } from '../components/ReceivedMails';
+import { MailReader } from '../components/ReceivedMails';
+import { useEffect, useState } from 'react';
 import { mailFrom, useInboxAddress } from '../inbox';
 
 function Rows({ list, compact }: { list: MailLog[]; compact?: boolean }) {
@@ -48,17 +49,30 @@ export default function EmailsPage() {
   const [failed, setFailed] = useFilter('emails.failed', false);
   const list = all.filter((m) => (!failed || !m.ok) && inPreset(period, m.createdAt, m.createdAt) && (!q || [m.subject, m.from || '', ...m.to, ...(m.cc || [])].join(' ').toLowerCase().includes(q.toLowerCase())));
   const toFile = all.filter((m) => m.incoming && !m.projectId);
+  const sorted = all.filter((m) => m.incoming && m.projectId);
   const address = useInboxAddress();
+  const [tab, setTab] = useState<'classer' | 'tries'>('classer');
+  // lien d'une alerte (?mail=…) : l'onglet où se trouve ce mail
+  const wanted = useSearchParams()[0].get('mail');
+  const wantedSorted = !!wanted && sorted.some((m) => m.id === wanted);
+  useEffect(() => { if (wantedSorted) setTab('tries'); }, [wanted, wantedSorted]);
+  const unread = (l: MailLog[]) => l.filter((m) => !m.read).length;
   return (
     <>
       <PageHead title="Emails" />
-      {(address || toFile.length > 0) && (
+      {(address || toFile.length > 0 || sorted.length > 0) && (
         <div className="card" id="a-classer">
-          <h2>Mails reçus à classer ({toFile.length})</h2>
+          <h2>Mails reçus</h2>
           {address
-            ? <p className="muted" style={{ marginTop: 0 }}>Mets <strong>{address}</strong> en Cc de tes mails, transfère-lui un mail ou écris-lui : le mail est rangé dans le projet dont le numéro est dans le sujet, sinon dans le projet en cours du client. Sinon il attend ici.</p>
+            ? <p className="muted" style={{ marginTop: 0 }}>Mets <strong>{address}</strong> en Cc de tes mails, transfère-lui un mail ou écris-lui : le mail est rangé dans le projet dont le numéro est dans le sujet, sinon dans le projet en cours du client. Sinon il attend « à classer ».</p>
             : <p className="muted" style={{ marginTop: 0 }}>La boîte des projets n'est plus configurée sur le serveur (clé « inbox » de mail-config.php).</p>}
-          {toFile.length ? toFile.map((m) => <ReceivedMail key={m.id} m={m} />) : <p className="muted" style={{ marginBottom: 0 }}>Rien à classer.</p>}
+          <div className="tabs" role="tablist">
+            <button type="button" role="tab" aria-selected={tab === 'classer'} className={tab === 'classer' ? 'on' : ''} onClick={() => setTab('classer')}>À classer ({toFile.length}){unread(toFile) ? ` · ${unread(toFile)} non lu${unread(toFile) > 1 ? 's' : ''}` : ''}</button>
+            <button type="button" role="tab" aria-selected={tab === 'tries'} className={tab === 'tries' ? 'on' : ''} onClick={() => setTab('tries')}>Triés ({sorted.length}){unread(sorted) ? ` · ${unread(sorted)} non lu${unread(sorted) > 1 ? 's' : ''}` : ''}</button>
+          </div>
+          {tab === 'classer'
+            ? <MailReader key="classer" list={toFile} showProject empty="Rien à classer." />
+            : <MailReader key="tries" list={sorted} showProject empty="Aucun mail trié pour l'instant." />}
         </div>
       )}
       <div className="card">

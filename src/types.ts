@@ -1211,12 +1211,12 @@ export interface Payment { id: ID; date: string; amount: number; method?: string
 
 /** Notification (cloche) : événement à voir, envoyé aussi par email si demandé. */
 export type NotifKind = 'devis_expire' | 'facture_echue' | 'devis_signe' | 'devis_refuse' | 'devis_remarque' | 'devis_vu' | 'statut' | 'note'
-  | 'stock_critique' | 'contrat_fin' | 'document_expire' | 'tache' | 'bon_commande' | 'proprietaire';
+  | 'stock_critique' | 'contrat_fin' | 'document_expire' | 'tache' | 'bon_commande' | 'proprietaire' | 'mail_recu';
 export const NOTIF_LABELS: Record<NotifKind, string> = {
   devis_expire: 'Devis expiré', facture_echue: 'Facture échue', devis_signe: 'Devis accepté en ligne', devis_refuse: 'Devis refusé en ligne',
   devis_remarque: 'Demande de modification d\'un devis', devis_vu: 'Devis consulté', statut: 'Statut modifié', note: 'Nouvelle note',
   stock_critique: 'Stock critique', contrat_fin: 'Contrat qui se termine', document_expire: 'Document du personnel expiré', tache: 'Tâche en retard',
-  bon_commande: 'Bon de commande à approuver', proprietaire: 'Un propriétaire bloque son matériel',
+  bon_commande: 'Bon de commande à approuver', proprietaire: 'Un propriétaire bloque son matériel', mail_recu: 'Mail reçu',
 };
 export interface Notification extends Base {
   kind: NotifKind;
@@ -1253,6 +1253,8 @@ export interface MailLog extends Base {
   matchedBy?: 'numero' | 'client' | 'manuel';
   /** pièces jointes rangées dans les fichiers du projet */
   fileIds?: ID[];
+  /** mail reçu déjà ouvert dans FabEvent */
+  read?: boolean;
 }
 
 export type PurchaseStatus = 'brouillon' | 'a_approuver' | 'approuve' | 'envoye' | 'termine' | 'refuse' | 'annule';
