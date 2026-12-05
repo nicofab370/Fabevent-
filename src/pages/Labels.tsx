@@ -9,7 +9,9 @@ import { isVirtualKit, save, uid } from '../utils';
 import { ensurePublicCardKey, publicCardUrl, qrLinkFor } from '../publicCard';
 import { contentsText, labelCode } from '../codes';
 import { newToken } from '../mailer';
-import { categoryLabel } from '../categories';
+import { categoryLabel, inCategory } from '../categories';
+import { CategoryChips } from '../components/CategoryChips';
+import { useEquipmentScope } from '../components/EquipmentScope';
 import PtouchPanel, { type LabelData } from '../components/PtouchPanel';
 import { LabelPreview, LabelTemplateEditor } from '../components/LabelTemplateEditor';
 import LabelDevicePanel from '../components/LabelDevicePanel';
@@ -48,7 +50,12 @@ export default function Labels() {
   // case déjà cochée avant les fiches publiques : la clé est créée (base synchronisée)
   useEffect(() => { if (qrLink && !settings.publicCardKey) void ensurePublicCardKey(); }, [qrLink, settings.publicCardKey]);
   const isPublic = !!publicCardUrl(settings, 'x');
-  const items = av.equipment.filter((e) => !isVirtualKit(e) && !e.archived && !e.accessoryOnly && [e.name, e.code].join(' ').toLowerCase().includes(q.toLowerCase()));
+  const scope = useEquipmentScope();
+  const [cat, setCat] = useState('');
+  const base = av.equipment.filter((e) => !isVirtualKit(e) && !e.archived && !e.accessoryOnly && scope.keep(e) && [e.name, e.code, categoryLabel(cats, e.categoryId)].join(' ').toLowerCase().includes(q.toLowerCase()));
+  const items = base.filter((e) => inCategory(cats, e.categoryId, cat)).sort((a, b) => a.name.localeCompare(b.name, 'fr'));
+  /** unités numérotées listées (filtrées par propriétaire / dépôt) */
+  const unitsOf = (id: string) => av.units.filter((u) => u.equipmentId === id && u.status === 'ok' && scope.keepUnit(u));
   const total = Object.values(counts).reduce((a, b) => a + (b || 0), 0);
 
   /** Étiquettes à imprimer ; `persist` enregistre le code sur les articles / unités qui n'en ont pas encore. */
@@ -144,25 +151,29 @@ export default function Labels() {
           <button className="secondary small" onClick={() => {
             const all: Record<string, number> = {};
             for (const e of items) {
-              if (e.trackSerials) for (const u of av.units.filter((x) => x.equipmentId === e.id && x.status === 'ok')) all['u:' + u.id] = 1;
+              if (e.trackSerials) for (const u of unitsOf(e.id)) all['u:' + u.id] = 1;
               else all[e.id] = 1;
             }
             setCounts({ ...counts, ...all });
           }}>Tout cocher (1 par article / unité)</button>
           <button className="secondary small" onClick={() => setCounts({})}>Tout décocher</button>
+          {scope.controls}
         </div>
+        <CategoryChips cats={cats} items={base} cat={cat} setCat={setCat} />
         {items.length === 0 ? <Empty>Aucun article.</Empty> : (
           <table className="list">
             <thead><tr><th>Article</th><th>Code imprimé</th><th>Étiquettes</th></tr></thead>
             <tbody>
-              {items.flatMap((e) => e.trackSerials
+              {scope.groups(items).flatMap((g) => [
+                ...(g.label ? [<tr key={'g:' + g.key} className="group-row"><td colSpan={3}><strong>{g.label}</strong> <span className="muted">({g.items.length})</span></td></tr>] : []),
+                ...g.items.flatMap((e) => e.trackSerials
                 ? [(
                   <tr key={e.id} className="label-general">
                     <td>{e.name} <span className="badge">étiquette générale</span> <span className="muted">(code de l'article, sans numéro d'unité)</span></td>
                     <td><code>{codeFor(e)}</code>{!e.barcode && <span className="muted"> (nouveau)</span>}</td>
                     <td><NumInput className="w-qty" step="1" min={0} value={counts[e.id] || 0} onChange={(n) => setCounts({ ...counts, [e.id]: n })} aria-label={`Étiquettes générales ${e.name}`} /></td>
                   </tr>
-                ), ...av.units.filter((u) => u.equipmentId === e.id && u.status === 'ok').map((u) => (
+                ), ...unitsOf(e.id).map((u) => (
                   <tr key={u.id}>
                     <td>{e.name} {u.number ? <strong className="unit-no">#{u.number}</strong> : null} <span className="muted">n° {u.serial}</span></td>
                     <td><code>{u.barcode || u.serial}</code></td>
@@ -178,7 +189,7 @@ export default function Labels() {
                       <button className="ghost small" title={`Remplir avec tout le stock (${e.quantity})`} aria-label={`Tout le stock de ${e.name} (${e.quantity})`} onClick={() => setCounts({ ...counts, [e.id]: e.quantity })}>= stock</button>
                     </td>
                   </tr>
-                )])}
+                )])])}
             </tbody>
           </table>
         )}

@@ -1580,3 +1580,7 @@ table.list td > .badge:is(.st-demande, .st-brouillon, .st-execute, .st-option, .
 .cat-order { display: inline-flex; flex: none; }
 .cat-order button { padding: 4px 5px; }
 .cat-order button:disabled { opacity: .25; }
+
+/* choix de matériel regroupé par propriétaire / dépôt */
+.pick-group { position: sticky; top: 0; z-index: 1; padding: 6px 10px; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .03em; color: var(--muted); background: var(--soft); border-bottom: 1px solid var(--border); }
+table.list tr.group-row td { background: var(--soft); font-size: 12px; text-transform: uppercase; letter-spacing: .03em; }

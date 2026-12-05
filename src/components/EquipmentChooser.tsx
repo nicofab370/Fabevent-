@@ -3,6 +3,7 @@ import { isFixedKit } from '../utils';
 import { useState } from 'react';
 import { categoryLabel, inCategory } from '../categories';
 import { CategoryChips } from './CategoryChips';
+import { Grouped, useEquipmentScope } from './EquipmentScope';
 import { db } from '../db';
 import type { Equipment } from '../types';
 import { Icon } from './Icon';
@@ -29,8 +30,9 @@ export function EquipmentChooser({ title, equipment, exclude = [], withQty = fal
   const [cat, setCat] = useState('');
   const [tag, setTag] = useState('');
   const [qty, setQty] = useState<Record<string, number>>({});
+  const scope = useEquipmentScope();
   const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const base = equipment.filter((e) => !e.archived && !exclude.includes(e.id) && (includeAccessoryOnly || !e.accessoryOnly)
+  const base = equipment.filter((e) => !e.archived && !exclude.includes(e.id) && scope.keep(e) && (includeAccessoryOnly || !e.accessoryOnly)
     && words.every((w) => [e.name, e.brand, e.model, e.summary, e.code, e.barcode, ...(e.extraCodes || []), categoryLabel(cats, e.categoryId), ...(e.tags || [])].join(' ').toLowerCase().includes(w)));
   const list = base.filter((e) => inCategory(cats, e.categoryId, cat) && (!tag || e.tags?.includes(tag))).sort((a, b) => a.name.localeCompare(b.name, 'fr'));
   const tags = Array.from(new Set(equipment.flatMap((e) => e.tags || []))).sort();
@@ -45,17 +47,20 @@ export function EquipmentChooser({ title, equipment, exclude = [], withQty = fal
         <div className="picker-filters">
           <input autoFocus placeholder="Rechercher (nom, code, catégorie, étiquette)…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Rechercher du matériel" />
           <CategoryChips cats={cats} items={base} cat={cat} setCat={setCat} />
-          {tags.length > 0 && (
+          {(tags.length > 0 || scope.controls) && (
             <div className="toolbar" style={{ marginBottom: 0 }}>
-              <select value={tag} onChange={(e) => setTag(e.target.value)} style={{ width: 'auto' }} aria-label="Étiquette">
-                <option value="">Toutes étiquettes</option>
-                {tags.map((t) => <option key={t} value={t}>{t}</option>)}
-              </select>
+              {tags.length > 0 && (
+                <select value={tag} onChange={(e) => setTag(e.target.value)} style={{ width: 'auto' }} aria-label="Étiquette">
+                  <option value="">Toutes étiquettes</option>
+                  {tags.map((t) => <option key={t} value={t}>{t}</option>)}
+                </select>
+              )}
+              {scope.controls}
             </div>
           )}
         </div>
         <div className="pick-list">
-          {list.length === 0 ? <Empty>Aucun article.</Empty> : list.map((e) => {
+          {list.length === 0 ? <Empty>Aucun article.</Empty> : <Grouped groups={scope.groups(list)} row={(e) => {
             const n = qty[e.id] || 0;
             return (
               <div key={e.id} className={'pick-row chooser-row' + (n ? ' on' : '')} onClick={(ev) => { if (!(ev.target as HTMLElement).closest('input,button')) choose(e); }}
@@ -77,7 +82,7 @@ export function EquipmentChooser({ title, equipment, exclude = [], withQty = fal
                 )}
               </div>
             );
-          })}
+          }} />}
         </div>
         {picked.length > 0 && (
           <div className="picker-selection">

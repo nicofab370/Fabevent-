@@ -3018,10 +3018,39 @@ await step('Fiche produit : fiche publique (QR) — informations d’utilisation
   expect((await page.locator('.public-card').innerText()).includes('Notice SB18.pdf'), 'document listé');
   // démo sans serveur : la fiche publique n'est pas encore disponible, c'est expliqué
   expect(await page.locator('.public-card a[target=_blank]').count() === 0, 'pas de lien public sans serveur');
-  page.once('dialog', (d) => d.accept());
+  // la confirmation est acceptée par le gestionnaire de dialogues global
   await page.click('.public-card button[aria-label="Supprimer Notice SB18.pdf"]');
   await page.waitForTimeout(400);
   expect(!(await page.locator('.public-card').innerText()).includes('Notice SB18.pdf'), 'document supprimé');
+});
+
+await step('Choix du matériel : regrouper par propriétaire / dépôt, filtrer propriétaire et catégories', async () => {
+  await resetDemo();
+  await openProject('Beurs Maastricht');
+  await tab('Équipement');
+  await page.click('button:text-is("+ Matériel")');
+  await page.waitForSelector('.pick-list');
+  await page.selectOption('.modal select[aria-label="Regrouper le matériel"]', 'proprietaire');
+  await page.waitForTimeout(200);
+  expect((await page.locator('.pick-group').allInnerTexts()).some((t) => /mon matériel/i.test(t)), 'groupe « Mon matériel »');
+  await page.selectOption('.modal select[aria-label="Regrouper le matériel"]', 'depot');
+  await page.waitForTimeout(200);
+  expect((await page.locator('.pick-group').allInnerTexts()).some((t) => /dépôt/i.test(t)), 'groupes par dépôt');
+  const all = await page.locator('.pick-row').count();
+  await page.selectOption('.modal select[aria-label="Filtrer par propriétaire"]', { index: 2 });
+  await page.waitForTimeout(200);
+  const theirs = await page.locator('.pick-row').count();
+  expect(theirs > 0 && theirs < all, `filtre propriétaire (${theirs} sur ${all})`);
+  await page.selectOption('.modal select[aria-label="Filtrer par propriétaire"]', '');
+  await page.locator('.modal .chips .chip', { hasText: 'Câblage' }).click();
+  await page.waitForTimeout(200);
+  expect((await page.locator('.pick-row').count()) < all, 'filtre catégorie');
+  await page.click('.modal button:text-is("Fermer")');
+  await go('etiquettes');
+  await page.selectOption('select[aria-label="Regrouper le matériel"]', 'depot');
+  await page.waitForTimeout(200);
+  expect((await page.locator('tr.group-row').count()) > 0, 'étiquettes regroupées par dépôt');
+  expect((await page.locator('.chips .chip', { hasText: 'Câblage' }).count()) === 1, 'catégories sur la page étiquettes');
 });
 
 await step('Projet : accessoires facultatifs proposés dans une fenêtre après l’ajout (rien de coché par défaut)', async () => {
