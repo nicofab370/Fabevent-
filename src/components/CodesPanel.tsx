@@ -2,8 +2,11 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { useState } from 'react';
 import { articleCode, categoryLetter, cleanLetter, depotLetter, leadLetter, nextArticleNumber, nextUnitCode, ownerLetter, suggestCategoryLetter } from '../codegen';
 import type { Category, Settings } from '../types';
+import { categoryTree } from '../categories';
+import { CategoriesModal } from './CategoriesModal';
 import { db } from '../db';
 import { patch, save } from '../utils';
+import { Icon } from './Icon';
 
 /**
  * Codes du matériel (Paramètres › Matériel) : 1re lettre (dépôt ou propriétaire), lettre de chaque
@@ -16,17 +19,18 @@ export function CodesPanel({ s, setS }: { s: Settings; setS: (s: Settings) => vo
   const units = useLiveQuery(() => db.units.toArray(), []) || [];
   const [msg, setMsg] = useState('');
   const [newCat, setNewCat] = useState({ name: '', letter: '', parentId: '' });
+  const [organize, setOrganize] = useState(false);
+  const tree = categoryTree(cats);
   const missingEq = equipment.filter((e) => !e.code?.trim() && !e.archived && !e.accessoryOnly);
   const missingUnits = units.filter((u) => !u.barcode?.trim());
   const taken = cats.map((c) => c.letter || '');
   const byOwner = s.codeScheme === 'proprietaire';
   const owners = s.owners || [];
   const lead = byOwner ? ownerLetter(s) : depotLetter(s);
-  const mains = cats.filter((c) => !c.parentId);
   const used = new Map<string, string[]>();
   for (const c of cats) if (c.letter) used.set(c.letter, [...(used.get(c.letter) || []), c.name]);
   const catRow = (c: Category, depth: number) => (
-    <label key={c.id} className={'code-cat' + (depth ? ' code-sub' : '')}>
+    <label key={c.id} className={'code-cat' + (depth ? ' code-sub' : '')} style={depth ? { ['--d' as string]: depth } : undefined}>
       <span>{c.name}</span>
       <input value={c.letter || ''} maxLength={3} placeholder={depth ? categoryLetter(c, cats) : suggestCategoryLetter(c.name, taken)} aria-label={`Lettre de la catégorie ${c.name}`}
         title={depth ? 'Vide : même lettre que la catégorie au-dessus' : 'Lettre dans les codes'}
@@ -67,15 +71,19 @@ export function CodesPanel({ s, setS }: { s: Settings; setS: (s: Settings) => vo
           <small className="muted">Le propriétaire d'un article est celui de tout son stock ; s'il est partagé, c'est toi. Une unité suivie par n° de série prend la lettre de son propriétaire.</small>
         </div>
       )}
-      <h3 style={{ margin: '14px 0 6px' }}>Lettres des catégories</h3>
-      <div className="code-cats">
-        {mains.map((c) => [catRow(c, 0), ...cats.filter((x) => x.parentId === c.id).map((x) => catRow(x, 1))])}
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', margin: '14px 0 6px' }}>
+        <h3 style={{ margin: 0 }}>Lettres des catégories</h3>
+        <button type="button" className="secondary small" onClick={() => setOrganize(true)}><Icon name="list" />Organiser les catégories (ordre, sous-catégories, déplacer)</button>
       </div>
+      <div className="code-cats">
+        {tree.map(({ cat, depth }) => catRow(cat, depth))}
+      </div>
+      {organize && <CategoriesModal onClose={() => setOrganize(false)} />}
       <div className="toolbar" style={{ marginTop: 8, flexWrap: 'wrap' }}>
         <input placeholder="Nouvelle catégorie" aria-label="Nom de la nouvelle catégorie" value={newCat.name} onChange={(e) => setNewCat({ ...newCat, name: e.target.value })} style={{ maxWidth: 200 }} />
         <select aria-label="Catégorie au-dessus" value={newCat.parentId} onChange={(e) => setNewCat({ ...newCat, parentId: e.target.value })} style={{ width: 'auto' }}>
           <option value="">Catégorie principale</option>
-          {mains.map((c) => <option key={c.id} value={c.id}>sous-catégorie de {c.name}</option>)}
+          {tree.map(({ cat, label }) => <option key={cat.id} value={cat.id}>sous-catégorie de {label}</option>)}
         </select>
         <input placeholder={newCat.name ? suggestCategoryLetter(newCat.name, taken) : 'Lettre'} aria-label="Lettre de la nouvelle catégorie" maxLength={3} value={newCat.letter} onChange={(e) => setNewCat({ ...newCat, letter: cleanLetter(e.target.value) })} style={{ width: 70 }} />
         <button type="button" className="secondary small" disabled={!newCat.name.trim()} onClick={async () => {

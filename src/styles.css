@@ -1574,6 +1574,9 @@ table.list td > .badge:is(.st-demande, .st-brouillon, .st-execute, .st-option, .
 .code-cat > input { text-transform: uppercase; text-align: center; font-weight: 600; padding: 5px 6px; }
 .code-cat > code { font-size: 12px; }
 .code-cat > small { grid-column: 1 / -1; margin-top: -2px; }
-.code-cat.code-sub > span { padding-left: 18px; color: var(--muted); }
+.code-cat.code-sub > span { padding-left: calc(var(--d, 1) * 18px); color: var(--muted); }
 .code-cat.code-sub > span::before { content: '↳ '; }
 .field > .seg { width: fit-content; }
+.cat-order { display: inline-flex; flex: none; }
+.cat-order button { padding: 4px 5px; }
+.cat-order button:disabled { opacity: .25; }

@@ -72,3 +72,23 @@ describe('filtre robuste aux catégories importées', () => {
     expect(inCategory(cats, 'm1', NO_CATEGORY)).toBe(false);
   });
 });
+
+describe('ordre des catégories choisi à la main', () => {
+  it('l’ordre choisi passe avant l’ordre alphabétique, à chaque niveau ; monter / descendre parmi les voisines', async () => {
+    const { categoryTree, moveCategory } = await import('../../src/categories');
+    const cats = [
+      { id: 'son', name: 'Son' }, { id: 'lum', name: 'Lumière' }, { id: 'vid', name: 'Vidéo' },
+      { id: 'mic', name: 'Micro', parentId: 'son' }, { id: 'dif', name: 'Diffusion', parentId: 'son' },
+      { id: 'hf', name: 'Sans fil', parentId: 'mic' }, { id: 'fil', name: 'Filaire', parentId: 'mic' },
+    ];
+    expect(categoryTree(cats).map((x) => x.label)).toEqual(['Lumière', 'Son', 'Son › Diffusion', 'Son › Micro', 'Son › Micro › Filaire', 'Son › Micro › Sans fil', 'Vidéo']);
+    // Son en premier
+    let next = cats.map((c) => ({ ...c, order: Object.fromEntries(moveCategory(cats, 'son', -1))[c.id] as number | undefined }));
+    expect(categoryTree(next).map((x) => x.cat.id).filter((id) => ['son', 'lum', 'vid'].includes(id))).toEqual(['son', 'lum', 'vid']);
+    // sous-sous-catégorie : Sans fil avant Filaire
+    const o = Object.fromEntries(moveCategory(next, 'hf', -1));
+    next = next.map((c) => (c.id in o ? { ...c, order: o[c.id] } : c));
+    expect(categoryTree(next).filter((x) => x.depth === 2).map((x) => x.cat.name)).toEqual(['Sans fil', 'Filaire']);
+    expect(moveCategory(next, 'son', -1)).toEqual([]); // déjà en haut
+  });
+});

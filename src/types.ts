@@ -247,8 +247,10 @@ export interface ContactPerson {
 
 export interface Category extends Base {
   name: string;
-  /** sous-catégorie : catégorie principale (Son › Micro) ; un seul niveau */
+  /** catégorie au-dessus (Son › Micro › Sans fil…), autant de niveaux que voulu */
   parentId?: ID;
+  /** ordre choisi parmi ses voisines (même catégorie au-dessus) ; sans ordre : par ordre alphabétique, après les catégories classées */
+  order?: number;
   /** lettre(s) dans les codes du matériel : S son, V vidéo, L lumière, IT informatique, R rigging… */
   letter?: string;
   /** compte comptable des articles de la catégorie (sinon celui de la location ou de la vente) */
