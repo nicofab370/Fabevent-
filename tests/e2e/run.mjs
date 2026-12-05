@@ -203,7 +203,7 @@ await step('Sous-location : confirmée, elle comble le manque', async () => {
   await field('Statut').locator('select').selectOption('confirme');
   await page.waitForTimeout(300);
   await openProject('Festival des Lumières');
-  const alert = await page.locator('.alert:not(.venue-alert)').innerText().catch(() => '');
+  const alert = await page.locator('.alert:not(.venue-alert)').innerText({ timeout: 2000 }).catch(() => '');
   expect(!alert.includes('X12'), `plus de manque de X12 attendu, reçu : ${alert}`);
 });
 
@@ -656,7 +656,7 @@ await step('Sauvegarde puis restauration (fichiers joints compris)', async () =>
   await page.setInputFiles('input[type=file][accept*="json"]', path);
   await page.waitForTimeout(1500);
   await go('projets');
-  await page.click('text=Modèles').catch(() => {});
+  await page.click('text=Modèles', { timeout: 2000 }).catch(() => {});
   await go('projets');
   const listed = await page.locator('table.list tbody tr').count();
   expect(listed > 0 && listed <= nbProjects, `projets restaurés (${listed}/${nbProjects})`);
@@ -957,7 +957,7 @@ await step('Bases : supprimer la base par défaut (« principal »), puis la der
 
 await step('Entrepôt : scan d’un code-barres en sortie', async () => {
   await openProject('Mariage Dupont-Lemaire');
-  await page.click('.sub-head button:has-text("Préparer")').catch(() => {});
+  await page.click('.sub-head button:has-text("Préparer")', { timeout: 2000 }).catch(() => {});
   await tab('Équipement');
   await page.locator('button:has-text("Préparer / scanner")').first().click();
   await page.waitForSelector('.scan-input');
@@ -966,7 +966,7 @@ await step('Entrepôt : scan d’un code-barres en sortie', async () => {
   await page.waitForTimeout(400);
   // article en vrac : « combien ? » (Entrée valide) ; ou article avec contenu (kit/accessoires) : « Valider » d'un coup
   if (await page.locator('.cl-ask .cl-askq').count()) await page.press('.cl-askq', 'Enter');
-  else await page.locator('.cl-ask button', { hasText: 'Valider' }).first().click().catch(() => {});
+  else await page.locator('.cl-ask button', { hasText: 'Valider' }).first().click({ timeout: 2000 }).catch(() => {});
   await page.waitForTimeout(300);
   const fl = await page.locator('.flash').innerText();
   expect(fl.startsWith('Sortie') || fl.includes('Kit') || fl.includes('sorti'), 'sortie enregistrée au scan (' + fl.slice(0, 80) + ')');
@@ -2451,7 +2451,7 @@ await step('Équipe : « Sait aussi faire » accepte les espaces et les virgules
   await page.locator('.modal .field', { hasText: 'Nom' }).first().locator('input').click(); // quitter le champ : liste remise en forme
   expect(await f.inputValue() === 'Technicien lumière, Rigger son', 'liste gardée après la saisie');
   await page.keyboard.press('Escape');
-  if (await page.locator('.modal').count()) await page.locator('.modal button:has-text("Annuler")').first().click().catch(() => {});
+  if (await page.locator('.modal').count()) await page.locator('.modal button:has-text("Annuler")').first().click({ timeout: 2000 }).catch(() => {});
   await page.waitForTimeout(300);
   await page.goto(back); await page.waitForTimeout(600);
 });
@@ -2527,7 +2527,7 @@ await step('Planning : envoyé (provisoire compris), puis horaires changés sign
 
 await step('Coûts supplémentaires : fournisseur libre, saisie TVA comprise', async () => {
   await openProject('Festival des Lumières');
-  await tab('Coûts supplémentaires').catch(async () => { await page.click('.project-tabs button:has-text("Coûts")'); });
+  await page.click('.project-tabs button:has-text("Coûts")'); await page.waitForTimeout(300);
   await page.fill('input[placeholder^="Nouveau coût"]', 'Repas équipe');
   await page.click('button:text-is("+ Ajouter")');
   await page.waitForTimeout(300);
@@ -2535,7 +2535,6 @@ await step('Coûts supplémentaires : fournisseur libre, saisie TVA comprise', a
   await page.selectOption('select[aria-label="Saisie des montants de Repas équipe"]', 'ttc');
   await page.fill('input[aria-label="Coût de Repas équipe"]', '121');
   await page.waitForTimeout(400);
-  const r = await page.locator('tr', { hasText: 'Friterie' }).innerText().catch(() => '');
   const html = await page.locator('table.list').first().innerText();
   expect(html.includes('100,00') , `121 TVAC = 100 HT (${html.slice(0, 300)})`);
 });
@@ -3306,7 +3305,7 @@ await step('Email : les destinataires proposent d’abord ceux liés au projet',
   await page.waitForSelector('.recipients input');
   await page.locator('.recipients input').first().click();
   await page.waitForTimeout(400);
-  const hits = await page.locator('.rcpt-hits').innerText().catch(() => '');
+  const hits = await page.locator('.rcpt-hits').innerText({ timeout: 5000 }).catch(() => '');
   expect(hits.includes('@'), 'suggestions de destinataires proposées (' + hits.slice(0, 120) + ')');
   await page.locator('.modal button[aria-label="Fermer"]').click();
 });
@@ -3799,7 +3798,7 @@ await step('Catalogue modifié : rien ne change tout seul dans les projets, mise
   await openProject('Festival des Lumières');
   await tab('Équipement');
   const x12Row = () => page.locator('table tr', { hasText: 'Enceinte L-Acoustics X12' }).first();
-  const priceBefore = await x12Row().locator('input').nth(1).inputValue().catch(() => '');
+  const priceBefore = await x12Row().locator('input').nth(1).inputValue({ timeout: 5000 }).catch(() => '');
   const before = await page.locator('.catalog-changes').count();
   // le catalogue change : prix de la X12 +10 €
   await go('materiel');
@@ -3815,7 +3814,7 @@ await step('Catalogue modifié : rien ne change tout seul dans les projets, mise
   await openProject('Festival des Lumières');
   await tab('Équipement');
   expect(await page.locator('.catalog-changes').count() === 1, `bandeau « le catalogue a changé » (avant : ${before})`);
-  const priceAfter = await x12Row().locator('input').nth(1).inputValue().catch(() => '');
+  const priceAfter = await x12Row().locator('input').nth(1).inputValue({ timeout: 5000 }).catch(() => '');
   expect(priceAfter === priceBefore, `prix du projet inchangé (${priceBefore} / ${priceAfter})`);
   await page.click('.catalog-changes button:has-text("Voir et mettre à jour")');
   await page.waitForSelector('.modal');
