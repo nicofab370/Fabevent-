@@ -156,13 +156,13 @@ export default function SettingsPage() {
           const upd = (patch: Partial<typeof dp>) => setS({ ...s, depots: all.map((x, j) => (j === i ? { ...x, ...patch, id: x.id === 'main' ? uid() : x.id } : x)) });
           return (
             <div key={dp.id} className="depot-row">
-              <input value={dp.name} onChange={(e) => upd({ name: e.target.value })} placeholder="Nom" />
-              <input value={dp.letter || ''} maxLength={3} onChange={(e) => upd({ letter: cleanLetter(e.target.value) || undefined })} placeholder="Lettre" title="Lettre des codes du matériel de ce dépôt (F-S-0010)" aria-label={`Lettre du dépôt ${dp.name}`} style={{ width: 70 }} />
-              <input value={dp.street || ''} onChange={(e) => upd({ street: e.target.value })} placeholder="Rue et numéro" />
-              <input value={dp.postalCode || ''} onChange={(e) => upd({ postalCode: e.target.value })} placeholder="CP" />
-              <input value={dp.city || ''} onChange={(e) => upd({ city: e.target.value })} placeholder="Ville" />
-              <span className="muted" style={{ fontSize: 12, alignSelf: 'center' }}>{i === 0 ? 'principal' : ''}</span>
-              <button type="button" className="ghost" disabled={i === 0} title={i === 0 ? 'Le dépôt principal ne peut pas être supprimé' : 'Supprimer'}
+              <input className="depot-name" value={dp.name} onChange={(e) => upd({ name: e.target.value })} placeholder="Nom" aria-label={`Nom du dépôt ${i + 1}`} />
+              <input value={dp.letter || ''} maxLength={3} onChange={(e) => upd({ letter: cleanLetter(e.target.value) || undefined })} placeholder="Lettre" title="Lettre des codes du matériel de ce dépôt (F-S-0010)" aria-label={`Lettre du dépôt ${dp.name}`} className="depot-letter" />
+              <input className="depot-street" value={dp.street || ''} onChange={(e) => upd({ street: e.target.value })} placeholder="Rue et numéro" aria-label={`Rue du dépôt ${dp.name}`} />
+              <input className="depot-cp" value={dp.postalCode || ''} onChange={(e) => upd({ postalCode: e.target.value })} placeholder="CP" aria-label={`Code postal du dépôt ${dp.name}`} />
+              <input className="depot-city" value={dp.city || ''} onChange={(e) => upd({ city: e.target.value })} placeholder="Ville" aria-label={`Ville du dépôt ${dp.name}`} />
+              <span className="muted depot-main">{i === 0 ? 'principal' : ''}</span>
+              <button type="button" className="ghost depot-del" aria-label={`Supprimer le dépôt ${dp.name}`} disabled={i === 0} title={i === 0 ? 'Le dépôt principal ne peut pas être supprimé' : 'Supprimer'}
                 onClick={() => confirm(`Supprimer le dépôt « ${dp.name} » ? Son matériel sera compté dans le dépôt principal.`) && setS({ ...s, depots: all.filter((_, j) => j !== i) })}><Icon name="x" /></button>
             </div>
           );

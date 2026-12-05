@@ -340,8 +340,23 @@ tr.missing td { background: color-mix(in srgb, var(--danger) 10%, transparent); 
 .kv.kv-stack dt:first-child { margin-top: 0; }
 @media screen and (max-width: 800px) { .project-tabs { flex-wrap: nowrap; overflow-x: auto; } .project-tabs button { white-space: nowrap; } }
 
-.depot-row { display: grid; grid-template-columns: 1.2fr 1.6fr 80px 1fr 60px auto; gap: 6px; margin-bottom: 6px; max-width: 900px; }
-@media screen and (max-width: 800px) { .depot-row { grid-template-columns: 1fr 1fr; } }
+/* dépôt : nom, lettre, rue, CP, ville, « principal », supprimer — une ligne sur ordinateur */
+.depot-row { display: grid; grid-template-columns: minmax(0, 1.2fr) 64px minmax(0, 2fr) 80px minmax(0, 1.2fr) 64px 36px; align-items: center; gap: 6px; margin-bottom: 6px; max-width: 1000px; }
+.depot-row > input { min-width: 0; }
+.depot-row > .depot-letter { text-align: center; text-transform: uppercase; font-weight: 600; }
+.depot-row > .depot-main { font-size: 12px; }
+@media screen and (max-width: 800px) {
+  /* téléphone : nom + lettre + supprimer, puis rue, puis CP + ville */
+  .depot-row { grid-template-columns: 80px minmax(0, 1fr) 64px 36px; padding: 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); margin-bottom: 8px; }
+  .depot-row > .depot-name { grid-column: 1 / 3; grid-row: 1; }
+  .depot-row > .depot-letter { grid-column: 3; grid-row: 1; }
+  .depot-row > .depot-del { grid-column: 4; grid-row: 1; }
+  .depot-row > .depot-street { grid-column: 1 / -1; grid-row: 2; }
+  .depot-row > .depot-cp { grid-column: 1; grid-row: 3; }
+  .depot-row > .depot-city { grid-column: 2 / -1; grid-row: 3; }
+  .depot-row > .depot-main { grid-column: 1 / -1; grid-row: 4; }
+  .depot-row > .depot-main:empty { display: none; }
+}
 
 .tpl-layout { display: grid; grid-template-columns: minmax(340px, 480px) 1fr; gap: 16px; align-items: start; }
 .tpl-side { position: sticky; top: 64px; max-height: calc(100vh - 76px); overflow: auto; }
