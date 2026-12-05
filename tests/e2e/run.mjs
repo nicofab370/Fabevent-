@@ -12,7 +12,7 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
 
-const PORT = 4300 + Math.floor(Math.random() * 500);
+const PORT = Number(process.env.E2E_PORT) || 4300 + Math.floor(Math.random() * 500);
 const U = `http://localhost:${PORT}/`;
 /** version affichée = n° de PR (package.json) */
 const VER = 'v' + JSON.parse(readFileSync(resolve('package.json'), 'utf8')).version;
@@ -27,7 +27,18 @@ const results = [];
 const consoleErrors = [];
 let page;
 
+/*
+ * E2E_SHARD="1/3" : ne lance qu'une part des scénarios, pour en faire tourner plusieurs en parallèle (tests/e2e/tout.mjs).
+ * Une chaîne = les scénarios qui suivent un nouveau navigateur, ou un scénario qui commence par resetDemo() et
+ * ceux qui le suivent (ils peuvent dépendre de leur état) ; les chaînes sont réparties entre les parts.
+ * Une part qui saute le début d'une section charge la démo avant son premier resetDemo().
+ */
+const [SHARD, SHARDS] = (process.env.E2E_SHARD || '1/1').split('/').map(Number);
+let chain = 0, newChain = true, inStep = false, demoReady = false;
 async function newContext() {
+  // un navigateur ouvert dans un scénario ne commence pas de chaîne (il ne s'ouvre pas dans les parts qui le sautent)
+  if (!inStep) newChain = true;
+  demoReady = false;
   const ctx = await browser.newContext({ viewport: { width: 1400, height: 950 }, acceptDownloads: true });
   await ctx.addInitScript(() => { window.print = () => {}; });
   ctx.on('page', (p) => {
@@ -48,16 +59,23 @@ function expect(cond, msg) { if (!cond) throw new Error(msg); }
 /** E2E_ONLY="mot1|mot2" : ne lance que les scénarios dont le nom contient l'un de ces mots (plus le chargement de la démo) */
 const ONLY = process.env.E2E_ONLY ? new RegExp(process.env.E2E_ONLY, 'i') : null;
 async function step(name, fn) {
+  const reset = /^\s*async\s*\(\)\s*=>\s*\{\s*await resetDemo\(\);/.test(fn.toString());
+  if (reset || newChain) { chain++; newChain = false; }
+  if (SHARDS > 1 && chain % SHARDS !== SHARD - 1 && !/^Aucune erreur dans la console/.test(name)) return;
   if (ONLY && !ONLY.test(name) && !/^Démo : chargement/.test(name)) return;
+  if (reset && !demoReady) await openDemo();
+  inStep = true;
+  const t0 = Date.now();
+  const took = () => `(${((Date.now() - t0) / 1000).toFixed(1)} s)`;
   try {
     await fn();
     results.push({ name, ok: true });
-    console.log('  ✓', name);
+    console.log('  ✓', name, took());
   } catch (e) {
     results.push({ name, ok: false, err: e.message.split('\n')[0] });
-    console.log('  ✗', name, '—', e.message.split('\n')[0]);
-    await page.screenshot({ path: `tests/e2e/echec-${results.length}.png`, fullPage: true }).catch(() => {});
-  }
+    console.log('  ✗', name, '—', e.message.split('\n')[0], took());
+    await page.screenshot({ path: `tests/e2e/echec-${SHARDS > 1 ? SHARD + '-' : ''}${results.length}.png`, fullPage: true }).catch(() => {});
+  } finally { inStep = false; }
 }
 /** ouvre une page avec ses filtres par défaut (les filtres retenus d'une étape ne gênent pas la suivante) */
 // filtres oubliés à chaque page ; la liste des projets montre tous les projets (sa vue par défaut cache les passés)
@@ -88,9 +106,11 @@ const crewMode = async (n) => { await page.click(`.crew-modes button:has-text("$
 const field = (label) => page.locator('.field', { hasText: label });
 async function openDemo() {
   await go('');
+  if (demoReady && await page.locator('.demo-badge').count()) return;
   await page.click('text=Essayer avec des données de démo');
   await page.waitForSelector('.demo-badge', { timeout: 20000 });
   await page.waitForTimeout(800);
+  demoReady = true;
 }
 async function resetDemo() {
   await go('parametres?rubrique=bases');

@@ -11,6 +11,7 @@ npm run dev       # développement : http://localhost:5173
 npm run build     # version de production dans dist/ (hébergeable sur n'importe quel hébergement statique)
 npm test          # tests unitaires des calculs (TVA, disponibilités, heures sup., Peppol…)
 npm run test:e2e  # parcours complet dans un navigateur (nécessite Playwright et Chromium)
+npm run test:e2e:tout  # tous les tests de bout en bout en parallèle (run en 3 parts, audit mobile, combinaisons, parcours) : résumé + journaux dans tests/e2e/logs/
 npm run test:parcours  # nouveautés en contexte : import Rentman, catégories, réservations ailleurs, coût et heures des techniciens
 npm run test:calculs  # montants de bout en bout : Finances = devis sur chaque projet, offert, autoliquidation, TVA 6 %, Peppol, acompte et avoir partiel, paiements, rappel, sous-location
 npm run test:affichage  # chaque page, fiche, onglet et fenêtre, sur téléphone et sur ordinateur (long : environ une heure)

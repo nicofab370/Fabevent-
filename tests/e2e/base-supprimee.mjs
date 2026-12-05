@@ -16,7 +16,7 @@ cpSync('dist', site, { recursive: true });
 for (const f of ['_fabevent.php', 'auth.php', 'sync.php', 'mail.php', 'public.php']) cpSync(join('server', f), join(site, 'api', f));
 mkdirSync(join(tmp, 'data'));
 writeFileSync(join(tmp, 'config.php'), "<?php return ['super_admin' => ['email' => 'chef@exemple.org', 'password' => 'mot-de-passe-serveur', 'name' => 'Chef']];");
-const PORT = 5400 + Math.floor(Math.random() * 300);
+const PORT = Number(process.env.E2E_PORT) || 5400 + Math.floor(Math.random() * 300);
 const php = spawn('php', ['-S', `127.0.0.1:${PORT}`, '-t', join(tmp, 'site')], { env: { ...process.env, FABEVENT_DATA: join(tmp, 'data'), FABEVENT_CONFIG: join(tmp, 'config.php') }, stdio: 'ignore' });
 await new Promise((r) => setTimeout(r, 800));
 const B = `http://127.0.0.1:${PORT}/fabevent/`;

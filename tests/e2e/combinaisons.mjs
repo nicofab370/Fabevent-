@@ -17,7 +17,7 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const { chromium, devices } = require('playwright');
 
-const PORT = 5700 + Math.floor(Math.random() * 300);
+const PORT = Number(process.env.E2E_PORT) || 5700 + Math.floor(Math.random() * 300);
 const U = `http://localhost:${PORT}/`;
 const server = spawn('npx', ['vite', 'preview', '--port', String(PORT), '--strictPort'], { stdio: 'ignore' });
 await new Promise((r) => setTimeout(r, 2500));
@@ -31,8 +31,13 @@ const LONG = 'Association des organisateurs de festivals et événements culture
 
 let pass = 0, fail = 0;
 const problems = [];
+/** E2E_SHARD="1/2" : un scénario sur deux (tests/e2e/tout.mjs les lance en parallèle) ; chaque scénario ouvre son propre navigateur */
+const [SHARD, SHARDS] = (process.env.E2E_SHARD || '1/1').split('/').map(Number);
+let stepNo = 0;
 async function step(name, fn) {
-  try { await fn(); console.log(`  ✓ ${name}`); pass++; } catch (e) { console.log(`  ✗ ${name} — ${e.message.split('\n')[0]}`); fail++; }
+  if (SHARDS > 1 && stepNo++ % SHARDS !== SHARD - 1) return;
+  const t0 = Date.now();
+  try { await fn(); console.log(`  ✓ ${name} (${((Date.now() - t0) / 1000).toFixed(1)} s)`); pass++; } catch (e) { console.log(`  ✗ ${name} — ${e.message.split('\n')[0]}`); fail++; }
 }
 function expect(c, m) { if (!c) throw new Error(m); }
 

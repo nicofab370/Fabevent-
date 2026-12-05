@@ -8,3 +8,4 @@ tests/e2e/plan-test.pdf
 server/fabevent-config.php
 server/_donnees/
 server/_site.php
+tests/e2e/logs/
