@@ -206,6 +206,25 @@ await step('Sous-location : import du devis du fournisseur (CSV) — coût repor
   expect((await page.locator('input[type=datetime-local]').first().inputValue()).startsWith('2030-03-14'), 'période reprise');
 });
 
+await step('Paramètres › Codes du matériel : 1re lettre = propriétaire, lettre d’une nouvelle sous-catégorie', async () => {
+  await go('parametres?rubrique=materiel');
+  await page.click('button:text-is("Propriétaire")');
+  expect(await page.locator('input[aria-label="Ma lettre"]').count() === 1, 'lettres des propriétaires affichées');
+  await page.fill('input[aria-label="Nom de la nouvelle catégorie"]', 'Lyres e2e');
+  await page.selectOption('select[aria-label="Catégorie au-dessus"]', { index: 1 });
+  await page.fill('input[aria-label="Lettre de la nouvelle catégorie"]', 'ly');
+  await page.click('button:text-is("+ Ajouter")');
+  await page.waitForTimeout(400);
+  expect(await page.locator('input[aria-label="Lettre de la catégorie Lyres e2e"]').inputValue() === 'LY', 'sous-catégorie et sa lettre');
+  await page.click('button:text-is("Enregistrer")');
+  await page.waitForTimeout(400);
+  await page.reload(); await page.waitForTimeout(800);
+  expect(await page.locator('button[aria-pressed="true"]', { hasText: 'Propriétaire' }).count() === 1, 'choix gardé');
+  await page.click('button:text-is("Dépôt")');
+  await page.click('button:text-is("Enregistrer")');
+  await page.waitForTimeout(300);
+});
+
 await step('Article de remplacement proposé sur une ligne en manque', async () => {
   await resetDemo();
   await openProject('Festival des Lumières');

@@ -1566,3 +1566,14 @@ table.list td > .badge:is(.st-demande, .st-brouillon, .st-execute, .st-option, .
 .people-editor .pe-open, .people-editor .dept-sum { color: var(--text); }
 .people-editor .dept-box:not(.open) { padding-bottom: 6px; }
 .people-editor .dept-box:not(.open) .dept-head { margin-bottom: 0; }
+
+/* Paramètres › Codes du matériel : une ligne par catégorie / propriétaire (nom, lettre, exemple de code) */
+.code-cats, .code-owners { display: grid; gap: 4px; max-width: 640px; }
+.code-owners { margin: 4px 0 8px; padding: 10px 12px; background: var(--soft); border-radius: var(--radius-sm); }
+.code-cat { display: grid; grid-template-columns: minmax(0, 1fr) 64px 110px; align-items: center; gap: 10px; font-size: 13.5px; }
+.code-cat > input { text-transform: uppercase; text-align: center; font-weight: 600; padding: 5px 6px; }
+.code-cat > code { font-size: 12px; }
+.code-cat > small { grid-column: 1 / -1; margin-top: -2px; }
+.code-cat.code-sub > span { padding-left: 18px; color: var(--muted); }
+.code-cat.code-sub > span::before { content: '↳ '; }
+.field > .seg { width: fit-content; }

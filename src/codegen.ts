@@ -2,7 +2,8 @@ import type { Category, Equipment, SerialUnit, Settings } from './types';
 
 /*
  * Codes du matériel : F-S-0010
- *   F    = lettre du dépôt de base de l'article (demandée à la création du dépôt)
+ *   F    = lettre du dépôt de base de l'article (demandée à la création du dépôt),
+ *          ou, au choix (Paramètres › Matériel), celle du propriétaire (la mienne, ou celle d'un propriétaire)
  *   S    = lettre de la catégorie (S son, V vidéo, L lumière, IT informatique, R rigging…) ; K pour un kit
  *   0010 = numéro unique de l'article (jamais réutilisé, toutes catégories confondues)
  * Unité sérialisée : le code de l'article + son numéro d'unité sur 2 caractères : F-S-0010-03.
@@ -34,6 +35,26 @@ export function depotLetter(s: Pick<Settings, 'depots' | 'codeLetter'>, depotId?
   return d?.letter || s.codeLetter || 'F';
 }
 
+type CodeSettings = Pick<Settings, 'depots' | 'codeLetter'> & Partial<Pick<Settings, 'owners' | 'codeScheme'>>;
+
+/** lettre d'un propriétaire (absent = moi : la lettre de ma société, F par défaut) */
+export function ownerLetter(s: CodeSettings, ownerId?: string): string {
+  const o = ownerId ? s.owners?.find((x) => x.id === ownerId) : undefined;
+  if (!o) return s.codeLetter || 'F';
+  return o.letter || cleanLetter(o.name).slice(0, 1) || 'P';
+}
+
+/** propriétaire d'un article : celui de tout son stock s'il n'y en a qu'un (sinon moi) */
+export function articleOwner(e: Pick<Equipment, 'lots'>): string | undefined {
+  const ids = new Set((e.lots || []).filter((l) => l.qty > 0).map((l) => l.ownerId || ''));
+  return ids.size === 1 ? [...ids][0] || undefined : undefined;
+}
+
+/** 1re lettre du code d'un article : son dépôt, ou son propriétaire selon le réglage */
+export function leadLetter(s: CodeSettings, e: Pick<Equipment, 'homeDepotId' | 'lots'>): string {
+  return s.codeScheme === 'proprietaire' ? ownerLetter(s, articleOwner(e)) : depotLetter(s, e.homeDepotId);
+}
+
 /** lettre d'une catégorie ; une sous-catégorie sans lettre propre prend celle de la plus proche au-dessus qui en a une */
 export function categoryLetter(c?: Pick<Category, 'name' | 'letter' | 'parentId'>, cats: Pick<Category, 'id' | 'name' | 'letter' | 'parentId'>[] = [], depth = 0): string {
   if (c && !c.letter && c.parentId && depth < 20) {
@@ -60,9 +81,9 @@ export function articleCode(depot: string, cat: string, n: number): string {
 }
 
 /** Code proposé pour un nouvel article. */
-export function newArticleCode(e: Pick<Equipment, 'categoryId' | 'isKit' | 'homeDepotId'>, s: Pick<Settings, 'depots' | 'codeLetter'>, cats: Category[], all: Pick<Equipment, 'code'>[]): string {
+export function newArticleCode(e: Pick<Equipment, 'categoryId' | 'isKit' | 'homeDepotId'> & Partial<Pick<Equipment, 'lots'>>, s: CodeSettings, cats: Category[], all: Pick<Equipment, 'code'>[]): string {
   const cat = e.isKit ? 'K' : categoryLetter(cats.find((c) => c.id === e.categoryId), cats);
-  return articleCode(depotLetter(s, e.homeDepotId), cat, nextArticleNumber(all));
+  return articleCode(leadLetter(s, e), cat, nextArticleNumber(all));
 }
 
 /* ---------- unités ---------- */
@@ -82,17 +103,29 @@ function suffixIndex(s: string): number {
   return SUFFIXES.indexOf(s.toUpperCase());
 }
 
-/** Code de la prochaine unité d'un article : rang suivant le plus grand déjà attribué. */
-export function nextUnitCode(e: Pick<Equipment, 'code'>, units: Pick<SerialUnit, 'barcode' | 'serial'>[]): string {
+/**
+ * Code de la prochaine unité d'un article : rang suivant le plus grand déjà attribué.
+ * `lead` : 1re lettre propre à l'unité (codes par propriétaire : unité d'un autre propriétaire que l'article),
+ * le rang reste compté sur toutes les unités de l'article, quelle que soit leur 1re lettre.
+ */
+export function nextUnitCode(e: Pick<Equipment, 'code'>, units: Pick<SerialUnit, 'barcode' | 'serial'>[], lead?: string): string {
   const base = e.code || 'X';
+  const m = base.match(/^([A-Z]{1,3})-(.+)$/);
+  const tail = m ? m[2] : base;
+  const rank = (c: string): string | null => {
+    if (m) { const x = c.match(/^[A-Z]{1,3}-(.+)$/); return x && x[1].startsWith(tail + '-') ? x[1].slice(tail.length + 1) : null; }
+    return c.startsWith(base + '-') ? c.slice(base.length + 1) : null;
+  };
   let max = 0;
   for (const u of units) {
     for (const c of [u.barcode, u.serial]) {
-      if (!c?.startsWith(base + '-')) continue;
-      const i = suffixIndex(c.slice(base.length + 1));
+      const r = c ? rank(c) : null;
+      if (r == null) continue;
+      const i = suffixIndex(r);
       if (i > max) max = i;
-      else if (i < 0 && /^[0-9A-F]{3}$/i.test(c.slice(base.length + 1))) max = Math.max(max, parseInt(c.slice(base.length + 1), 16));
+      else if (i < 0 && /^[0-9A-F]{3}$/i.test(r)) max = Math.max(max, parseInt(r, 16));
     }
   }
-  return `${base}-${unitSuffix(Math.max(max, units.length) + 1)}`;
+  const head = m && lead ? `${lead}-${tail}` : base;
+  return `${head}-${unitSuffix(Math.max(max, units.length) + 1)}`;
 }

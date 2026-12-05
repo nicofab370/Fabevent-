@@ -1,6 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Fragment, useState } from 'react';
-import { cleanLetter, newArticleCode, suggestCategoryLetter } from '../codegen';
+import { cleanLetter, newArticleCode, ownerLetter, suggestCategoryLetter } from '../codegen';
 import { useNavigate } from 'react-router-dom';
 import { Empty, Field, Modal, NumInput, PageHead, useSettings } from '../components/ui';
 import { db } from '../db';
@@ -70,7 +70,7 @@ export function EquipmentForm({ initial, onDone, onPrint }: { initial?: Draft; o
     const extraCodes = Array.from(new Set((e.extraCodes || []).map((x) => x.trim()).filter(Boolean)));
     const rec = await save(db.equipment, { ...e, categoryId, code, contents: contents.length ? contents : undefined, extraCodes: extraCodes.length ? extraCodes : undefined } as Equipment);
     // vrac → numéro de série : le stock en vrac devient autant d'unités sérialisées
-    if (bulkToSerial) for (const u of unitsFromBulk(rec, await db.units.where({ equipmentId: rec.id }).toArray(), depots)) await save(db.units, u as SerialUnit);
+    if (bulkToSerial) for (const u of unitsFromBulk(rec, await db.units.where({ equipmentId: rec.id }).toArray(), depots, settings.codeScheme === 'proprietaire' ? (o) => ownerLetter(settings, o) : undefined)) await save(db.units, u as SerialUnit);
     onDone();
     if (print) onPrint?.(rec.id);
   };

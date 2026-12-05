@@ -42,3 +42,21 @@ describe('codes du matériel F-S-0010', () => {
     expect(nextUnitCode({ code: 'F-S-0010' }, many)).toBe('F-S-0010-0A');
   });
 });
+
+describe('codes par propriétaire (1re lettre = propriétaire, 2e = catégorie)', () => {
+  it('article : lettre du propriétaire de tout le stock, sinon la mienne ; unité : lettre de son propriétaire, rang commun', async () => {
+    const { newArticleCode, nextUnitCode, ownerLetter } = await import('../../src/codegen');
+    const s = { depots: [{ id: 'd1', name: 'Dépôt', letter: 'D' }], codeLetter: 'F', codeScheme: 'proprietaire' as const, owners: [{ id: 'paul', name: 'Paul Lambert', letter: 'P' }, { id: 'xx', name: 'Xavier' }] };
+    const cats = [{ id: 'lum', name: 'Lumière', letter: 'L', createdAt: '', updatedAt: '' }];
+    const all = [{ code: 'F-S-0041' }];
+    expect(newArticleCode({ categoryId: 'lum', isKit: false, homeDepotId: 'd1' }, s, cats, all)).toBe('F-L-0042');
+    expect(newArticleCode({ categoryId: 'lum', isKit: false, lots: [{ depotId: 'd1', ownerId: 'paul', qty: 4 }] }, s, cats, all)).toBe('P-L-0042');
+    expect(newArticleCode({ categoryId: 'lum', isKit: false, lots: [{ depotId: 'd1', ownerId: 'paul', qty: 4 }, { depotId: 'd1', qty: 2 }] }, s, cats, all)).toBe('F-L-0042');
+    // sans réglage : le dépôt, comme avant
+    expect(newArticleCode({ categoryId: 'lum', isKit: false, homeDepotId: 'd1', lots: [{ depotId: 'd1', ownerId: 'paul', qty: 4 }] }, { ...s, codeScheme: undefined }, cats, all)).toBe('D-L-0042');
+    expect(ownerLetter(s, 'xx')).toBe('X');
+    const units = [{ barcode: 'F-L-0042-01', serial: 'SN1' }, { barcode: 'P-L-0042-02', serial: 'SN2' }];
+    expect(nextUnitCode({ code: 'F-L-0042' }, units, 'P')).toBe('P-L-0042-03');
+    expect(nextUnitCode({ code: 'F-L-0042' }, units)).toBe('F-L-0042-03');
+  });
+});

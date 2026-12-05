@@ -16,7 +16,7 @@ import { APP_PR, APP_PR_URL, APP_VERSION } from '../version';
 import { createUser, useUser } from '../auth';
 import { canManageUsers } from '../roles';
 import { ROLE_LABELS, type Role } from '../types';
-import { cleanLetter, depotLetter } from '../codegen';
+import { cleanLetter } from '../codegen';
 import { settingsMoments } from '../invoicing';
 import { DEFAULT_VAT_MENTIONS, qrSvg } from '../payment';
 import { newTotpSecret, otpauthUri, verifyTotp } from '../totp';
@@ -206,7 +206,7 @@ export default function SettingsPage() {
         </>}
         {tab === 'materiel' && <>
         <h2>Codes du matériel</h2>
-        <CodesPanel letterOf={(id) => depotLetter(s, id)} />
+        <CodesPanel s={s} setS={setS} />
 
         <h2 style={{ marginTop: 20 }}>Champs personnalisés</h2>
         <p className="muted" style={{ marginTop: 0 }}>Informations en plus sur les projets, contacts ou articles (ex. « Repas fourni », « Accès PMR »). Un champ « Lieu » (ex. « Parking », « Entrée artistes ») prend une adresse, des coordonnées ou un lien Google Maps et devient un lien cliquable, repris dans les infos envoyées aux techniciens et sur la feuille de route. Utilisables dans les documents : {'{{champ.nom_du_champ}}'}.</p>

@@ -4,7 +4,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { Empty, Field, Modal, NumInput, PageHead, StatusBadge } from '../components/ui';
 import { nextNumber, unitNo } from '../unitNumbers';
 import { useAvailability } from '../data';
-import { newArticleCode, nextUnitCode } from '../codegen';
+import { newArticleCode, nextUnitCode, ownerLetter } from '../codegen';
 import { ensureSerialCodes } from '../autoCodes';
 import { db, getSettings } from '../db';
 import type { Equipment, SerialUnit } from '../types';
@@ -289,7 +289,8 @@ export default function EquipmentDetail() {
           <form className="form" onSubmit={async (e) => {
             e.preventDefault();
             // sans n° du fabricant, l'unité est désignée par son code (F-S-0010-03)
-            const code = unitEdit.barcode?.trim() || nextUnitCode(eq, av.units.filter((u) => u.equipmentId === eq.id));
+            const s = await getSettings();
+            const code = unitEdit.barcode?.trim() || nextUnitCode(eq, av.units.filter((u) => u.equipmentId === eq.id), s.codeScheme === 'proprietaire' ? ownerLetter(s, unitEdit.ownerId) : undefined);
             const saved = await save(db.units, { ...unitEdit, number: unitEdit.number ?? nextNumber(units), barcode: code, serial: unitEdit.serial?.trim() || code } as SerialUnit);
             setUnitEdit(null);
             if ((e.nativeEvent as SubmitEvent).submitter?.getAttribute('data-print') === '1') setPrinting({ unitIds: [saved.id] });

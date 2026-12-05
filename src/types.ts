@@ -8,6 +8,8 @@ export interface EquipmentOwner {
   id: ID;
   name: string;
   contactId?: ID;
+  /** lettre du propriétaire en tête des codes du matériel (codes « propriétaire-catégorie-numéro ») */
+  letter?: string;
   /** lien privé du propriétaire (public.php?o=…) : il voit son matériel et mes réservations, et bloque ses dates */
   token?: string;
 }
@@ -1319,6 +1321,8 @@ export interface Settings {
   labelHidden?: string[];
   /** lettre des codes du matériel quand aucun dépôt n'est déclaré (F par défaut) */
   codeLetter?: string;
+  /** 1re lettre des codes du matériel : le dépôt (défaut) ou le propriétaire (codeLetter = la mienne, owners[].letter) */
+  codeScheme?: 'depot' | 'proprietaire';
   /** moments de facturation (au plus 3 par projet) */
   invoiceMoments?: InvoiceMoment[];
   /** assurance matériel par défaut (% du prix de location, 0 = aucune) */

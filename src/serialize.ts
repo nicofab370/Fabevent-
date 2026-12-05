@@ -14,6 +14,8 @@ export function unitsFromBulk(
   e: Pick<Equipment, 'id' | 'code' | 'quantity' | 'stock' | 'lots'>,
   existing: Pick<SerialUnit, 'number' | 'barcode' | 'serial' | 'status'>[],
   depots: { id: string }[],
+  /** codes par propriétaire : 1re lettre de l'unité selon son propriétaire (sinon celle de l'article) */
+  leadOf?: (ownerId?: string) => string | undefined,
 ): NewUnit[] {
   const inService = existing.filter((u) => u.status === 'ok').length;
   const missing = Math.max(0, Math.round(e.quantity || 0) - inService);
@@ -23,8 +25,8 @@ export function unitsFromBulk(
   const made: NewUnit[] = [];
   let num = existing.reduce((m, u) => Math.max(m, u.number || 0), 0);
   for (let i = 0; i < missing; i++) {
-    const code = nextUnitCode(e, [...existing, ...made]);
     const slot = slots[inService + i];
+    const code = nextUnitCode(e, [...existing, ...made], leadOf?.(slot?.ownerId));
     made.push({ equipmentId: e.id, number: ++num, serial: code, barcode: code, status: 'ok', depotId: slot?.depotId === 'main' ? depots[0]?.id : slot?.depotId || depots[0]?.id, ownerId: slot?.ownerId });
   }
   return made;
