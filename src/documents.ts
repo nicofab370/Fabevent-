@@ -96,15 +96,16 @@ async function buildSnapshot(projectId: string, type: DocType, only?: { include?
 
   const venueC = project.venueId ? await db.contacts.get(project.venueId) : undefined;
   // lignes enfants d'un kit : le prix du kit les inclut, on ne les met pas en double sur le document
+  const lineIds = new Set(lines.map((l) => l.id));
   const kitLineIds = new Set(lines.filter((l) => !l.parentLineId && l.equipmentId && eMap.get(l.equipmentId)?.isKit).map((l) => l.id));
   const snapSubs: SnapshotSub[] = subs
     .filter((sp) => sp.status !== 'annule' && (!only?.include || only.include.includes(sp.id)) && !only?.exclude?.includes(sp.id))
     .map((sp) => {
       const groupName = new Map((sp.groups || []).map((g) => [g.id, g.name]));
       const groupRank = new Map((sp.groups || []).map((g, i) => [g.id, i]));
-      const eq = lines
+      const eq = kitsTogether(lines
         .filter((l) => l.subprojectId === sp.id && (isQuote || isPacking || !l.optional))
-        .sort((a, b) => a.order - b.order)
+        .sort((a, b) => a.order - b.order))
         .map((l) => {
           const e = l.equipmentId ? eMap.get(l.equipmentId) : undefined;
           const perPiece = e?.kind === 'vente';
@@ -124,7 +125,7 @@ async function buildSnapshot(projectId: string, type: DocType, only?: { include?
             vatRate: regime === 'normal' && e?.vatRate !== undefined ? e.vatRate : undefined,
             optionGroup: l.optional ? (l.optionGroup?.trim() || undefined) : undefined,
             optId: l.id,
-            kid: !!(l.parentLineId && kitLineIds.has(l.parentLineId)),
+            kid: !!(l.parentLineId && (kitLineIds.has(l.parentLineId) || (l.kitPart && !l.unitPrice && lineIds.has(l.parentLineId)))),
             group: (l.groupId && groupName.get(l.groupId)) || l.group,
             groupSort: l.groupId ? groupRank.get(l.groupId) : undefined,
             category: (e?.categoryId && categoryLabel(allCats, e.categoryId)) || undefined,
@@ -393,3 +394,20 @@ async function venueNotesFor(project: Project, spotIds: string[], fields: Custom
   for (const c of v.comments || []) if (c.onRoadmap) out.push({ label: c.important ? 'Remarque importante' : 'Remarque', text: c.text });
   return out.length ? out : undefined;
 }
+
+/**
+ * Contenu d'un kit (et accessoires) juste sous sa ligne parente, quel que soit son numéro d'ordre
+ * (pièces ajoutées plus tard, kit déplacé…) ; lignes dont le parent n'est pas là : à leur place.
+ */
+export function kitsTogether<T extends { id: string; parentLineId?: string }>(sorted: T[]): T[] {
+  const ids = new Set(sorted.map((l) => l.id));
+  const kids = new Map<string, T[]>();
+  for (const l of sorted) if (l.parentLineId && ids.has(l.parentLineId) && l.parentLineId !== l.id) kids.set(l.parentLineId, [...(kids.get(l.parentLineId) || []), l]);
+  const out: T[] = [];
+  const seen = new Set<string>();
+  const push = (l: T) => { if (seen.has(l.id)) return; seen.add(l.id); out.push(l); for (const k of kids.get(l.id) || []) push(k); };
+  for (const l of sorted) if (!(l.parentLineId && ids.has(l.parentLineId))) push(l);
+  for (const l of sorted) push(l); // boucles parent ↔ enfant : rien ne se perd
+  return out;
+}
+

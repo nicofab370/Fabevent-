@@ -1074,6 +1074,8 @@ export interface DocTypeTemplate {
   outro?: string;
   /** sections (blocs) affichées pour ce type de document ; absent = toutes */
   blocks?: string[];
+  /** ordre des éléments dans chaque sous-projet : horaires, materiel, personnel, transport ; absent = cet ordre */
+  roomOrder?: string[];
 }
 
 /** Gabarit HTML commun à tous les documents, avec variables {{…}}. */

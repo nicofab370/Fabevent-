@@ -1714,3 +1714,6 @@ tr.line-added > td { animation: line-added 2s ease-out; }
 .mail-popup-more { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 4px 6px 4px 12px; box-shadow: var(--shadow-lg); }
 .mail-popup-more button { margin-left: auto; }
 @media (max-width: 760px) { .mail-popups { top: 64px; right: 16px; } }
+.room-order ol { margin: 4px 0 8px; padding-left: 22px; }
+.room-order li { display: list-item; }
+.room-order li > span { display: inline-block; min-width: 220px; }
