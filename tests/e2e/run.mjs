@@ -1441,8 +1441,13 @@ await step('Client : recherche d’une personne, services et interlocuteurs', as
   await page.locator('table.list tbody tr').first().click();
   const editor = page.locator('.people-editor');
   expect((await editor.locator('.dept-box').count()) === 2, 'deux services');
-  await editor.locator('.dept-box', { has: page.locator('input[value="Culture"]') }).locator('button:has-text("+ Personne")').click();
-  await editor.locator('.dept-box', { has: page.locator('input[value="Culture"]') }).locator('.person-row').last().locator('input').first().fill('Sarah Lenoir');
+  // services repliés : une ligne chacun (nom, nombre de personnes) ; on déplie « Culture »
+  expect((await editor.locator('.dept-box.open').count()) === 0 && (await editor.locator('.dept-sum', { hasText: 'Culture' }).innerText()).includes('2 personne(s)'), 'services repliés');
+  await editor.locator('.dept-sum', { hasText: 'Culture' }).click();
+  const culture = editor.locator('.dept-box', { has: page.locator('input[value="Culture"]') });
+  expect((await culture.locator('.pe-sum').count()) === 2, 'personnes du service en une ligne');
+  await culture.locator('button:has-text("+ Personne")').click();
+  await culture.locator('.person-row').last().locator('input[aria-label="Nom"]').fill('Sarah Lenoir');
   await page.click('.modal button[type=submit]');
   await page.waitForTimeout(300);
   await openProject('Marché de Noël');

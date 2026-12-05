@@ -283,56 +283,94 @@ function PeopleEditor({ c, setC }: { c: Draft; setC: (c: Draft) => void }) {
   const setPersons = (ps: ContactPerson[]) => setC({ ...c, persons: ps });
   const updP = (i: number, k: keyof ContactPerson, v: string) => setPersons(persons.map((y, j) => (j === i ? { ...y, [k]: v || undefined } : y)));
   const updD = (id: string, k: keyof Department, v: string) => setC({ ...c, departments: depts.map((d) => (d.id === id ? { ...d, [k]: v || undefined } : d)) });
-  const row = (x: ContactPerson, i: number) => (
-    <div key={x.id || i} className="person-row" style={{ display: 'grid', gridTemplateColumns: 'auto 1.2fr 1fr 1.2fr 1fr auto auto', gap: 6, marginBottom: 6 }}>
-      <select title="Formule d'appel" aria-label="Formule d'appel" value={x.title || ''} onChange={(e) => updP(i, 'title', e.target.value)} style={{ width: 'auto' }}>
-        <option value="">Formule</option>
-        {salutations.map((t) => <option key={t} value={t}>{t}</option>)}
-      </select>
-      <input placeholder="Nom" value={x.name} onChange={(e) => updP(i, 'name', e.target.value)} />
-      <input placeholder="Fonction" value={x.role || ''} onChange={(e) => updP(i, 'role', e.target.value)} />
-      <input placeholder="Email" value={x.email || ''} onChange={(e) => updP(i, 'email', e.target.value)} />
-      <input placeholder="Téléphone" value={x.phone || ''} onChange={(e) => updP(i, 'phone', e.target.value)} />
-      {depts.length > 0 ? (
-        <select title="Service" value={x.departmentId || ''} onChange={(e) => updP(i, 'departmentId', e.target.value)} style={{ width: 'auto' }}>
-          <option value="">Sans service</option>
-          {depts.map((d) => <option key={d.id} value={d.id}>{d.name || 'Service'}</option>)}
+  // replié = une ligne résumée ; déplié = les champs (nouvelle personne / nouveau service : déplié d'office)
+  const [open, setOpen] = useState<Set<string>>(() => new Set());
+  const isOpen = (k: string) => open.has(k);
+  const toggle = (k: string) => setOpen((o) => { const n = new Set(o); if (n.has(k)) n.delete(k); else n.add(k); return n; });
+  const row = (x: ContactPerson, i: number) => {
+    const k = 'p:' + (x.id || i);
+    const del = <button type="button" className="ghost pe-del" onClick={() => setPersons(persons.filter((_, j) => j !== i))} aria-label="Retirer l'interlocuteur"><Icon name="x" /></button>;
+    if (!isOpen(k)) {
+      const sub = [x.role, x.email, x.phone].filter(Boolean).join(' · ');
+      return (
+        <div key={k} className="pe-sum">
+          <button type="button" className="ghost pe-open" onClick={() => toggle(k)} aria-expanded="false" title="Modifier">
+            <span className="avatar pe-av">{(x.name || '?').split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase()}</span>
+            <span className="pe-txt"><strong>{[x.title, x.name].filter(Boolean).join(' ') || 'Interlocuteur sans nom'}</strong>{sub && <small>{sub}</small>}</span>
+            <Icon name="edit" />
+          </button>
+          {del}
+        </div>
+      );
+    }
+    return (
+      <div key={k} className="person-row pe-edit">
+        <select title="Formule d'appel" aria-label="Formule d'appel" value={x.title || ''} onChange={(e) => updP(i, 'title', e.target.value)}>
+          <option value="">Formule</option>
+          {salutations.map((t) => <option key={t} value={t}>{t}</option>)}
         </select>
-      ) : <span />}
-      <button type="button" className="ghost" onClick={() => setPersons(persons.filter((_, j) => j !== i))} aria-label="Retirer l'interlocuteur"><Icon name="x" /></button>
-    </div>
-  );
-  const addPerson = (departmentId?: string) => setPersons([...persons, { id: uid(), name: '', departmentId }]);
+        <input placeholder="Nom" aria-label="Nom" value={x.name} onChange={(e) => updP(i, 'name', e.target.value)} />
+        <input placeholder="Fonction" aria-label="Fonction" value={x.role || ''} onChange={(e) => updP(i, 'role', e.target.value)} />
+        <input placeholder="Email" aria-label="Email" type="email" value={x.email || ''} onChange={(e) => updP(i, 'email', e.target.value)} />
+        <input placeholder="Téléphone" aria-label="Téléphone" type="tel" value={x.phone || ''} onChange={(e) => updP(i, 'phone', e.target.value)} />
+        {depts.length > 0 ? (
+          <select title="Service" aria-label="Service" value={x.departmentId || ''} onChange={(e) => updP(i, 'departmentId', e.target.value)}>
+            <option value="">Sans service</option>
+            {depts.map((d) => <option key={d.id} value={d.id}>{d.name || 'Service'}</option>)}
+          </select>
+        ) : <span className="pe-gap" />}
+        <div className="pe-actions">
+          <button type="button" className="secondary small" onClick={() => toggle(k)} aria-label="Replier">Replier</button>
+          {del}
+        </div>
+      </div>
+    );
+  };
+  const addPerson = (departmentId?: string) => { const id = uid(); setPersons([...persons, { id, name: '', departmentId }]); setOpen((o) => new Set(o).add('p:' + id)); };
   const loose = persons.map((x, i) => [x, i] as const).filter(([x]) => !x.departmentId || !depts.some((d) => d.id === x.departmentId));
   return (
     <div className="field full people-editor">
       <span>Services et interlocuteurs</span>
       <p className="muted" style={{ margin: '0 0 6px' }}>
         Plusieurs services d'une même société peuvent te contacter : crée un service (Communication, RH…), puis ses personnes.
-        Sur un projet, tu choisiras directement la personne ou le service.
+        Sur un projet, tu choisiras directement la personne ou le service. Touche une ligne pour la modifier.
       </p>
       {loose.map(([x, i]) => row(x, i))}
-      {depts.map((d) => (
-        <div key={d.id} className="dept-box" style={{ border: '1px solid var(--border)', borderRadius: 8, padding: 8, margin: '8px 0' }}>
-          <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 1.2fr 1fr auto', gap: 6, marginBottom: 6 }}>
-            <input placeholder="Nom du service" value={d.name} onChange={(e) => updD(d.id, 'name', e.target.value)} style={{ fontWeight: 600 }} />
-            <input placeholder="Email du service (factures…)" value={d.email || ''} onChange={(e) => updD(d.id, 'email', e.target.value)} />
-            <input placeholder="Téléphone" value={d.phone || ''} onChange={(e) => updD(d.id, 'phone', e.target.value)} />
-            <button type="button" className="ghost" aria-label="Supprimer le service" title="Supprimer le service (ses personnes restent, sans service)"
-              onClick={() => setC({ ...c, departments: depts.filter((x) => x.id !== d.id), persons: persons.map((x) => (x.departmentId === d.id ? { ...x, departmentId: undefined } : x)) })}><Icon name="x" /></button>
+      {depts.map((d) => {
+        const k = 'd:' + d.id;
+        const mine = persons.map((x, i) => [x, i] as const).filter(([x]) => x.departmentId === d.id);
+        const info = [d.email, d.phone, [d.postalCode, d.city].filter(Boolean).join(' ')].filter(Boolean).join(' · ');
+        return (
+          <div key={d.id} className={'dept-box' + (isOpen(k) ? ' open' : '')}>
+            <div className="dept-head">
+              <button type="button" className="ghost dept-toggle" onClick={() => toggle(k)} aria-expanded={isOpen(k)} aria-label={(isOpen(k) ? 'Replier le service ' : 'Déplier le service ') + (d.name || '')}>
+                <Icon name={isOpen(k) ? 'chevron-down' : 'chevron-right'} />
+              </button>
+              {isOpen(k)
+                ? <input placeholder="Nom du service" aria-label="Nom du service" value={d.name} onChange={(e) => updD(d.id, 'name', e.target.value)} className="dept-name" />
+                : <button type="button" className="ghost dept-sum" onClick={() => toggle(k)}><strong>{d.name || 'Service sans nom'}</strong><small>{mine.length} personne(s){info ? ' · ' + info : ''}</small></button>}
+              <button type="button" className="ghost" aria-label="Supprimer le service" title="Supprimer le service (ses personnes restent, sans service)"
+                onClick={() => setC({ ...c, departments: depts.filter((x) => x.id !== d.id), persons: persons.map((x) => (x.departmentId === d.id ? { ...x, departmentId: undefined } : x)) })}><Icon name="x" /></button>
+            </div>
+            {isOpen(k) && (
+              <div className="dept-fields">
+                <input placeholder="Email du service (factures…)" aria-label="Email du service" value={d.email || ''} onChange={(e) => updD(d.id, 'email', e.target.value)} />
+                <input placeholder="Téléphone" aria-label="Téléphone du service" value={d.phone || ''} onChange={(e) => updD(d.id, 'phone', e.target.value)} />
+                <input className="dept-addr" placeholder="Adresse du service (si différente de la société)" aria-label="Adresse du service" value={d.address || ''} onChange={(e) => updD(d.id, 'address', e.target.value)} />
+                <input placeholder="Code postal" aria-label="Code postal du service" value={d.postalCode || ''} onChange={(e) => updD(d.id, 'postalCode', e.target.value)} />
+                <input placeholder="Ville" aria-label="Ville du service" value={d.city || ''} onChange={(e) => updD(d.id, 'city', e.target.value)} />
+              </div>
+            )}
+            {isOpen(k) && <>
+              {mine.map(([x, i]) => row(x, i))}
+              <button type="button" className="secondary small" onClick={() => addPerson(d.id)}>+ Personne dans {d.name || 'ce service'}</button>
+            </>}
           </div>
-          <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr 1fr', gap: 6, marginBottom: 6 }}>
-            <input placeholder="Adresse du service (si différente de la société)" value={d.address || ''} onChange={(e) => updD(d.id, 'address', e.target.value)} />
-            <input placeholder="Code postal" value={d.postalCode || ''} onChange={(e) => updD(d.id, 'postalCode', e.target.value)} />
-            <input placeholder="Ville" value={d.city || ''} onChange={(e) => updD(d.id, 'city', e.target.value)} />
-          </div>
-          {persons.map((x, i) => [x, i] as const).filter(([x]) => x.departmentId === d.id).map(([x, i]) => row(x, i))}
-          <button type="button" className="secondary small" onClick={() => addPerson(d.id)}>+ Personne dans {d.name || 'ce service'}</button>
-        </div>
-      ))}
+        );
+      })}
       <div style={{ display: 'flex', gap: 6 }}>
         <button type="button" className="secondary small" onClick={() => addPerson()}>+ Interlocuteur</button>
-        <button type="button" className="secondary small" onClick={() => setC({ ...c, departments: [...depts, { id: uid(), name: '' }] })}>+ Service</button>
+        <button type="button" className="secondary small" onClick={() => { const id = uid(); setC({ ...c, departments: [...depts, { id, name: '' }] }); setOpen((o) => new Set(o).add('d:' + id)); }}>+ Service</button>
       </div>
       {(depts.length > 0 || persons.length > 0) && (
         <div className="billing-to" style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', marginTop: 10 }}>
