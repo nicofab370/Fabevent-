@@ -188,7 +188,7 @@ describe.skipIf(!hasPhp)('serveur FabEvent autonome (auth.php + sync.php)', () =
     expect(c.text).toContain('SUMMARY:Régisseur son — Festival');
     expect(c.text).toContain('STATUS:CONFIRMED');
     const page = await (await fetch(`${root}/public.php?agenda=AGENDAtoken12345678`)).text();
-    expect(page).toContain('calendar.google.com/calendar/r?cid=webcal');
+    expect(page).toContain('calendar.google.com/calendar/r?cid=http');
     expect(page).toContain('webcal://');
     expect((await fetch(`${root}/public.php?cal=INCONNUtoken12345678`)).status).toBe(404);
   });

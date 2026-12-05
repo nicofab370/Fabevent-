@@ -174,7 +174,9 @@ et montants deviennent des variables). Sans serveur : partage, brouillon .eml ou
 `mail-config.php`) que tu mets en Cc, à qui tu transfères ou écris un mail. Le serveur la relève par IMAP (sans extension PHP),
 range chaque mail dans le projet dont le numéro est dans le sujet, l'adresse `projets+NUMÉRO@` ou le texte, sinon dans le projet
 en cours du client reconnu par une adresse du mail (y compris celle d'un mail transféré) ; les pièces jointes vont dans les
-fichiers du projet. Sinon : « Mails reçus à classer » dans Emails (bulle dans le menu). Seuls les comptes FabEvent et les
+fichiers du projet. Sinon : « À classer » dans Emails (bulle dans le menu). Lecteur liste + mail ouvert (non lus en gras,
+pièces jointes ouvertes dans FabEvent) dans la fiche projet et dans Emails (onglets « À classer » / « Triés », déplacer vers un
+autre projet) ; une alerte (cloche, et email si réglé) pour chaque mail reçu, rangé ou non. Seuls les comptes FabEvent et les
 contacts connus sont repris. Détails : `docs/deploiement-fabri.md`.
 
 **Équipe** :

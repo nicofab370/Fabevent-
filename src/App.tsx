@@ -50,6 +50,7 @@ import { checkNotifications } from './notify';
 import { QuickAvailability } from './components/QuickAvailability';
 import TasksPage from './pages/TasksPage';
 import EmailsPage from './pages/EmailsPage';
+import { MailPopups } from './components/ReceivedMails';
 import MyJobs from './pages/MyJobs';
 import PurchaseOrders from './pages/PurchaseOrders';
 import Plans from './pages/Plans';
@@ -177,9 +178,12 @@ export default function App() {
     const inbox = () => { void import('./inbox').then((m) => m.pollInbox()).catch(() => undefined); };
     const i0 = setTimeout(inbox, 6000);
     const it = setInterval(inbox, 120_000);
+    // alerte pour chaque mail reçu (rangé ou à classer), dès qu'il arrive par la synchronisation
+    let stopMails: (() => void) | undefined, stopped = false;
+    void import('./inbox').then((m) => { if (!stopped) stopMails = m.watchNewMails(); }).catch(() => undefined);
     const t0 = setTimeout(run, 3000);
     const t = setInterval(run, 3600_000);
-    return () => { clearTimeout(t0); clearInterval(t); clearTimeout(p0); clearInterval(pt); clearTimeout(i0); clearInterval(it); };
+    return () => { clearTimeout(t0); clearInterval(t); clearTimeout(p0); clearInterval(pt); clearTimeout(i0); clearInterval(it); stopped = true; stopMails?.(); };
   }, [locked, role]);
   useEffect(() => {
     const on = () => setOnline(true), off = () => setOnline(false);
@@ -259,6 +263,7 @@ export default function App() {
         </div>
       </div>
       <main className="main">
+        {role !== 'subcontractor' && <MailPopups />}
         {role !== 'subcontractor' && <OpenTabs />}
         <BadgeExplain b={Object.entries(badge).find(([to]) => onPath(loc.pathname, to))?.[1]} />
         {role && role !== 'admin' && !pathAllowed(loc.pathname, role) ? <Navigate to={roleHome(role)} replace /> : null}

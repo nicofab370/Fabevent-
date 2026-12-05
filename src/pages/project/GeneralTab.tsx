@@ -259,6 +259,8 @@ export default function GeneralTab({ d, goTab }: { d: ProjectData; goTab: (t: st
         )}
       </div>
 
+      <ProjectMails projectId={project.id} number={project.number} />
+
       <div className="grid">
         <Tasks project={project} />
         <MailHistory projectId={project.id} />
@@ -271,8 +273,7 @@ export default function GeneralTab({ d, goTab }: { d: ProjectData; goTab: (t: st
         <div className="card notes-private">
           <h2>Notes privées</h2>
           <PrivateNotes project={project} />
-          <p className="muted">Bureau seulement : jamais montrées aux sous-traitants ni imprimées. Les mails reçus pour ce projet s'ajoutent ici.</p>
-          <ProjectMails projectId={project.id} number={project.number} />
+          <p className="muted">Bureau seulement : jamais montrées aux sous-traitants ni imprimées.</p>
         </div>
         <Files projectId={project.id} />
       </div>

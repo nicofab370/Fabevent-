@@ -126,12 +126,25 @@ export function newToken(len = 32): string {
   const abc = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
   return Array.from(a, (x) => abc[x % abc.length]).join('');
 }
-export const requestLink = (token: string) => { const u = serverScript('public.php'); return u ? `${u}?r=${token}` : ''; };
-export const signupLink = (key: string) => { const u = serverScript('public.php'); return u ? `${u}?s=${key}` : ''; };
+/**
+ * Adresse des liens publics envoyés aux gens (agenda, ma fiche, devis en ligne…) : toujours en https://
+ * sur un vrai hébergement, même si FabEvent a été ouvert en http:// (lien « non sécurisé » sinon).
+ */
+export function publicScript(): string {
+  const u = serverScript('public.php');
+  if (!u) return '';
+  try {
+    const x = new URL(u);
+    if (x.protocol === 'http:' && !/^(localhost|127\.|10\.|192\.168\.|\[)/.test(x.hostname) && !/^\d+\.\d+\.\d+\.\d+$/.test(x.hostname)) { x.protocol = 'https:'; if (x.port === '80') x.port = ''; }
+    return x.href;
+  } catch { return u; }
+}
+export const requestLink = (token: string) => { const u = publicScript(); return u ? `${u}?r=${token}` : ''; };
+export const signupLink = (key: string) => { const u = publicScript(); return u ? `${u}?s=${key}` : ''; };
 /** lien « ma fiche » d'un technicien : il met à jour ses coordonnées (public.php?m=…) */
 /** page d'abonnement à l'agenda d'un technicien (public.php?agenda=… ; le flux iCal est ?cal=…) */
-export const agendaLink = (token: string) => { const u = serverScript('public.php'); return u ? `${u}?agenda=${token}` : ''; };
-export const mySheetLink = (token: string) => { const u = serverScript('public.php'); return u ? `${u}?m=${token}` : ''; };
+export const agendaLink = (token: string) => { const u = publicScript(); return u ? `${u}?agenda=${token}` : ''; };
+export const mySheetLink = (token: string) => { const u = publicScript(); return u ? `${u}?m=${token}` : ''; };
 /** lien public d'acceptation / refus d'un devis (public.php?d=…) */
 /**
  * Mot de passe du devis en ligne : les 3 premières lettres du client (sans accents, en minuscules)
@@ -143,7 +156,7 @@ export function quotePasswordFor(d: Pick<Doc, 'snapshot'>): string {
   const num = (d.snapshot.project?.number || '').replace(/\s+/g, '');
   return letters && num ? letters + num : (letters || newToken(3).toLowerCase()) + (num || newToken(5).toLowerCase());
 }
-export const quoteLink = (token: string) => { const u = serverScript('public.php'); return u ? `${u}?d=${token}` : ''; };
+export const quoteLink = (token: string) => { const u = publicScript(); return u ? `${u}?d=${token}` : ''; };
 
 /* ---------- modèles de mail ---------- */
 

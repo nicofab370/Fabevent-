@@ -241,7 +241,21 @@ export function arrangeLines(lines: Line[], mode: 'categorie' | 'groupe' | 'aucu
   return out;
 }
 
-/** Bloc des salles : horaires, matériel, personnel, transport, sous-totaux. */
+export type RoomPart = 'horaires' | 'materiel' | 'personnel' | 'transport';
+export const ROOM_PARTS: Record<RoomPart, string> = { horaires: 'Horaires', materiel: 'Matériel', personnel: 'Personnel (horaires des gens)', transport: 'Transport' };
+const DEFAULT_ROOM_ORDER: RoomPart[] = ['horaires', 'materiel', 'personnel', 'transport'];
+/** ordre des éléments dans chaque sous-projet (réglé par type de document) ; éléments oubliés ajoutés à la fin */
+export function roomOrder(doc: Doc): RoomPart[] {
+  return roomOrderOf(doc.type, doc.snapshot.template?.roomOrder);
+}
+export function roomOrderOf(type: Doc['type'], order?: string[]): RoomPart[] {
+  const want = (order || []).filter((k): k is RoomPart => k in ROOM_PARTS);
+  // feuille de route : les horaires de l'équipe avant le matériel
+  const def: RoomPart[] = type === 'feuille_route' ? ['horaires', 'personnel', 'materiel', 'transport'] : DEFAULT_ROOM_ORDER;
+  return [...new Set([...want, ...def])];
+}
+
+/** Bloc des salles : horaires, matériel, personnel, transport (ordre au choix), sous-totaux. */
 function Rooms({ doc, st }: { doc: Doc; st: DocStyle }) {
   const s = doc.snapshot;
   const showPrices = !s.hidePrices;
@@ -260,16 +274,16 @@ function Rooms({ doc, st }: { doc: Doc; st: DocStyle }) {
       {orderedSubprojects(doc).map((sp, i) => {
         const eqLines = sp.equipment.filter((l) => !(showPrices && st.hideZero && !l.total && !l.unitPrice) && !(doc.collapseKits && l.kid));
         const eqTotal = sp.equipment.filter((l) => !l.optional).reduce((a, l) => a + l.total, 0);
-        return (
-          <section key={i}>
-            <h2>{sp.name}</h2>
-            <div className="muted">{fmtDate(sp.start)} → {fmtDate(sp.end)}{sp.venue && ` · ${sp.venue}`}{sp.address && ` (${sp.address})`}</div>
+        const parts: Record<RoomPart, ReactElement> = {
+          horaires: <>
             {st.showPeriods && sp.periods && sp.periods.length > 0 && (
               <>
                 <h3>{tr(doc, 'schedule')}</h3>
                 <table><tbody>{sp.periods.map((p, k) => <tr key={k}><td style={{ width: '40%' }}><strong>{p.name}</strong></td><td>{fmtDate(p.start)} → {fmtDate(p.end)}</td></tr>)}</tbody></table>
               </>
             )}
+          </>,
+          materiel: <>
             {summaryOnly && sp.equipment.length > 0 && (
               <table><tbody><tr><td>{tr(doc, 'rental')} ({sp.equipment.filter((l) => !l.optional && !l.kid).length} {tr(doc, 'lines')})</td><td className="n">{money(eqTotal)}</td></tr></tbody></table>
             )}
@@ -365,6 +379,8 @@ function Rooms({ doc, st }: { doc: Doc; st: DocStyle }) {
                 )}
               </>;
             })()}
+          </>,
+          personnel: <>
             {(sp.crew.length > 0 && (isRoadmap || sp.crew.some((x) => x.billable))) && (
               <>
                 <h3>{tr(doc, 'crew')}</h3>
@@ -388,6 +404,8 @@ function Rooms({ doc, st }: { doc: Doc; st: DocStyle }) {
                 </table>
               </>
             )}
+          </>,
+          transport: <>
             {(sp.vehicles.length > 0 && (!showPrices || sp.vehicles.some((v) => v.billable))) && (
               <>
                 <h3>{tr(doc, 'transport')}</h3>
@@ -406,6 +424,13 @@ function Rooms({ doc, st }: { doc: Doc; st: DocStyle }) {
                 </table>
               </>
             )}
+          </>,
+        };
+        return (
+          <section key={i}>
+            <h2>{sp.name}</h2>
+            <div className="muted">{fmtDate(sp.start)} → {fmtDate(sp.end)}{sp.venue && ` · ${sp.venue}`}{sp.address && ` (${sp.address})`}</div>
+            {roomOrder(doc).map((k) => <Fragment key={k}>{parts[k]}</Fragment>)}
             {showPrices && st.showSubtotals && <div className="subtotal"><span>{tr(doc, 'subtotal')} {sp.name} : {money(sp.subtotal)}</span></div>}
           </section>
         );
