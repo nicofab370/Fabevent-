@@ -6,7 +6,7 @@ import { useAvailability } from '../data';
 import { db, getSettings } from '../db';
 import { ownedQty, stockLots, lotsText } from '../lots';
 import type { Equipment, EquipmentOwner, OwnerBlock } from '../types';
-import { newToken, serverScript } from '../mailer';
+import { newToken, publicScript } from '../mailer';
 import { publishOwnerPortals } from '../ownerPortal';
 import { fmtRange, lineDays, lineTotal, money, save, toLocalInput } from '../utils';
 import { Empty, Field, Modal, PageHead, useSettings } from '../components/ui';
@@ -208,7 +208,7 @@ function BlockModal({ block, gear, ownerName, onClose }: { block: Partial<OwnerB
 
 /** lien privé du propriétaire : il voit son matériel et mes réservations dessus, et bloque ses dates */
 function OwnerLink({ owner, owners }: { owner: EquipmentOwner; owners: EquipmentOwner[] }) {
-  const base = serverScript('public.php');
+  const base = publicScript();
   const company = useSettings().company?.name;
   const [copied, setCopied] = useState(false);
   const link = owner.token && base ? `${base}?o=${owner.token}` : '';

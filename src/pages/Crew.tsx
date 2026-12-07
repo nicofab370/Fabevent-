@@ -84,7 +84,7 @@ export default function Crew() {
       </PageHead>
       {sharing && <PlanningSend people={people.filter((p) => !p.inactive)} onClose={() => setSharing(false)} />}
       {historyFor && <PersonHistory person={historyFor} onClose={() => setHistoryFor(null)} />}
-      {sheetMsg && <div className="info">{sheetMsg}</div>}
+      {sheetMsg && <div className="info" style={{ overflowWrap: 'anywhere' }}>{sheetMsg.split(/(https?:\/\/\S+)/).map((t, i) => (i % 2 ? <a key={i} href={t} target="_blank" rel="noreferrer">{t}</a> : t))}</div>}
       {pending.length > 0 && (
         <div className="card signup-pending">
           <h2 style={{ marginTop: 0 }}>Inscriptions à valider ({pending.length})</h2>
@@ -208,11 +208,13 @@ export default function Crew() {
                         }}>Lien « ma fiche »</button>{' '}
                         <button className="secondary small" title="Lien d'abonnement à son agenda (Google, iPhone/Mac, Outlook) : ses postes s'y ajoutent et se mettent à jour tout seuls ; « [Option] » tant que le projet n'est pas confirmé" onClick={async () => {
                           const tok = p.calToken || newToken(24);
-                          if (!p.calToken) await save(db.people, { ...p, calToken: tok });
                           const link = agendaLink(tok);
                           if (!link) { setSheetMsg('L\'agenda en ligne nécessite FabEvent installé sur un hébergement (serveur de synchronisation).'); return; }
+                          // copié tout de suite (Safari refuse la copie après une attente)
+                          const copied = navigator.clipboard?.writeText(link).catch(() => undefined);
+                          if (!p.calToken) await save(db.people, { ...p, calToken: tok });
                           if (syncEnabled()) await syncNow(); // le lien marche tout de suite
-                          await navigator.clipboard?.writeText(link).catch(() => undefined);
+                          await copied;
                           setSheetMsg(`Lien d'agenda de ${p.name} copié : envoie-le-lui, il s'abonne en un clic (Google Agenda, iPhone/Mac, Outlook). ${link}`);
                         }}>Lien agenda</button>
                       </td>

@@ -1,5 +1,5 @@
 import { appBaseUrl, db, getSettings } from './db';
-import { newToken, serverScript } from './mailer';
+import { newToken, publicScript as httpsPublic } from './mailer';
 import { syncEnabled } from './sync';
 import type { Settings } from './types';
 
@@ -10,7 +10,7 @@ import type { Settings } from './types';
  */
 
 /** adresse de public.php quand la base est synchronisée avec un serveur (sinon : pas de fiche publique) */
-const publicScript = () => (syncEnabled() ? serverScript('public.php') : '');
+const publicScript = () => (syncEnabled() ? httpsPublic() : '');
 
 export function publicCardUrl(s: Pick<Settings, 'publicCardKey'>, code: string): string {
   const u = publicScript();

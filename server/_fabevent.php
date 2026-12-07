@@ -35,7 +35,18 @@ function fe_config(): array {
 }
 
 function fe_https(): bool {
-    return (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') || strtolower((string)($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')) === 'https';
+    $v = fn(string $k) => strtolower(trim((string)($_SERVER[$k] ?? '')));
+    // HTTPS direct, ou derrière un proxy / CDN (OVH, Cloudflare…) qui le signale autrement
+    return ($v('HTTPS') !== '' && $v('HTTPS') !== 'off') || $v('REQUEST_SCHEME') === 'https'
+        || str_starts_with($v('HTTP_X_FORWARDED_PROTO'), 'https') || $v('HTTP_X_FORWARDED_SSL') === 'on'
+        || $v('HTTP_X_FORWARDED_PORT') === '443' || str_contains($v('HTTP_CF_VISITOR'), 'https') || $v('SERVER_PORT') === '443';
+}
+
+/** Adresse retenue en http:// alors que la requête arrive en HTTPS sur le même hôte : on garde HTTPS (liens « sécurisés »). */
+function fe_upgrade_https(string $url): string {
+    if (!fe_https() || !preg_match('#^http://([^/:]+)(:80)?(/.*)?$#i', $url, $m)) return $url;
+    $host = strtolower(preg_replace('/:\d+$/', '', (string)($_SERVER['HTTP_HOST'] ?? '')));
+    return strtolower($m[1]) === $host ? 'https://' . $m[1] . ($m[3] ?? '') : $url;
 }
 
 function fe_protect(string $dir): void {
@@ -286,12 +297,12 @@ function fe_api_base(): string {
     $own = rtrim((string)(fe_config()['app_url'] ?? ''), '/');
     $dir = rtrim(str_replace('\\', '/', dirname((string)($_SERVER['SCRIPT_NAME'] ?? '/api/x.php'))), '/');
     $sub = basename($dir) !== '' ? '/' . basename($dir) : '';
-    if ($own !== '' && preg_match('#^https?://[^/\s]+#i', $own)) return $own . $sub;
+    if ($own !== '' && preg_match('#^https?://[^/\s]+#i', $own)) return fe_upgrade_https($own) . $sub;
     // adresse retenue quand le super admin s'est servi de FabEvent (voir fe_learn_url)
     try {
         $q = fe_db()->query("SELECT v FROM meta WHERE k = 'app_url'");
         $seen = $q ? (string)($q->fetchColumn() ?: '') : '';
-        if ($seen !== '') return $seen . $sub;
+        if ($seen !== '') return fe_upgrade_https($seen) . $sub;
     } catch (Throwable $e) { /* table pas encore créée */ }
     $name = (string)($_SERVER['SERVER_NAME'] ?? 'localhost');
     if (!preg_match('/^[a-z0-9.-]+$/i', $name) && !filter_var(trim($name, '[]'), FILTER_VALIDATE_IP)) $name = 'localhost';
@@ -313,7 +324,9 @@ function fe_learn_url(): void {
     $db = fe_db();
     $db->exec('CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL)');
     $q = $db->query("SELECT v FROM meta WHERE k = 'app_url'");
-    if ((string)($q->fetchColumn() ?: '') !== '') return;
+    $old = (string)($q->fetchColumn() ?: '');
+    // retenue en http:// : remplacée dès que le super admin passe en HTTPS sur le même hôte
+    if ($old !== '' && fe_upgrade_https($old) === $old) return;
     $dir = rtrim(str_replace('\\', '/', dirname(dirname((string)($_SERVER['SCRIPT_NAME'] ?? '/api/x.php')))), '/');
     $db->prepare("INSERT OR REPLACE INTO meta (k, v) VALUES ('app_url', ?)")->execute([(fe_https() ? 'https' : 'http') . '://' . strtolower($host) . $dir]);
 }

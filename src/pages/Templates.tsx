@@ -3,7 +3,7 @@ import MailTemplates from './MailTemplates';
 import LabelTemplatesTab from './LabelTemplatesTab';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useRef, useState } from 'react';
-import { DOC_CSS, DocRender } from '../components/DocRender';
+import { DOC_CSS, DocRender, ROOM_PARTS, roomOrderOf } from '../components/DocRender';
 import { Icon } from '../components/Icon';
 import { Field, Modal, PageHead, useSettings } from '../components/ui';
 import { aiBrief, exportTemplate, importTemplate } from '../docTemplateIO';
@@ -159,7 +159,7 @@ function DocTemplates() {
   const setHtml = (patch: Partial<DocHtml>) => change({ ...tpl, html: { ...html, ...patch } });
   const setCur = (patch: Partial<DocTypeTemplate>) => change({ ...tpl, types: { ...tpl.types, [type]: { ...cur, ...patch } } });
   const base = lastDoc || sampleDoc(type, settings.company, settings.footer);
-  const preview: Doc = { ...base, snapshot: { ...base.snapshot, company: lastDoc ? base.snapshot.company : settings.company, terms: base.snapshot.terms || settings.terms, template: { style, html, ...cur } } };
+  const preview: Doc = { ...base, snapshot: { ...base.snapshot, company: { ...base.snapshot.company, ...settings.company }, terms: base.snapshot.terms || settings.terms, template: { style, html, ...cur } } };
 
   const items = parseLayout(html.layout);
   const setItems = (next: Item[]) => setHtml({ layout: writeLayout(next) });
@@ -233,6 +233,21 @@ function DocTemplates() {
           {TOGGLES.filter(([k]) => k !== 'showSignature').map(([k, label]) => (
             <label key={k} className="check-row"><input type="checkbox" checked={!!style[k]} onChange={(e) => setStyle({ [k]: e.target.checked } as Partial<DocStyle>)} /> {label}</label>
           ))}
+          <div className="room-order">
+            <div className="muted">Ordre dans chaque sous-projet ({DOC_LABELS[type].toLowerCase()}) :</div>
+            <ol>
+              {roomOrderOf(type, cur.roomOrder).map((k, j, arr) => {
+                const swap = (to: number) => { const n = [...arr]; [n[j], n[to]] = [n[to], n[j]]; setCur({ roomOrder: n }); };
+                return (
+                  <li key={k}>
+                    <span>{ROOM_PARTS[k]}</span>
+                    <button type="button" className="ghost small" disabled={j === 0} onClick={() => swap(j - 1)} aria-label={`Monter ${ROOM_PARTS[k]}`}>↑</button>
+                    <button type="button" className="ghost small" disabled={j === arr.length - 1} onClick={() => swap(j + 1)} aria-label={`Descendre ${ROOM_PARTS[k]}`}>↓</button>
+                  </li>
+                );
+              })}
+            </ol>
+          </div>
           <label className="check-row">Matériel de chaque sous-projet regroupé
             <select value={style.groupBy || 'groupe'} onChange={(e) => setStyle({ groupBy: e.target.value as DocStyle['groupBy'] })} aria-label="Regroupement du matériel" style={{ width: 'auto' }}>
               <option value="groupe">par catégorie de la page Équipement du projet</option>
