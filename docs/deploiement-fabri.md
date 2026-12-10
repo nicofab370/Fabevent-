@@ -30,6 +30,9 @@ Le dossier `fabevent/` peut être déposé seul sur n'importe quel hébergement 
    /fabevent/api/mail.php      (envoi des mails depuis FabEvent)
    /fabevent/api/inbox.php     (mails reçus rangés dans les projets — optionnel, voir « Mails reçus » plus bas)
    /fabevent/api/_inbox.php    (bibliothèque des mails reçus — ne s'ouvre pas dans un navigateur)
+   /fabevent/api/cron.php      (tâche planifiée : récap du matin des tâches + relève des mails reçus — voir « Rappels » plus bas)
+   /fabevent/api/push.php      (notifications sur les téléphones et ordinateurs abonnés)
+   /fabevent/api/_push.php, _rappels.php, _envoi.php (bibliothèques — ne s'ouvrent pas dans un navigateur)
    /fabevent/api/_soustraitant.php (ce que reçoit un sous-traitant connecté — ne s'ouvre pas dans un navigateur)
    /fabevent/api/public.php    (liens des techniciens : réponse de disponibilité, formulaire d'inscription, mot de passe oublié)
    /fabevent/api/oauth.php     (connexion Google / Microsoft / Apple — optionnel, variables d'env, voir README)
@@ -165,6 +168,20 @@ Les mails restent dans la boîte (marqués lus). Tant que FabEvent est ouvert qu
 
 Facultatif : `'base' => 'principal'` limite le rangement à une base ; `'cronKey' => '…'` (16 caractères ou plus) permet une
 relève sans FabEvent ouvert par une tâche planifiée de l'hébergeur : `https://fabri.live/fabevent/api/inbox.php?action=run&key=…`.
+
+## Rappels des tâches et notifications sur le téléphone
+
+- **Dans FabEvent ouvert** : la cloche (et l'adresse des notifications) signale chaque tâche la veille et le jour même
+  (réglable : Paramètres → Notifications → Tâches), puis en retard ; la personne chargée de la tâche reçoit aussi l'email.
+- **Même FabEvent fermé** : chaque matin (7 h par défaut), `cron.php` envoie le récap des tâches en retard, du jour et à venir
+  à l'adresse des notifications, à chaque personne chargée (ses tâches) et en notification sur les appareils abonnés.
+  À régler une fois chez OVH : Hébergement → **Tâches planifiées - Cron** → Ajouter → fichier `fabevent/api/cron.php`,
+  langage PHP, **toutes les heures**. (Autre hébergeur : appeler `https://fabri.live/fabevent/api/cron.php?key=…` toutes les
+  heures, avec `'cronKey' => '…'` (16 caractères ou plus) en haut de `mail-config.php`.) La même tâche relève la boîte des mails reçus.
+  Paramètres → Notifications affiche « Tâche planifiée active » quand elle tourne.
+- **Notifications sur l'appareil** : Paramètres → Notifications → « Activer sur cet appareil », sur chaque téléphone / ordinateur.
+  iPhone / iPad : ajoute d'abord FabEvent à l'écran d'accueil (Safari → Partager → « Sur l'écran d'accueil »), ouvre-le depuis
+  l'icône, puis active. Les clés de notification sont créées toutes seules dans le dossier privé des données (`vapid.pem`).
 
 ## Dépannage : la synchro ou les mails ne répondent pas
 

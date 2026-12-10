@@ -4,7 +4,9 @@
  * conditions supplémentaires, séries de numéros, formules d'appel, mails, rôles personnalisés, webhooks.
  * Chaque bloc est repliable ; tout est enregistré avec le bouton « Enregistrer » des Paramètres.
  */
-import type { ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
+import { cronStatus, disablePush, enablePush, pushState, testPush, type PushState } from '../push';
+import { serverScript } from '../mailer';
 import { Field, ListInput, NumInput } from '../components/ui';
 import { Icon } from '../components/Icon';
 import type { CustomRole, ImportantDay, Ledger, NotifKind, NumberSeries, Permission, Settings, WebhookEvent } from '../types';
@@ -47,6 +49,76 @@ const PAGES: [string, string][] = [
   ['/emails', 'Emails'], ['/checklists', 'Checklists'], ['/inventaire', 'Inventaire'], ['/etiquettes', 'Étiquettes'], ['/parametres', 'Paramètres'],
 ];
 
+/** Récap du matin envoyé par le serveur (cron.php), même si FabEvent n'est ouvert nulle part */
+function DigestPanel({ s, setS }: Props) {
+  const [st, setSt] = useState<Awaited<ReturnType<typeof cronStatus>>>(null);
+  useEffect(() => { void cronStatus().then(setSt); }, []);
+  const cronUrl = serverScript('cron.php');
+  const ok = st?.cronAt && Date.now() - Date.parse(st.cronAt) < 3 * 3600_000;
+  return (
+    <div className="set-block">
+      <h3 className="set-sub">Récap du matin (même FabEvent fermé)</h3>
+      <div className="form">
+        <Field label=" "><label className="check-row"><input type="checkbox" checked={!s.digestOff} onChange={(e) => setS({ ...s, digestOff: e.target.checked ? undefined : true })} /> Chaque matin, le serveur envoie les tâches en retard, du jour et à venir (email + notification sur les appareils)</label></Field>
+        <Field label="Heure (Bruxelles)">
+          <select value={s.digestHour ?? 7} onChange={(e) => setS({ ...s, digestHour: Number(e.target.value) })} disabled={!!s.digestOff} aria-label="Heure du récap">
+            {Array.from({ length: 18 }, (_, i) => i + 5).map((h) => <option key={h} value={h}>{h} h</option>)}
+          </select>
+        </Field>
+      </div>
+      {!cronUrl ? <p className="muted">Nécessite FabEvent installé sur un hébergement (serveur de synchronisation).</p>
+        : ok ? <p className="avail ok" style={{ display: 'inline-block' }}>Tâche planifiée active (dernier passage {new Date(st!.cronAt!).toLocaleString('fr-BE', { dateStyle: 'short', timeStyle: 'short' })}{st?.digestDay ? `, dernier récap le ${new Date(st.digestDay + 'T12:00').toLocaleDateString('fr-BE')}` : ''}).</p>
+        : (
+          <div className="muted" style={{ fontSize: 13 }}>
+            <p style={{ marginTop: 0 }}><strong>À régler une fois chez l'hébergeur</strong> {st?.cronAt ? `(dernier passage le ${new Date(st.cronAt).toLocaleString('fr-BE')} : elle ne tourne plus)` : '(aucun passage pour l\'instant)'} :</p>
+            <ol style={{ margin: 0, paddingLeft: 20 }}>
+              <li>OVH : Hébergement → <em>Tâches planifiées - Cron</em> → Ajouter : fichier <code>fabevent/api/cron.php</code>, langage PHP, <strong>toutes les heures</strong>.</li>
+              <li>Autre hébergeur ou service de cron : appeler toutes les heures <code style={{ overflowWrap: 'anywhere' }}>{cronUrl}?key=…</code> avec la clé <code>'cronKey'</code> que tu ajoutes dans <code>mail-config.php</code> (16 caractères ou plus).</li>
+            </ol>
+            <p style={{ marginBottom: 0 }}>La même tâche relève aussi la boîte des mails reçus.</p>
+          </div>
+        )}
+    </div>
+  );
+}
+
+const PUSH_TEXT: Record<PushState, string> = {
+  indisponible: 'Ce navigateur ne sait pas recevoir de notifications (ou FabEvent n\'est pas relié à un serveur).',
+  iphone: 'Sur iPhone / iPad : ajoute d\'abord FabEvent à l\'écran d\'accueil (Safari → Partager → « Sur l\'écran d\'accueil »), ouvre-le depuis l\'icône, puis reviens ici.',
+  refuse: 'Les notifications sont bloquées pour FabEvent dans ce navigateur : autorise-les dans les réglages du site (cadenas à côté de l\'adresse), puis recharge.',
+  actif: 'Cet appareil reçoit les notifications : récap des tâches du matin et mails reçus, même FabEvent fermé.',
+  inactif: 'Cet appareil ne reçoit pas encore les notifications.',
+};
+
+/** Notifications sur cet appareil (Web Push) */
+function PushPanel() {
+  const [state, setState] = useState<PushState | null>(null);
+  const [msg, setMsg] = useState('');
+  const [busy, setBusy] = useState(false);
+  const refresh = () => void pushState().then(setState).catch(() => setState('indisponible'));
+  useEffect(refresh, []);
+  const run = async (f: () => Promise<unknown>, ok: (r: unknown) => string) => {
+    setBusy(true); setMsg('');
+    try { setMsg(ok(await f())); } catch (e) { setMsg((e as Error).message); } finally { setBusy(false); refresh(); }
+  };
+  if (!state) return null;
+  return (
+    <div className="set-block">
+      <h3 className="set-sub">Notifications sur cet appareil</h3>
+      <p className={state === 'actif' ? 'avail ok' : 'muted'} style={state === 'actif' ? { display: 'inline-block' } : undefined}>{PUSH_TEXT[state]}</p>
+      <div className="form-actions" style={{ justifyContent: 'flex-start' }}>
+        {state === 'inactif' && <button type="button" disabled={busy} onClick={() => run(enablePush, () => 'Notifications activées sur cet appareil.')}>Activer sur cet appareil</button>}
+        {state === 'actif' && <>
+          <button type="button" className="secondary" disabled={busy} onClick={() => run(testPush, (n) => (n ? 'Notification d\'essai envoyée.' : 'Aucun appareil atteint : désactive puis réactive.'))}>Envoyer un essai</button>
+          <button type="button" className="ghost" disabled={busy} onClick={() => run(disablePush, () => 'Notifications désactivées sur cet appareil.')}>Désactiver</button>
+        </>}
+      </div>
+      {msg && <p className="muted">{msg}</p>}
+      <p className="muted" style={{ fontSize: 12.5 }}>À activer sur chaque appareil (téléphone, ordinateur). Chacun reçoit ses tâches et celles qui ne sont à personne.</p>
+    </div>
+  );
+}
+
 export function MoreSettings({ s, setS }: Props) {
   const off = new Set(s.notifOff || []);
   return (
@@ -58,6 +130,21 @@ export function MoreSettings({ s, setS }: Props) {
           ))}
         </div>
         <div className="form"><Field label="Envoyer aussi par email à"><input type="email" value={s.notifEmail || ''} onChange={(e) => setS({ ...s, notifEmail: e.target.value || undefined })} placeholder="vide = dans l'application seulement" /></Field></div>
+        <h3 className="set-sub">Tâches</h3>
+        <div className="form">
+          <Field label="Rappel d'une tâche">
+            <select value={s.taskRemindDays ?? 1} onChange={(e) => setS({ ...s, taskRemindDays: Number(e.target.value) })} aria-label="Rappel d'une tâche">
+              <option value={0}>le jour même</option>
+              <option value={1}>la veille et le jour même</option>
+              <option value={2}>2 jours avant et le jour même</option>
+              <option value={3}>3 jours avant et le jour même</option>
+              <option value={7}>une semaine avant et le jour même</option>
+            </select>
+          </Field>
+          <Field label=" "><label className="check-row"><input type="checkbox" checked={!s.taskAssigneeOff} onChange={(e) => setS({ ...s, taskAssigneeOff: e.target.checked ? undefined : true })} /> Prévenir aussi par email la personne chargée de la tâche (compte FabEvent ou fiche Équipe du même nom)</label></Field>
+        </div>
+        <DigestPanel s={s} setS={setS} />
+        <PushPanel />
       </Section>
 
       <Section id="devis" title="Devis en ligne" hint="Page publique du devis : le client l'ouvre, l'accepte, la refuse ou demande une modification.">

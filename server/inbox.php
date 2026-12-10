@@ -12,6 +12,7 @@ ini_set('display_errors', '0');
 
 require __DIR__ . '/_fabevent.php';
 require __DIR__ . '/_inbox.php';
+require __DIR__ . '/_push.php';   // notification sur les appareils quand un mail est rangé
 
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');

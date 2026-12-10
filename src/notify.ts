@@ -16,7 +16,7 @@ import { DOC_LABELS, NOTIF_LABELS } from './types';
 import { dueOf } from './tasks';
 import { fmtDate, uid } from './utils';
 
-export async function notify(kind: NotifKind, key: string, text: string, link?: string, title = NOTIF_LABELS[kind]): Promise<Notification | null> {
+export async function notify(kind: NotifKind, key: string, text: string, link?: string, title = NOTIF_LABELS[kind], alsoTo?: string): Promise<Notification | null> {
   const s = await getSettings();
   if (s.notifOff?.includes(kind)) return null;
   if (await db.notifications.where('key').equals(key).count()) return null;
@@ -29,6 +29,11 @@ export async function notify(kind: NotifKind, key: string, text: string, link?: 
       await sendMail({ to, subject: `[FabEvent] ${title}`, body: `${text}${link ? `\n\n${location.origin}${location.pathname}#${link}` : ''}` }, [], { kind: 'notification' });
       await db.notifications.update(n.id, { emailedAt: new Date().toISOString() });
     } catch { /* l'email n'est pas parti : la notification reste dans l'application */ }
+  }
+  // personne concernée (ex. chargée de la tâche) : prévenue elle aussi, si ce n'est pas l'adresse ci-dessus
+  const other = (alsoTo || '').trim();
+  if (other && other.toLowerCase() !== to.toLowerCase() && serverScript('mail.php')) {
+    try { await sendMail({ to: other, subject: `[FabEvent] ${title}`, body: `${text}${link ? `\n\n${location.origin}${location.pathname}#${link}` : ''}` }, [], { kind: 'notification' }); } catch { /* pas parti */ }
   }
   return n;
 }
@@ -62,6 +67,15 @@ export async function consumableUses(): Promise<Map<string, StockUse[]>> {
     out.set(e.id, arr);
   }
   return out;
+}
+
+/** adresse email d'une personne d'après son nom (tâche « chargée : Hugo ») : compte FabEvent, sinon fiche Équipe */
+export async function assigneeMails(): Promise<(name: string) => string | undefined> {
+  const norm = (x: string) => x.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+  const m = new Map<string, string>();
+  for (const p of await db.people.toArray()) if (p.email && !m.has(norm(p.name))) m.set(norm(p.name), p.email);
+  for (const u of await db.users.toArray()) if (u.email && u.active !== false) m.set(norm(u.name), u.email);
+  return (name) => m.get(norm(name));
 }
 
 let running = false;
@@ -102,14 +116,25 @@ export async function checkNotifications(now = new Date()) {
         await notify('document_expire', `docperso:${f.id}:${f.expires}`, `${f.name}${person ? ` (${person.name})` : ''} a expiré le ${fmtDate(f.expires, false)}.`, '/equipe' + (person ? '?p=' + person.id : ''));
       }
     }
-    // tâches en retard (projets et page Tâches)
+    // tâches : rappel le jour même et N jours avant, puis en retard (projets et page Tâches) ;
+    // la personne chargée de la tâche est prévenue par email
+    const s = await getSettings();
+    const mailOf = await assigneeMails();
+    const who = (t: { assignee?: string }) => (s.taskAssigneeOff || !t.assignee ? undefined : mailOf(t.assignee));
+    const remind = async (id: string, t: { text: string; assignee?: string; done: boolean }, due: string | undefined, where: string, link: string) => {
+      if (t.done || !due) return;
+      const by = t.assignee ? ` — ${t.assignee}` : '';
+      if (due < today) return void await notify('tache', `tache:${id}`, `Tâche en retard${where} : ${t.text}${by}`, link, undefined, who(t));
+      const left = Math.round((Date.parse(due + 'T12:00') - Date.parse(today + 'T12:00')) / 86400000);
+      if (left > Math.max(0, s.taskRemindDays ?? 1)) return;
+      const when = left === 0 ? "aujourd'hui" : left === 1 ? 'demain' : `le ${fmtDate(due, false)}`;
+      await notify('tache_rappel', `tache_rappel:${id}:${due}:${left === 0 ? 0 : 1}`, `À faire ${when}${where} : ${t.text}${by}`, link, left === 0 ? "Tâche à faire aujourd'hui" : 'Tâche à faire bientôt', who(t));
+    };
     for (const p of await db.projects.toArray()) {
       if (p.isTemplate || p.status === 'annule') continue;
-      for (const t of p.tasks || []) if (!t.done && (dueOf(t, p) || '9') < today)
-        await notify('tache', `tache:${p.id}:${t.id}`, `Tâche en retard (${p.name}) : ${t.text}`, '/projets/' + p.id);
+      for (const t of p.tasks || []) await remind(`${p.id}:${t.id}`, t, dueOf(t, p), ` (${p.name})`, '/projets/' + p.id);
     }
-    for (const t of await db.tasks.toArray()) if (!t.done && t.due && t.due.slice(0, 10) < today)
-      await notify('tache', `tache:${t.id}`, `Tâche en retard : ${t.text}`, '/taches');
+    for (const t of await db.tasks.toArray()) await remind(t.id, t, t.due?.slice(0, 10), '', '/taches');
     for (const po of await db.purchaseOrders.where('status').equals('a_approuver').toArray())
       await notify('bon_commande', `po:${po.id}:${po.updatedAt}`, `Le bon de commande ${po.number}${po.supplierName ? ` (${po.supplierName})` : ''} attend une approbation.`, '/bons-de-commande');
   } finally { running = false; }

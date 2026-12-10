@@ -25,6 +25,9 @@ return [
     // un mail, ou écris-lui : le mail devient une note dans le projet (numéro du projet dans le sujet, sinon le
     // projet en cours du client), ses pièces jointes vont dans les fichiers du projet. Seuls les mails envoyés par
     // un compte FabEvent ou par un contact connu sont repris. La boîte est relevée quand FabEvent est ouvert.
+    // tâche planifiée appelée par une adresse (cron.php?key=…) : 16 caractères ou plus ; inutile avec le Cron d'OVH (fichier PHP)
+    // 'cronKey' => 'une-longue-cle-aleatoire',
+
     'inbox' => [
         'address' => 'projets@fabri.live',
         'host' => 'imap.exemple.be',   // serveur IMAP de la boîte (souvent le même que le SMTP, ou mail.ton-domaine)
