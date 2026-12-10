@@ -8,7 +8,7 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['icon.svg'],
+      includeAssets: ['icon.svg', 'push-sw.js'],
       manifest: {
         name: 'FabEvent',
         short_name: 'FabEvent',
@@ -28,6 +28,8 @@ export default defineConfig({
         globPatterns: ['**/*.{js,mjs,css,html,svg,png,ico,wasm,ttf,woff2}'],
         maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
         navigateFallbackDenylist: [/\/api\//, /\.php$/],
+        // notifications sur l'appareil (Web Push) : réception et clic
+        importScripts: ['push-sw.js'],
       },
     }),
   ],

@@ -399,6 +399,16 @@ function inbox_store(PDO $db, array $m, array $cfg): ?array {
         'attachments' => $names ?: null, 'fileIds' => $fileIds ?: null,
     ], fn($v) => $v !== null);
     $put->execute([$key, 'mails', $m['id'], $j($rec), $now, 'inbox']);
+    // notification sur les appareils abonnés (push.php), si la bibliothèque est chargée
+    if (function_exists('push_to_base')) {
+        try {
+            $pname = '';
+            foreach (inbox_rows($db, $best['ws'], 'projects') as $p) if (($p['id'] ?? '') === $best['projectId']) $pname = trim(($p['number'] ?? '') . ' ' . ($p['name'] ?? ''));
+            push_to_base($best['ws'], ['title' => $best['projectId'] ? 'Mail reçu' : 'Mail reçu à classer', 'tag' => 'mail-' . $m['id'],
+                'body' => ($m['fromName'] ?: $m['from']) . ' : « ' . $rec['subject'] . ' »' . ($pname !== '' ? ' — ' . $pname : ''),
+                'link' => $best['projectId'] ? '/projets/' . $best['projectId'] . '?mail=' . rawurlencode($m['id']) : '/emails?mail=' . rawurlencode($m['id'])]);
+        } catch (Throwable $e) { /* la notification n'est pas partie : le mail est rangé quand même */ }
+    }
     return ['ws' => $best['ws'], 'projectId' => $best['projectId'], 'by' => $best['by']];
 }
 

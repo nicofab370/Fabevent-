@@ -1213,11 +1213,11 @@ export interface Payment { id: ID; date: string; amount: number; method?: string
 
 /** Notification (cloche) : événement à voir, envoyé aussi par email si demandé. */
 export type NotifKind = 'devis_expire' | 'facture_echue' | 'devis_signe' | 'devis_refuse' | 'devis_remarque' | 'devis_vu' | 'statut' | 'note'
-  | 'stock_critique' | 'contrat_fin' | 'document_expire' | 'tache' | 'bon_commande' | 'proprietaire' | 'mail_recu';
+  | 'stock_critique' | 'contrat_fin' | 'document_expire' | 'tache' | 'tache_rappel' | 'bon_commande' | 'proprietaire' | 'mail_recu';
 export const NOTIF_LABELS: Record<NotifKind, string> = {
   devis_expire: 'Devis expiré', facture_echue: 'Facture échue', devis_signe: 'Devis accepté en ligne', devis_refuse: 'Devis refusé en ligne',
   devis_remarque: 'Demande de modification d\'un devis', devis_vu: 'Devis consulté', statut: 'Statut modifié', note: 'Nouvelle note',
-  stock_critique: 'Stock critique', contrat_fin: 'Contrat qui se termine', document_expire: 'Document du personnel expiré', tache: 'Tâche en retard',
+  stock_critique: 'Stock critique', contrat_fin: 'Contrat qui se termine', document_expire: 'Document du personnel expiré', tache: 'Tâche en retard', tache_rappel: 'Tâche à faire (rappel)',
   bon_commande: 'Bon de commande à approuver', proprietaire: 'Un propriétaire bloque son matériel', mail_recu: 'Mail reçu',
 };
 export interface Notification extends Base {
@@ -1372,6 +1372,13 @@ export interface Settings {
   /** notifications : types désactivés et adresse qui les reçoit aussi par email */
   notifOff?: NotifKind[];
   notifEmail?: string;
+  /** rappel d'une tâche : le jour même et N jours avant (défaut 1 ; 0 = le jour même seulement) */
+  taskRemindDays?: number;
+  /** la personne chargée de la tâche ne reçoit pas le rappel par email (par défaut : elle le reçoit) */
+  taskAssigneeOff?: boolean;
+  /** récap du matin envoyé par le serveur (tâches du jour, en retard, à venir) : heure, ou désactivé */
+  digestHour?: number;
+  digestOff?: boolean;
   /** devis en ligne : mot de passe demandé d'office, texte d'accueil, signature d'un devis expiré permise */
   quotePassword?: boolean;
   quoteWelcome?: string;

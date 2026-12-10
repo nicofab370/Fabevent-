@@ -179,6 +179,11 @@ pièces jointes ouvertes dans FabEvent) dans la fiche projet et dans Emails (ong
 autre projet) ; une alerte (cloche, et email si réglé) pour chaque mail reçu, rangé ou non. Seuls les comptes FabEvent et les
 contacts connus sont repris. Détails : `docs/deploiement-fabri.md`.
 
+**Rappels des tâches** : la veille et le jour même (réglable), puis en retard, dans la cloche et par email (à toi et à la
+personne chargée de la tâche) ; récap du matin envoyé par le serveur même FabEvent fermé (`cron.php`, tâche planifiée de
+l'hébergeur) ; notifications sur le téléphone / l'ordinateur (Web Push, `push.php`, sans bibliothèque ; iPhone : FabEvent
+ajouté à l'écran d'accueil). Détails : `docs/deploiement-fabri.md`.
+
 **Équipe** :
 - **Formulaire d'inscription public** (lien `public.php?s=…`, fiches « à valider ») et **lien « ma fiche » par personne** (`public.php?m=…`) :
   le technicien met à jour lui-même ses coordonnées, fonctions et tarif ; les changements arrivent « à relire » (garder, ou annuler pour revenir aux valeurs d'avant).
