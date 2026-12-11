@@ -37,6 +37,12 @@ Le dossier `fabevent/` peut être déposé seul sur n'importe quel hébergement 
    /fabevent/api/rentman.php   (import direct depuis Rentman par la clé API)
    /fabevent/api/mcp.php       (connecter une IA : Claude, ChatGPT… voir Paramètres › Connecter une IA)
    /fabevent/api/_specs.php    (bibliothèque des fiches techniques — ne s'ouvre pas dans un navigateur)
+   /fabevent/api/agenda.php    (Mes prestations : lecture de ton Google Agenda, adresse secrète iCal ; aucun réglage serveur)
+   /fabevent/api/_agenda.php   (bibliothèque de lecture des agendas .ics — ne s'ouvre pas dans un navigateur ; utilise _specs.php)
+   /fabevent/api/push.php      (Mes prestations : notifications sur tes appareils — clé VAPID, envoi de test)
+   /fabevent/api/prestations-cron.php (Mes prestations : rappels de fin de presta par mail + push — tâche planifiée, voir plus bas)
+   /fabevent/api/_webpush.php  (bibliothèque Web Push sans dépendance — ne s'ouvre pas dans un navigateur)
+   /fabevent/api/_mail.php     (envoi des mails partagé par mail.php et les tâches planifiées — ne s'ouvre pas dans un navigateur)
    /fabevent/api/diag.php      (diagnostic : ouvre-le dans un navigateur, il doit répondre en JSON)
    /fabevent/api/_site.php     (adresse publique, écrite par la mise en ligne)
    /fabevent/.htaccess         (protections du navigateur et mises à jour immédiates)
@@ -165,6 +171,49 @@ Les mails restent dans la boîte (marqués lus). Tant que FabEvent est ouvert qu
 
 Facultatif : `'base' => 'principal'` limite le rangement à une base ; `'cronKey' => '…'` (16 caractères ou plus) permet une
 relève sans FabEvent ouvert par une tâche planifiée de l'hébergeur : `https://fabri.live/fabevent/api/inbox.php?action=run&key=…`.
+
+## Mes prestations : rappels à la fin de chaque presta (mail + téléphone)
+
+À la **fin prévue** d'une presta, tu es prévenu par **mail** (lien direct vers le formulaire
+`https://fabri.live/fabevent/#/prestations/<id>`), par une **notification sur ton téléphone** (même FabEvent fermé)
+et dans la **cloche** de FabEvent. Un événement de ton agenda encore « à trier » qui vient de se terminer donne aussi
+un rappel « Était-ce une presta ? ». Si la presta n'est toujours pas complétée, **une** relance part le lendemain à 9 h.
+
+Qui envoie quoi :
+- **Le serveur** (`api/prestations-cron.php`, tâche planifiée toutes les 5 minutes) : mail + notification push, une
+  seule fois par presta (rappels notés dans la base du serveur, table `presta_reminders`), pour les fins passées
+  depuis moins de 3 jours. Il lit aussi ton agenda (adresse iCal) pour les événements pas encore importés. Il ne
+  modifie jamais tes prestas.
+- **L'application** (quand elle est ouverte, toutes les 5 minutes) : relit l'agenda, passe la presta en « À compléter »,
+  ajoute la notification dans la cloche et affiche une notification sur l'appareil (si autorisée). Tant que la tâche
+  planifiée tourne, elle n'envoie **pas** de mail pour ces rappels (le serveur s'en charge : pas de doublon). Sans tâche
+  planifiée, le mail part depuis l'application vers l'adresse de Paramètres → Notifications, mais seulement quand
+  FabEvent est ouvert.
+
+Installation :
+1. Choisis une clé longue (16 caractères ou plus, ex. `openssl rand -hex 24`) et mets-la dans
+   `fabevent/api/mail-config.php` : `'cronKey' => '…'` (à la racine du tableau, ou dans le bloc `'inbox'` : c'est la
+   même clé que pour la relève des mails reçus ; `'cronKey'` dans `fabevent-config.php` marche aussi).
+2. Chez l'hébergeur (OVH : Hébergement → Tâches planifiées ; cPanel : Tâches Cron), crée une tâche **toutes les 5 minutes** :
+
+   ```
+   */5 * * * *  curl -s 'https://fabri.live/fabevent/api/prestations-cron.php?key=TA-CLE' > /dev/null
+   ```
+
+   (Si l'hébergeur ne propose qu'une URL à appeler, donne-lui `https://fabri.live/fabevent/api/prestations-cron.php?key=TA-CLE`.)
+   Test à la main : l'adresse doit répondre `{"ok":true,"bases":…,"reminders":…}` ; une mauvaise clé répond 403.
+3. Dans FabEvent : Paramètres → Mes prestations → adresse des rappels (sinon celle de Paramètres → Notifications).
+4. **Sur ton téléphone** : ouvre FabEvent, connecte-toi, puis Paramètres → Mes prestations →
+   **« Activer les notifications sur cet appareil »** → autorise → **« Envoyer un test »**.
+   - **iPhone / iPad** (iOS 16.4 ou plus) : il faut d'abord, dans Safari, toucher **Partager → « Sur l'écran
+     d'accueil »**, puis **ouvrir FabEvent depuis cette icône** (pas depuis Safari) et activer les notifications là.
+   - Android (Chrome) et ordinateur (Chrome, Edge, Firefox, Safari) : directement depuis le navigateur.
+   - À refaire sur chaque appareil ; « Désactiver » le retire. Un appareil abandonné (abonnement expiré) est écarté
+     tout seul par le serveur.
+
+Le serveur crée lui-même ses clés de notification (VAPID) dans le dossier privé des données (`webpush-vapid.json`) :
+ne le supprime pas (sinon chaque appareil doit réactiver les notifications). Il faut PHP avec `openssl` et `curl`
+(voir `diag.php`).
 
 ## Dépannage : la synchro ou les mails ne répondent pas
 

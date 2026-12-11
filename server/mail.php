@@ -13,6 +13,7 @@
 ini_set('display_errors', '0');
 
 require __DIR__ . '/_fabevent.php';   // connexion avec les comptes FabEvent (aucune dépendance aux pages internes)
+require __DIR__ . '/_mail.php';       // envoi SMTP partagé
 
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
@@ -100,43 +101,7 @@ foreach ($atts as $a) {
 }
 $body .= "--$boundary--\r\n";
 
-/* ---------- envoi ---------- */
-function smtp_send(array $s, string $from, array $rcpt, string $data): void {
-    $host = (string)$s['host']; $port = (int)($s['port'] ?? 587); $secure = (string)($s['secure'] ?? ($port === 465 ? 'ssl' : 'tls'));
-    $ctx = stream_context_create(['ssl' => ['verify_peer' => true, 'verify_peer_name' => true]]);
-    $fp = @stream_socket_client(($secure === 'ssl' ? 'ssl://' : 'tcp://') . "$host:$port", $errno, $err, 20, STREAM_CLIENT_CONNECT, $ctx);
-    if (!$fp) throw new RuntimeException("Connexion SMTP impossible ($err)");
-    stream_set_timeout($fp, 30);
-    $read = function () use ($fp): string { $r = ''; while (($l = fgets($fp, 1024)) !== false) { $r .= $l; if (strlen($l) < 4 || $l[3] === ' ') break; } return $r; };
-    $cmd = function (string $c, array $ok) use ($fp, $read): string {
-        if ($c !== '') fwrite($fp, $c . "\r\n");
-        $r = $read();
-        if (!in_array((int)substr($r, 0, 3), $ok, true)) throw new RuntimeException('SMTP : ' . trim(preg_replace('/\s+/', ' ', $r)));
-        return $r;
-    };
-    $cmd('', [220]);
-    $ehlo = 'EHLO ' . (gethostname() ?: 'localhost');
-    $caps = $cmd($ehlo, [250]);
-    if ($secure === 'tls') {
-        $cmd('STARTTLS', [220]);
-        if (!stream_socket_enable_crypto($fp, true, STREAM_CRYPTO_METHOD_TLSv1_2_CLIENT | STREAM_CRYPTO_METHOD_TLSv1_3_CLIENT)) throw new RuntimeException('STARTTLS refusé');
-        $caps = $cmd($ehlo, [250]);
-    }
-    if (!empty($s['user'])) {
-        $cmd('AUTH LOGIN', [334]);
-        $cmd(base64_encode((string)$s['user']), [334]);
-        $cmd(base64_encode((string)($s['pass'] ?? '')), [235]);
-    }
-    $cmd("MAIL FROM:<$from>", [250]);
-    foreach ($rcpt as $r) $cmd("RCPT TO:<$r>", [250, 251]);
-    $cmd('DATA', [354]);
-    // les lignes qui commencent par un point sont doublées (RFC 5321)
-    fwrite($fp, preg_replace('/^\./m', '..', $data) . "\r\n.\r\n");
-    $cmd('', [250]);
-    @fwrite($fp, "QUIT\r\n");
-    fclose($fp);
-}
-
+/* ---------- envoi (SMTP : fe_smtp_send de _mail.php, partagé avec les tâches planifiées) ---------- */
 try {
     if ($mode === 'outbox') {
         if (!is_dir($outbox)) mkdir($outbox, 0700, true);
@@ -144,7 +109,7 @@ try {
         file_put_contents($outbox . '/' . date('Ymd-His') . '-' . bin2hex(random_bytes(4)) . '.eml', $eml);
     } elseif ($mode === 'smtp') {
         $data = 'To: ' . implode(', ', $to) . "\r\nSubject: " . $hdr($subject) . "\r\n" . implode("\r\n", $headers) . "\r\n\r\n" . $body;
-        smtp_send($cfg['smtp'], $from, array_merge($to, $cc, $bcc), $data);
+        fe_smtp_send($cfg['smtp'], $from, array_merge($to, $cc, $bcc), $data);
     } else {
         $h = $headers;
         if ($bcc) $h[] = 'Bcc: ' . implode(', ', $bcc);

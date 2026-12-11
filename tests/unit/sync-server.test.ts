@@ -463,6 +463,29 @@ describe.skipIf(!hasPhp)('serveur FabEvent autonome (auth.php + sync.php)', () =
     expect((await mg('revoke', { ws: 'principal', id })).status).toBe(200);
     expect((await call(rw, { jsonrpc: '2.0', id: 9, method: 'tools/list' })).status).toBe(401);
   });
+  it('Mes prestations : l’adresse iCal secrète et les abonnements push ne partent jamais vers un autre rôle que l’administrateur', async () => {
+    const boss = await nico2();
+    const u = '2031-01-01T10:00:00Z';
+    const presta = { homeAddress: 'Rue du Test 1, Namur', perKm: 0.42, agendaUrl: 'https://calendar.google.com/calendar/ical/secret/basic.ics',
+      pushSubscriptions: [{ endpoint: 'https://push.example.org/abc', keys: { p256dh: 'x', auth: 'y' }, createdAt: u }] };
+    const mag = { id: 'mag-0001', name: 'Max', email: 'max@exemple.org', salt, passHash: hash('max123'), role: 'warehouse', active: true, updatedAt: u };
+    expect((await boss.sync('push', { ws: 'principal', changes: [
+      { t: 'settings', id: 'main', d: { id: 'main', company: { name: 'FABRI' }, counters: {}, presta }, u },
+      { t: 'users', id: mag.id, d: mag, u },
+    ] })).json.applied).toBe(2);
+    const settingsOf = async (a: Agent) => (await a.sync('pull', undefined, '&ws=principal&since=0')).json.changes.find((c: { t: string }) => c.t === 'settings').d;
+    // administrateur : tout
+    expect((await settingsOf(boss)).presta).toEqual(presta);
+    // magasinier : le reste des réglages « Mes prestations », sans l'agenda ni les appareils
+    const max = new Agent();
+    expect((await max.auth('login', { ws: 'principal', email: 'max@exemple.org', password: 'max123' })).status).toBe(200);
+    const seen = await settingsOf(max);
+    expect(seen.presta).toEqual({ homeAddress: 'Rue du Test 1, Namur', perKm: 0.42 });
+    expect(JSON.stringify(seen)).not.toContain('calendar.google.com');
+    // son appareil renvoie les réglages (sans l'adresse) : la version du serveur est gardée
+    await max.sync('push', { ws: 'principal', changes: [{ t: 'settings', id: 'main', d: { ...seen, counters: { 'F-2031': 3 } }, u: '2031-01-02T10:00:00Z' }] });
+    expect((await settingsOf(boss)).presta).toEqual(presta);
+  });
   it('déconnexion', async () => {
     await collegue.auth('logout', { ws: 'principal' });
     expect((await collegue.sync('ping', undefined, '&ws=principal')).status).toBe(401);

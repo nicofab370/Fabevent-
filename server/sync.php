@@ -77,6 +77,12 @@ const ADMIN_ONLY = ['docs', 'costs', 'purchaseOrders', 'ownerPortals', 'people',
 const STAFF_SETTINGS = ['counters', 'labelTemplates', 'labelDefault', 'labelHidden', 'qrLink'];
 const USER_SECRETS = ['passHash', 'salt', 'totpSecret', 'totpOn'];
 /**
+ * réglages « Mes prestations » réservés à l'administrateur : jamais envoyés à un autre rôle (l'adresse iCal secrète
+ * donne accès à l'agenda privé ; les abonnements push sont ceux de ses appareils). Comme ADMIN_ONLY : le magasinier
+ * ne peut pas non plus les écrire (seuls STAFF_SETTINGS passent), la version du serveur est donc gardée.
+ */
+const ADMIN_PRESTA_SECRETS = ['agendaUrl', 'pushSubscriptions'];
+/**
  * Fiche « users » envoyée par un appareil, contrôlée avant d'être enregistrée (false = refusée) :
  *  - sa propre fiche : rôle, état, email et identifiant restent ceux du serveur (pas d'auto-promotion) ;
  *  - la fiche d'un autre : seulement par un administrateur de la base, sans toucher à son mot de passe ni à son MFA.
@@ -211,6 +217,7 @@ if ($action === 'pull') {
         $d = $r['data'] === null ? null : json_decode($r['data'], true);
         // comptes : le mot de passe et le MFA d'un autre ne quittent jamais le serveur (seule ta propre fiche les garde)
         if ($r['tbl'] === 'users' && is_array($d) && (string)$r['id'] !== (string)$U['id']) foreach (USER_SECRETS as $k) unset($d[$k]);
+        if ($r['tbl'] === 'settings' && !$ADMIN && is_array($d) && is_array($d['presta'] ?? null)) { foreach (ADMIN_PRESTA_SECRETS as $k) unset($d['presta'][$k]); $d['presta'] = (object)$d['presta']; }
         $changes[] = ['t' => $r['tbl'], 'id' => $r['id'], 'd' => $d, 'u' => $r['u']];
     }
     out(200, ['changes' => $changes, 'seq' => $seq, 'more' => count($rows) === $limit, 'gen' => $GEN]);
