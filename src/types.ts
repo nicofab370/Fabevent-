@@ -210,6 +210,8 @@ export interface Contact extends Base {
   distanceKm?: number;
   /** dossier de classement (Clients réguliers, Fournisseurs son…) */
   folder?: string;
+  /** Mes prestations : règles de facturation de mes prestations chez ce client (tarif, trajet, repas, facturation) */
+  prestaRules?: ClientPrestaRules;
 }
 
 export interface PostalAddress { address?: string; postalCode?: string; city?: string; country?: string }
@@ -936,6 +938,11 @@ export interface ProjectCost extends Base {
   /** les montants se saisissent TVA comprise (stockés hors TVA) */
   vatIncl?: boolean;
   vatRate?: number;
+  /**
+   * taux de TVA facturé pour ce frais refacturé, s'il diffère de celui du document (ex. 0 : frais de parking
+   * refacturés TTC tels quels sur une facture « Mes prestations ») ; absent = taux du document
+   */
+  billVatRate?: number;
 }
 
 export interface Vehicle extends Base {
@@ -1103,7 +1110,7 @@ export interface DocSnapshot {
   contactEmail?: string;
   project: Pick<Project, 'number' | 'name' | 'venue' | 'start' | 'end' | 'notes' | 'discount' | 'externalRef'>;
   /** coûts supplémentaires refacturés */
-  extras?: { label: string; qty: number; unitPrice: number; total: number; /** fournisseur (texte libre) : affiché tel quel, absent du document s'il est vide */ supplier?: string }[];
+  extras?: { label: string; qty: number; unitPrice: number; total: number; /** fournisseur (texte libre) : affiché tel quel, absent du document s'il est vide */ supplier?: string; /** taux de TVA propre à la ligne (sinon celui du document) */ vatRate?: number }[];
   subprojects: SnapshotSub[];
   totalHT: number;
   /** total des remises : remises par partie + remise globale */
@@ -1121,6 +1128,8 @@ export interface DocSnapshot {
   hidePrices: boolean;
   /** lignes simples (acompte, avoir) à la place du détail */
   simpleLines?: { label: string; ht: number }[];
+  /** titre du bloc des lignes `extras` (défaut : « Frais supplémentaires ») ; ex. « Prestations » (Mes prestations) */
+  extrasTitle?: string;
   /** acomptes déjà facturés, déduits du reste à payer */
   deposits?: { number: string; ttc: number }[];
   /** référence (devis pour un acompte, facture pour un avoir) */
@@ -1213,12 +1222,13 @@ export interface Payment { id: ID; date: string; amount: number; method?: string
 
 /** Notification (cloche) : événement à voir, envoyé aussi par email si demandé. */
 export type NotifKind = 'devis_expire' | 'facture_echue' | 'devis_signe' | 'devis_refuse' | 'devis_remarque' | 'devis_vu' | 'statut' | 'note'
-  | 'stock_critique' | 'contrat_fin' | 'document_expire' | 'tache' | 'bon_commande' | 'proprietaire' | 'mail_recu';
+  | 'stock_critique' | 'contrat_fin' | 'document_expire' | 'tache' | 'bon_commande' | 'proprietaire' | 'mail_recu' | 'presta';
 export const NOTIF_LABELS: Record<NotifKind, string> = {
   devis_expire: 'Devis expiré', facture_echue: 'Facture échue', devis_signe: 'Devis accepté en ligne', devis_refuse: 'Devis refusé en ligne',
   devis_remarque: 'Demande de modification d\'un devis', devis_vu: 'Devis consulté', statut: 'Statut modifié', note: 'Nouvelle note',
   stock_critique: 'Stock critique', contrat_fin: 'Contrat qui se termine', document_expire: 'Document du personnel expiré', tache: 'Tâche en retard',
   bon_commande: 'Bon de commande à approuver', proprietaire: 'Un propriétaire bloque son matériel', mail_recu: 'Mail reçu',
+  presta: 'Prestation à compléter',
 };
 export interface Notification extends Base {
   kind: NotifKind;
@@ -1397,6 +1407,8 @@ export interface Settings {
   webhooks?: { id: ID; url: string; events: WebhookEvent[] }[];
   /** formules d'appel proposées sur les personnes de contact */
   salutations?: string[];
+  /** Mes prestations (technicien freelance) : domicile, prix au km par défaut, agenda, rappels */
+  presta?: PrestaSettings;
 }
 
 export interface ImportantDay { id: ID; date: string; name: string; yearly?: boolean }
@@ -1442,4 +1454,156 @@ export interface FreeChecklist extends Base {
   lostSent?: string[];
   /** projet FabEvent créé à partir de cette liste */
   projectId?: ID;
+}
+
+/* ---------- Mes prestations : le propriétaire, technicien freelance pour d'autres sociétés ---------- */
+
+/**
+ * Statut d'une prestation :
+ *  - a_trier : événement d'agenda importé, pas encore classé (presta ou perso) ;
+ *  - ignoree : événement perso (garde son agendaUid pour ne jamais réapparaître à l'import) ;
+ *  - planifiee : prestation à venir ;
+ *  - a_completer : la fin est passée, le formulaire (heures, trajet, frais) n'est pas rempli ;
+ *  - completee : enregistrée, prête à facturer ;
+ *  - facturee : liée à une facture (docId).
+ */
+export type PrestaStatus = 'a_trier' | 'ignoree' | 'planifiee' | 'a_completer' | 'completee' | 'facturee';
+export const PRESTA_STATUS_LABELS: Record<PrestaStatus, string> = {
+  a_trier: 'À trier', ignoree: 'Ignorée', planifiee: 'Planifiée', a_completer: 'À compléter', completee: 'Complétée', facturee: 'Facturée',
+};
+/** Tarif : forfait journée (N heures comprises + heures sup.), taux horaire × heures, ou montant libre par presta. */
+export type PrestaRateMode = 'forfait' | 'horaire' | 'libre';
+export const PRESTA_RATE_LABELS: Record<PrestaRateMode, string> = { forfait: 'Forfait journée', horaire: 'Taux horaire', libre: 'Montant libre' };
+/**
+ * Trajet : aucun ; complet (aller-retour complet × €/km) ; franchise (seuil S km : km facturés par
+ * aller-retour = max(0, aller − S) × 2).
+ */
+export type PrestaTravelMode = 'aucun' | 'complet' | 'franchise';
+export const PRESTA_TRAVEL_LABELS: Record<PrestaTravelMode, string> = { aucun: 'Pas de trajet facturé', complet: 'Aller-retour complet', franchise: 'Avec franchise' };
+/** Facturation : une facture par presta, ou un récapitulatif mensuel par client. */
+export type PrestaBilling = 'presta' | 'mois';
+export const PRESTA_BILLING_LABELS: Record<PrestaBilling, string> = { presta: 'Une facture par prestation', mois: 'Récapitulatif mensuel' };
+export type PrestaSource = 'manuel' | 'agenda';
+export type PrestaExpenseType = 'parking' | 'repas' | 'autre';
+export const PRESTA_EXPENSE_LABELS: Record<PrestaExpenseType, string> = { parking: 'Parking', repas: 'Repas', autre: 'Frais' };
+
+/**
+ * Règles de facturation de mes prestations chez un client (Contact.prestaRules). Une prestation peut les
+ * surcharger (Prestation.rules) ; effectiveRules() de src/prestations.ts fusionne le tout avec les valeurs par défaut.
+ * Montants HTVA, sauf le forfait repas (refacturé tel quel, sans TVA ajoutée).
+ */
+export interface ClientPrestaRules {
+  /** mode de tarif (défaut : forfait) */
+  rateMode?: PrestaRateMode;
+  /** forfait journée : prix HT d'une journée, heures comprises (défaut 8) et taux horaire HT des heures au-delà */
+  dayRate?: number;
+  dayHours?: number;
+  overtimeRate?: number;
+  /** taux horaire HT (mode « horaire ») */
+  hourlyRate?: number;
+  /** trajet (défaut : aucun), seuil de la franchise en km (défaut 50), prix au km HT (défaut : réglages) */
+  travel?: PrestaTravelMode;
+  freeKm?: number;
+  perKm?: number;
+  /** adresse du dépôt du client : destination du trajet quand je conduis un véhicule de la boîte */
+  depotAddress?: string;
+  /** distance aller domicile → dépôt du client (km), calculée ou saisie */
+  depotKm?: number;
+  /** forfait repas par jour travaillé (montant TTC refacturé tel quel) ; absent ou 0 = aucun */
+  mealAllowance?: number;
+  /** une facture par presta (défaut) ou un récap mensuel */
+  billing?: PrestaBilling;
+}
+
+/** Une journée d'une prestation. */
+export interface PrestaDay {
+  id: ID;
+  /** AAAA-MM-JJ */
+  date: string;
+  /** heures de début et de fin (HH:MM) ; une fin avant le début = fin le lendemain */
+  start?: string;
+  end?: string;
+  /** nombre d'heures prestées saisi directement (pause déjà déduite) : prioritaire sur début/fin */
+  hours?: number;
+  /** pause (minutes), déduite de début → fin */
+  breakMinutes?: number;
+  /** allers-retours facturés ce jour (défaut 1 ; 0 = pas de trajet ce jour) */
+  trips?: number;
+  /** distance aller de ce jour (km), si elle diffère de celle de la presta */
+  oneWayKm?: number;
+  /** véhicule de la boîte ce jour (sinon : celui de la presta) */
+  companyVehicle?: boolean;
+  /** forfait repas ce jour (défaut : oui quand le client a un forfait repas) */
+  meal?: boolean;
+}
+
+/** Frais refacturés tels quels (montant TTC, aucune TVA ajoutée). */
+export interface PrestaExpense {
+  id: ID;
+  type: PrestaExpenseType;
+  label?: string;
+  /** montant TTC */
+  amount: number;
+  /** AAAA-MM-JJ (facultatif) */
+  date?: string;
+}
+
+/** Prestation (presta) : un job chez un client (Contact) sur une ou plusieurs journées. Table Dexie « prestations ». */
+export interface Prestation extends Base {
+  /** client (Contact) ; absent tant que la presta est à trier */
+  contactId?: ID;
+  title: string;
+  /** lieu de la presta (adresse) : destination du trajet, sauf véhicule de la boîte (→ dépôt du client) */
+  location?: string;
+  /** début et fin (AAAA-MM-JJTHH:MM, heure locale) : la période prévue, ou celle de l'événement d'agenda */
+  start: string;
+  end: string;
+  days: PrestaDay[];
+  status: PrestaStatus;
+  source: PrestaSource;
+  /** UID de l'événement ICS (Google Agenda) : jamais importé deux fois, même ignoré */
+  agendaUid?: string;
+  /** dernière modification de l'événement d'agenda connue (DTSTAMP / LAST-MODIFIED) */
+  agendaStamp?: string;
+  /** surcharges des règles du client pour cette presta */
+  rules?: ClientPrestaRules;
+  /** montant libre HT de la presta (mode « libre ») */
+  freeAmount?: number;
+  /** j'ai conduit un véhicule de la boîte : trajet domicile → dépôt du client */
+  companyVehicle?: boolean;
+  /** distance aller domicile → lieu de la presta (km), calculée (src/geo.ts drivingRoute) ou saisie */
+  oneWayKm?: number;
+  /** distance saisie à la main (ne pas la recalculer) */
+  kmManual?: boolean;
+  expenses?: PrestaExpense[];
+  notes?: string;
+  /** formulaire rempli le… */
+  completedAt?: string;
+  /** facture liée (statut « facturee ») */
+  docId?: ID;
+}
+
+/** Abonnement Web Push d'un appareil (rappels « prestation à compléter »). */
+export interface PushSubscriptionInfo {
+  endpoint: string;
+  keys: { p256dh: string; auth: string };
+  /** nom de l'appareil (ex. « iPhone de Nicolas ») */
+  device?: string;
+  createdAt: string;
+}
+
+/** Réglages de « Mes prestations » (Settings.presta). */
+export interface PrestaSettings {
+  /** adresse du domicile : point de départ des trajets */
+  homeAddress?: string;
+  /** prix au km HT par défaut (si le client n'en a pas) */
+  perKm?: number;
+  /** adresse secrète iCal (ICS) de Google Agenda : à ne jamais afficher en clair ni partager */
+  agendaUrl?: string;
+  /** dernière lecture réussie de l'agenda (ISO) */
+  agendaSyncedAt?: string;
+  /** adresse qui reçoit les rappels « prestation à compléter » */
+  reminderEmail?: string;
+  /** appareils abonnés aux notifications push */
+  pushSubscriptions?: PushSubscriptionInfo[];
 }

@@ -34,5 +34,8 @@ return [
         // 'base' => 'principal',     // facultatif : une seule base où ranger (sinon toutes les bases du serveur)
         // 'cronKey' => 'une-longue-cle-aleatoire', // facultatif : relève sans session (tâche planifiée)
         //                                          // https://ton-site/fabevent/api/inbox.php?action=run&key=…
+        //                                          // aussi utilisée par les rappels « Mes prestations » :
+        //                                          // https://ton-site/fabevent/api/prestations-cron.php?key=…
+        //                                          // (sans bloc 'inbox' : mets 'cronKey' à la racine du tableau)
     ],
 ];

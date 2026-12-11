@@ -28,6 +28,8 @@ export default defineConfig({
         globPatterns: ['**/*.{js,mjs,css,html,svg,png,ico,wasm,ttf,woff2}'],
         maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
         navigateFallbackDenylist: [/\/api\//, /\.php$/],
+        // notifications push (rappels « Mes prestations ») : public/push-sw.js, copié tel quel à la racine du build
+        importScripts: ['push-sw.js'],
       },
     }),
   ],

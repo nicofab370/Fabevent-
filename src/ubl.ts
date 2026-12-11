@@ -107,7 +107,7 @@ function collectLines(doc: Doc, sign: number): Line[] {
     for (const c of sp.crew) if (c.billable) out.push({ name: `${c.function} (${c.unit === 'heure' ? fmtHours(c.hours || 0) : `${c.days} j`}) — ${sp.name}`, qty: c.unit === 'heure' ? (c.hours || 0) : c.days, total: c.total });
     for (const v of sp.vehicles) if (v.billable) out.push({ name: `Transport ${v.name} — ${sp.name}`, qty: 1, total: v.price });
   }
-  for (const x of s.extras || []) out.push({ name: x.label, qty: x.qty, total: x.total });
+  for (const x of s.extras || []) out.push({ name: x.label, qty: x.qty, total: x.total, rate: x.vatRate });
   return out.filter((l) => l.total !== 0 || l.qty !== 0);
 }
 
@@ -124,7 +124,9 @@ export function buildUbl(doc: Doc): string {
   const exCode = cat === 'AE' ? 'VATEX-EU-AE' : cat === 'G' ? 'VATEX-EU-G' : '';
   const exemption = ['AE', 'E', 'G'].includes(cat)
     ? `${exCode ? `<cbc:TaxExemptionReasonCode>${exCode}</cbc:TaxExemptionReasonCode>` : ''}<cbc:TaxExemptionReason>${esc(s.vatMention || 'Exonération de TVA')}</cbc:TaxExemptionReason>` : '';
-  const taxCatFor = (rate: number) => `<cac:TaxCategory><cbc:ID>${cat}</cbc:ID><cbc:Percent>${rate}</cbc:Percent>${exemption}<cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:TaxCategory>`;
+  // une ligne à 0 % dans une facture au régime normal (ex. frais refacturés) : catégorie Z, pas S (BR-S-05)
+  const catFor = (rate: number) => (cat === 'S' && !rate ? 'Z' : cat);
+  const taxCatFor = (rate: number) => `<cac:TaxCategory><cbc:ID>${catFor(rate)}</cbc:ID><cbc:Percent>${rate}</cbc:Percent>${exemption}<cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:TaxCategory>`;
   const taxCat = taxCatFor(s.vatRate);
   const lines = collectLines(doc, sign);
   const lineSum = round2(lines.reduce((a, l) => a + l.total, 0));
@@ -152,7 +154,7 @@ export function buildUbl(doc: Doc): string {
     <cbc:LineExtensionAmount currencyID="EUR">${amt(l.total)}</cbc:LineExtensionAmount>
     <cac:Item>
       <cbc:Name>${esc((exact ? '' : `${l.qty} × `) + l.name).slice(0, 200)}</cbc:Name>
-      <cac:ClassifiedTaxCategory><cbc:ID>${cat}</cbc:ID><cbc:Percent>${l.rate ?? s.vatRate}</cbc:Percent><cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:ClassifiedTaxCategory>
+      <cac:ClassifiedTaxCategory><cbc:ID>${catFor(l.rate ?? s.vatRate)}</cbc:ID><cbc:Percent>${l.rate ?? s.vatRate}</cbc:Percent><cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:ClassifiedTaxCategory>
     </cac:Item>
     <cac:Price><cbc:PriceAmount currencyID="EUR">${amt(Math.abs(price))}</cbc:PriceAmount></cac:Price>
   </cac:${lineTag}>`;

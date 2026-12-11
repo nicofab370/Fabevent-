@@ -55,6 +55,7 @@ import MyJobs from './pages/MyJobs';
 import PurchaseOrders from './pages/PurchaseOrders';
 import Plans from './pages/Plans';
 import Owners from './pages/Owners';
+import Prestations from './pages/Prestations';
 import { Splash } from './splash';
 
 type NavItem = [string, string, IconName];
@@ -62,6 +63,7 @@ type NavItem = [string, string, IconName];
 const NAV: (NavItem | [string, IconName, NavItem[]])[] = [
   ['/', 'Tableau de bord', 'grid'],
   ['/mes-jobs', 'Mes jobs', 'clock'],
+  ['/prestations', 'Mes prestations', 'bolt'],
   ['Projets', 'folder', [
     ['/projets', 'Projets', 'folder'],
     ['/planning', 'Planning', 'calendar'],
@@ -206,7 +208,8 @@ export default function App() {
         <nav>
           {(() => {
             // « Mes jobs » : la page du sous-traitant seulement
-            const allowed = (to: string) => (to === '/mes-jobs' ? role === 'subcontractor' : !role || role === 'admin' || pathAllowed(to, role));
+            // « Mes prestations » : mes jobs de technicien freelance, réservés à l'admin (propriétaire)
+            const allowed = (to: string) => (to === '/mes-jobs' ? role === 'subcontractor' : to === '/prestations' ? !role || role === 'admin' : !role || role === 'admin' || pathAllowed(to, role));
             const link = ([to, label, icon]: NavItem, sub?: boolean) => (
               <NavLink key={to} to={to} end={to === '/'} className={sub ? 'nav-sub' : undefined} onClick={() => setMenu(false)}>
                 <Icon name={icon} />{role === 'subcontractor' && to === '/planning' ? 'Mon planning' : label}
@@ -274,6 +277,8 @@ export default function App() {
           <Route path="/documents/:id" element={<DocumentView />} />
           <Route path="/planning" element={<Calendar />} />
           <Route path="/mes-jobs" element={<MyJobs />} />
+          <Route path="/prestations" element={!role || role === 'admin' ? <Prestations /> : <Navigate to={roleHome(role)} replace />} />
+          <Route path="/prestations/:id" element={!role || role === 'admin' ? <Prestations /> : <Navigate to={roleHome(role)} replace />} />
           <Route path="/materiel" element={<EquipmentList />} />
           <Route path="/materiel/:id" element={<EquipmentDetail />} />
           <Route path="/lieux" element={<Venues />} />

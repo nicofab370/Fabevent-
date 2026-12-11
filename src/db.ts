@@ -1,7 +1,7 @@
 import Dexie, { type Table } from 'dexie';
 import { reloadApp } from './splash';
 import type {
-  CrewRequest, FreeTask, MailLog, Notification, PurchaseOrder, StoragePlan, OwnerBlock, OwnerPortal,
+  CrewRequest, FreeTask, MailLog, Notification, PurchaseOrder, StoragePlan, OwnerBlock, OwnerPortal, Prestation,
   Appointment, Category, FreeChecklist, Contact, CrewAssignment, Doc, DocStyle, Transfer, Equipment, EquipmentLine, Inspection, LogEntry, Person, Project, ProjectCost, ProjectFile, Repair,
   SerialUnit, Settings, Subproject, Subrental, Unavailability, User, Vehicle, VehicleAssignment,
 } from './types';
@@ -115,6 +115,8 @@ class FabDB extends Dexie {
   plans!: Table<StoragePlan, string>;
   ownerBlocks!: Table<OwnerBlock, string>;
   ownerPortals!: Table<OwnerPortal, string>;
+  /** Mes prestations (technicien freelance chez d'autres sociétés) : voir src/prestations.ts */
+  prestations!: Table<Prestation, string>;
 
   constructor(name: string) {
     super(name);
@@ -177,6 +179,9 @@ class FabDB extends Dexie {
     this.version(14).stores({
       ownerPortals: 'id, ownerId, token',
     });
+    this.version(15).stores({
+      prestations: 'id, contactId, status, start, agendaUid',
+    });
     // interlocuteurs identifiés (services du client) : on numérote les fiches existantes
     this.version(7).stores({}).upgrade(async (tx) => {
       await tx.table('contacts').toCollection().modify((c: Contact) => {
@@ -191,7 +196,7 @@ export const db = new FabDB('fabevent_' + currentWorkspace());
 export const TABLES = [
   'contacts', 'categories', 'equipment', 'projects', 'subprojects', 'lines', 'people', 'crew', 'vehicles',
   'vehicleAssignments', 'docs', 'settings', 'units', 'repairs', 'inspections', 'subrentals', 'costs', 'unavailability', 'files', 'log', 'transfers', 'appointments', 'checklists', 'crewRequests', 'users',
-  'notifications', 'mails', 'purchaseOrders', 'tasks', 'plans', 'ownerBlocks', 'ownerPortals',
+  'notifications', 'mails', 'purchaseOrders', 'tasks', 'plans', 'ownerBlocks', 'ownerPortals', 'prestations',
 ] as const;
 
 /** Identifiant du dépôt principal (ou 'main' s'il n'y a pas de dépôts déclarés). */

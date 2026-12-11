@@ -14,6 +14,7 @@ import { useOverdue } from './Overdue';
 import { shortageLabel, upcomingShortages } from './Shortages';
 import { fmtDate, fmtRange, inspectionsDue, money, toLocalInput } from '../utils';
 import { Icon } from '../components/Icon';
+import { PrestaDashCard } from './Prestations';
 
 type WidgetId = 'stats' | 'manques' | 'prestations' | 'documents' | 'finances' | 'revenus' | 'agenda' | 'taches' | 'notifications';
 const WIDGET_LABELS: Record<WidgetId, string> = {
@@ -281,6 +282,7 @@ export default function Dashboard() {
           </div>
         </div>
       )}
+      {(!me?.role || me.role === 'admin') && <PrestaDashCard />}
       <div className="dash-widgets">
         {board.widgets.map((w) => <div key={w} className={'dash-w w-' + w}>{widgets[w]?.()}</div>)}
       </div>

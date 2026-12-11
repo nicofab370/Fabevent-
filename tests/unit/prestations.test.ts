@@ -1,0 +1,145 @@
+import { describe, expect, it } from 'vitest';
+import { billedTravelKm, effectiveRules, prestaDayHours, prestasToInvoice, prestaTotals, statusAfterEnd, travelDestination } from '../../src/prestations';
+import type { ClientPrestaRules, Contact, PrestaDay, Prestation } from '../../src/types';
+
+/* Mes prestations : heures, tarifs, trajet (franchise, dépôt), frais TTC, forfait repas, regroupement mensuel. */
+
+const t = '2026-01-01T00:00:00.000Z';
+let n = 0;
+const day = (date: string, extra: Partial<PrestaDay> = {}): PrestaDay => ({ id: 'j' + ++n, date, start: '08:00', end: '16:00', ...extra });
+const presta = (extra: Partial<Prestation> = {}): Prestation => ({
+  id: 'p' + ++n, createdAt: t, updatedAt: t, contactId: 'c1', title: 'Montage', location: 'Liège', start: '2026-12-12T08:00', end: '2026-12-12T16:00',
+  days: [day('2026-12-12')], status: 'completee', source: 'manuel', ...extra,
+});
+const client = (id: string, company: string, prestaRules?: ClientPrestaRules): Contact => ({ id, createdAt: t, updatedAt: t, type: 'client', company, prestaRules });
+const settings = { presta: { perKm: 0.4 } };
+
+describe('heures prestées', () => {
+  it('fin − début − pause, nuit, ou heures saisies', () => {
+    expect(prestaDayHours({ start: '08:00', end: '17:30', breakMinutes: 30 })).toBe(9);
+    expect(prestaDayHours({ start: '20:00', end: '02:00' })).toBe(6);
+    expect(prestaDayHours({ hours: 7.5, start: '08:00', end: '20:00' })).toBe(7.5);
+    expect(prestaDayHours({})).toBe(0);
+  });
+});
+
+describe('tarifs', () => {
+  it('forfait journée + heures sup. au taux fixe', () => {
+    const p = presta({ days: [day('2026-12-12', { start: '08:00', end: '19:00', breakMinutes: 60 })] }); // 10 h
+    const r = prestaTotals(p, effectiveRules(client('c1', 'A', { rateMode: 'forfait', dayRate: 300, dayHours: 8, overtimeRate: 40 }), p), settings);
+    expect(r.lignes.map((l) => [l.kind, l.quantité, l.prixUnitaire, l.totalHT, l.tva])).toEqual([['jour', 1, 300, 300, 21], ['heures_sup', 2, 40, 80, 21]]);
+    expect(r).toMatchObject({ baseHT: 380, tva: 79.8, totalHT: 380, totalTTC: 459.8, heures: 10, heuresSup: 2 });
+  });
+
+  it('pas de ligne d’heures sup. dans le forfait', () => {
+    const p = presta();
+    const r = prestaTotals(p, effectiveRules(client('c1', 'A', { dayRate: 300 }), p), settings);
+    expect(r.lignes.map((l) => l.kind)).toEqual(['jour']);
+  });
+
+  it('taux horaire × heures', () => {
+    const p = presta({ days: [day('2026-12-12', { hours: 6.5 })] });
+    const r = prestaTotals(p, effectiveRules(client('c1', 'A', { rateMode: 'horaire', hourlyRate: 45 }), p), settings);
+    expect(r.lignes).toHaveLength(1);
+    expect(r.lignes[0]).toMatchObject({ quantité: 6.5, unité: 'h', totalHT: 292.5, tva: 21 });
+    expect(r.totalTTC).toBe(353.93);
+  });
+
+  it('montant libre (surcharge de la presta)', () => {
+    const p = presta({ freeAmount: 650, rules: { rateMode: 'libre' }, days: [day('2026-12-12'), day('2026-12-13')] });
+    const r = prestaTotals(p, effectiveRules(client('c1', 'A', { rateMode: 'forfait', dayRate: 300 }), p), settings);
+    expect(r.lignes.map((l) => [l.kind, l.totalHT])).toEqual([['libre', 650]]);
+    expect(r.totalTTC).toBe(786.5);
+  });
+});
+
+describe('trajet', () => {
+  it('franchise : max(0, aller − seuil) × 2', () => {
+    expect(billedTravelKm(80, { travel: 'franchise', freeKm: 50 })).toBe(60);
+    expect(billedTravelKm(40, { travel: 'franchise', freeKm: 50 })).toBe(0);
+    expect(billedTravelKm(80, { travel: 'franchise' })).toBe(60); // seuil par défaut 50
+    expect(billedTravelKm(80, { travel: 'franchise', freeKm: 50 }, 2)).toBe(120);
+    expect(billedTravelKm(80, { travel: 'aucun' })).toBe(0);
+  });
+
+  it('complet : aller-retour complet', () => {
+    expect(billedTravelKm(80, { travel: 'complet' })).toBe(160);
+    const p = presta({ oneWayKm: 80 });
+    const r = prestaTotals(p, effectiveRules(client('c1', 'A', { dayRate: 300, travel: 'complet', perKm: 0.5 }), p), settings);
+    expect(r.lignes[1]).toMatchObject({ kind: 'trajet', quantité: 160, prixUnitaire: 0.5, totalHT: 80, tva: 21 });
+    expect(r.lignes[1].libellé).toBe('Déplacement 12/12/2026 : 2 × 80 km');
+  });
+
+  it('franchise dans les totaux, libellé clair, prix au km des réglages', () => {
+    const p = presta({ oneWayKm: 80 });
+    const r = prestaTotals(p, effectiveRules(client('c1', 'A', { dayRate: 300, travel: 'franchise' }), p), settings);
+    expect(r.lignes[1]).toMatchObject({ quantité: 60, prixUnitaire: 0.4, totalHT: 24 });
+    expect(r.lignes[1].libellé).toBe('Déplacement 12/12/2026 : 2 × (80 − 50) km');
+    const near = presta({ oneWayKm: 40 });
+    expect(prestaTotals(near, effectiveRules(client('c1', 'A', { travel: 'franchise' }), near), settings).lignes.some((l) => l.kind === 'trajet')).toBe(false);
+  });
+
+  it('véhicule de la boîte : destination = dépôt du client', () => {
+    const rules: ClientPrestaRules = { travel: 'complet', depotAddress: 'Rue du Dépôt 1, Namur', depotKm: 30, perKm: 0.5 };
+    const p = presta({ oneWayKm: 80, companyVehicle: true });
+    expect(travelDestination(p, rules)).toEqual({ kind: 'depot', address: 'Rue du Dépôt 1, Namur', km: 30 });
+    expect(travelDestination({ ...p, companyVehicle: false }, rules)).toEqual({ kind: 'lieu', address: 'Liège', km: 80 });
+    // case cochée sur un seul jour
+    expect(travelDestination({ ...p, companyVehicle: false }, rules, { companyVehicle: true }).kind).toBe('depot');
+    const r = prestaTotals(p, effectiveRules(client('c1', 'A', rules), p), settings);
+    expect(r.lignes.find((l) => l.kind === 'trajet')).toMatchObject({ quantité: 60, totalHT: 30 });
+  });
+
+  it('plusieurs jours : un trajet par jour (nombre d’allers-retours modifiable)', () => {
+    const p = presta({ oneWayKm: 80, days: [day('2026-12-12'), day('2026-12-13', { trips: 2 }), day('2026-12-14', { trips: 0 })] });
+    const r = prestaTotals(p, effectiveRules(client('c1', 'A', { dayRate: 300, travel: 'franchise', freeKm: 50 }), p), settings);
+    const trajets = r.lignes.filter((l) => l.kind === 'trajet');
+    expect(trajets.map((l) => [l.date, l.quantité])).toEqual([['2026-12-12', 60], ['2026-12-13', 120]]);
+    expect(trajets[1].libellé).toBe('Déplacement 13/12/2026 : 2 allers-retours × 2 × (80 − 50) km');
+    expect(r.lignes.filter((l) => l.kind === 'jour')).toHaveLength(3);
+    expect(r).toMatchObject({ km: 180, trajetHT: 72, prestationHT: 900, baseHT: 972 });
+  });
+});
+
+describe('frais et repas', () => {
+  it('frais refacturés au montant TTC, sans TVA ajoutée', () => {
+    const p = presta({ expenses: [{ id: 'f1', type: 'parking', label: 'Parking gare', amount: 12.5 }, { id: 'f2', type: 'repas', amount: 18 }] });
+    const r = prestaTotals(p, effectiveRules(client('c1', 'A', { dayRate: 300 }), p), settings);
+    expect(r.lignes.filter((l) => l.kind === 'frais').map((l) => [l.libellé, l.totalHT, l.tva])).toEqual([['Parking : Parking gare', 12.5, 0], ['Repas', 18, 0]]);
+    expect(r).toMatchObject({ baseHT: 300, tva: 63, frais: 30.5, totalHT: 330.5, totalTTC: 393.5 });
+  });
+
+  it('forfait repas du client par jour (sauf jour décoché)', () => {
+    const p = presta({ days: [day('2026-12-12'), day('2026-12-13'), day('2026-12-14', { meal: false })] });
+    const r = prestaTotals(p, effectiveRules(client('c1', 'A', { dayRate: 300, mealAllowance: 15 }), p), settings);
+    expect(r.lignes.find((l) => l.kind === 'repas')).toMatchObject({ quantité: 2, prixUnitaire: 15, totalHT: 30, tva: 0 });
+    expect(r).toMatchObject({ baseHT: 900, tva: 189, frais: 30, totalTTC: 1119 });
+  });
+});
+
+describe('statut et facturation', () => {
+  it('planifiée → à compléter quand la fin est passée', () => {
+    const p = presta({ status: 'planifiee', end: '2026-12-12T16:00', days: [day('2026-12-12', { start: '20:00', end: '02:00' })] });
+    expect(statusAfterEnd(p, new Date('2026-12-12T23:00'))).toBe('planifiee'); // fin le lendemain à 2 h
+    expect(statusAfterEnd(p, new Date('2026-12-13T03:00'))).toBe('a_completer');
+    expect(statusAfterEnd({ ...p, status: 'completee' }, new Date('2027-01-01T00:00'))).toBe('completee');
+  });
+
+  it('regroupe par client : une facture par presta, ou un récap par mois', () => {
+    const contacts = [client('c1', 'Mensuel SA', { billing: 'mois' }), client('c2', 'Unitaire SRL', { billing: 'presta' })];
+    const list = [
+      presta({ id: 'a', contactId: 'c1', start: '2026-11-03T08:00' }),
+      presta({ id: 'b', contactId: 'c1', start: '2026-11-20T08:00' }),
+      presta({ id: 'c', contactId: 'c1', start: '2026-12-02T08:00' }),
+      presta({ id: 'd', contactId: 'c2', start: '2026-11-05T08:00' }),
+      presta({ id: 'e', contactId: 'c2', start: '2026-11-06T08:00' }),
+      presta({ id: 'f', contactId: 'c1', start: '2026-11-07T08:00', status: 'facturee' }),
+      presta({ id: 'g', contactId: undefined, start: '2026-11-07T08:00' }),
+    ];
+    const g = prestasToInvoice(list, contacts);
+    expect(g.map((x) => [x.key, x.prestas.map((p) => p.id)])).toEqual([
+      ['c1|mois|2026-11', ['a', 'b']], ['c2|presta|d', ['d']], ['c2|presta|e', ['e']], ['c1|mois|2026-12', ['c']],
+    ]);
+    expect(prestasToInvoice(list, contacts, '2026-12').map((x) => x.key)).toEqual(['c1|mois|2026-12']);
+  });
+});

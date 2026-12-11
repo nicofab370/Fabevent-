@@ -15,6 +15,7 @@ import { CsvButton, CustomFieldsEditor, exportCsv, TagInput, Tags } from '../com
 import { suggestRegime } from '../payment';
 import { save, uid } from '../utils';
 import { Icon } from '../components/Icon';
+import { PrestaRulesSection } from '../components/PrestaRulesEditor';
 import { BulkBar, BulkSet, SelectAllTh, SelectTd, useSelection } from '../components/Selection';
 import { hashParam, useFilter } from '../filterMemory';
 
@@ -149,6 +150,7 @@ export function ContactForm({ initial, onDone }: { initial?: Draft; onDone: (c?:
           <textarea value={c.autoProjectNote || ''} onChange={(e) => set('autoProjectNote', e.target.value)} placeholder="Ex. : badge d'accès à demander 10 jours avant, livraison par le quai B" />
         </Field>
       )}
+      {c.type !== 'lieu' && <PrestaRulesSection value={c.prestaRules} onChange={(prestaRules) => setC({ ...c, prestaRules })} />}
       {c.id && <div className="field full"><MailHistory contactId={c.id} email={c.email} /></div>}
       <div className="form-actions">
         <button type="button" className="secondary" onClick={() => onDone()}>Annuler</button>

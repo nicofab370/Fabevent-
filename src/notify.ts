@@ -6,9 +6,20 @@
  * Chaque notification a une clé unique : une même alerte n'est jamais créée deux fois.
  * Les vérifications tournent au démarrage puis toutes les heures (checkNotifications).
  * Si une adresse est réglée (Paramètres → Notifications), elles partent aussi par email (serveur FabEvent).
+ *
+ * Mes prestations (checkPrestas, toutes les 5 minutes tant que FabEvent est ouvert) : l'agenda est relu, une presta
+ * « planifiee » dont la fin est passée devient « a_completer » et donne une notification (cloche + notification système
+ * de l'appareil si elle est autorisée) ; un événement « à trier » terminé depuis moins de 3 jours aussi.
+ * Anti-doublon avec le serveur : quand la tâche planifiée du serveur tourne (api/prestations-cron.php, vue dans la
+ * dernière demi-heure), c'est ELLE qui envoie le mail et le push des prestas ; l'application n'envoie alors pas de
+ * mail pour les notifications « presta ». La notification système locale porte le même « tag » que le push du
+ * serveur : sur un même appareil, l'une remplace l'autre.
  */
 import { db, getSettings } from './db';
 import { sendMail, serverScript } from './mailer';
+import { prestaEnd, statusAfterEnd } from './prestations';
+import { serverRemindersActive, showLocalNotification } from './push';
+import { sessionUserId } from './auth';
 import { projectedStock, type StockUse } from './stock';
 import { RESERVING } from './types';
 import type { Doc, NotifKind, Notification } from './types';
@@ -24,7 +35,8 @@ export async function notify(kind: NotifKind, key: string, text: string, link?: 
   const n: Notification = { id: uid(), createdAt: now, updatedAt: now, kind, key, title, text, link };
   await db.notifications.add(n);
   const to = (s.notifEmail || '').trim();
-  if (to && serverScript('mail.php')) {
+  // prestas : le serveur envoie déjà le mail (tâche planifiée active) → pas de second mail depuis l'application
+  if (to && serverScript('mail.php') && !(kind === 'presta' && await serverRemindersActive())) {
     try {
       await sendMail({ to, subject: `[FabEvent] ${title}`, body: `${text}${link ? `\n\n${location.origin}${location.pathname}#${link}` : ''}` }, [], { kind: 'notification' });
       await db.notifications.update(n.id, { emailedAt: new Date().toISOString() });
@@ -64,12 +76,59 @@ export async function consumableUses(): Promise<Map<string, StockUse[]>> {
   return out;
 }
 
+/** Heure locale « AAAA-MM-JJTHH:MM » (ou date seule = fin de journée) → horodatage. */
+const localTs = (s: string) => new Date(s.length <= 10 ? `${s}T23:59` : s).getTime();
+const PRESTA_WINDOW = 3 * 86400_000;
+
+let prestaRunning = false;
+/**
+ * Mes prestations : relit l'agenda (si une adresse est réglée), passe les prestas terminées en « à compléter » et
+ * prévient (cloche, notification de l'appareil). Réservé à l'administrateur (le magasinier ne modifie pas les prestas).
+ */
+export async function checkPrestas(now = new Date()) {
+  if (prestaRunning) return;
+  prestaRunning = true;
+  try {
+    const me = sessionUserId();
+    const user = me ? await db.users.get(me) : undefined;
+    if (user && user.role !== 'admin') return;
+    const s = await getSettings();
+    if (s.presta?.agendaUrl) {
+      try { const m = await import('./agendaSync'); await m.syncAgenda(); } catch { /* agenda injoignable : on réessaie au prochain passage */ }
+    }
+    const contacts = new Map((await db.contacts.toArray()).map((c) => [c.id, c]));
+    const t = now.getTime();
+    for (const p of await db.prestations.where('status').anyOf('planifiee', 'a_completer', 'a_trier').toArray()) {
+      const endT = localTs(prestaEnd(p) || p.end || '');
+      if (!Number.isFinite(endT) || endT >= t) continue;
+      const date = fmtDate(p.start, false);
+      const link = '/prestations/' + p.id;
+      let n: Notification | null = null;
+      if (p.status === 'a_trier') {
+        if (t - endT > PRESTA_WINDOW) continue;
+        n = await notify('presta', 'presta-tri:' + p.id, `${p.title || 'Événement'} – ${date} : était-ce une presta ? Trie-la ou remplis-la.`, link, 'Était-ce une presta ?');
+      } else {
+        const next = statusAfterEnd(p, now);
+        if (next !== p.status) await db.prestations.update(p.id, { status: next, updatedAt: now.toISOString() });
+        else if (t - endT > PRESTA_WINDOW) continue; // déjà « à compléter » depuis longtemps : rappelé à l'époque
+        const who = (p.contactId && contacts.get(p.contactId)?.company) || p.title || 'Presta';
+        n = await notify('presta', 'presta:' + p.id, `${who} – ${date} : remplis ta presta`, link);
+      }
+      if (n) await showLocalNotification(n.title, n.text, link, n.key);
+    }
+  } finally { prestaRunning = false; }
+}
+
+let prestaTimer: ReturnType<typeof setInterval> | undefined;
 let running = false;
-/** Vérifications périodiques (au démarrage, puis toutes les heures). */
+/** Vérifications périodiques (au démarrage, puis toutes les heures ; les prestas toutes les 5 minutes). */
 export async function checkNotifications(now = new Date()) {
+  // prestas : contrôle plus fréquent (5 min), lancé une seule fois, sans répéter les autres vérifications
+  if (!prestaTimer && typeof window !== 'undefined') prestaTimer = setInterval(() => { void checkPrestas().catch(() => undefined); }, 300_000);
   if (running) return;
   running = true;
   try {
+    await checkPrestas(now).catch(() => undefined);
     const today = day(now);
     const { applyPlannedStock } = await import('./components/ConsumableStock');
     await applyPlannedStock(today);
