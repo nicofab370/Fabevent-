@@ -186,6 +186,8 @@ async function buildSnapshot(projectId: string, type: DocType, only?: { include?
   const extras: NonNullable<DocSnapshot['extras']> = only?.include || project.free ? [] : costs.filter((c) => c.billable && c.price).map((c) => ({
     label: c.label, qty: c.qty || 1, unitPrice: c.price!, total: round2((c.qty || 1) * c.price!),
     supplier: c.supplierName?.trim() || (c.supplierId ? cMap.get(c.supplierId)?.company?.trim() : '') || undefined,
+    // taux propre au frais refacturé (ex. 0 % : frais refacturés TTC d'une facture « Mes prestations »), en TVA normale seulement
+    ...(regime === 'normal' && c.billVatRate !== undefined ? { vatRate: c.billVatRate } : {}),
   }));
   // remises sur une partie seulement (matériel, personnel, transport, frais), avant la remise globale
   const partBase: Record<DiscountPart, number> = {
@@ -217,7 +219,7 @@ async function buildSnapshot(projectId: string, type: DocType, only?: { include?
     for (const c of sp.crew) if (c.billable) addRate(vatRate, c.total);
     for (const v of sp.vehicles) if (v.billable) addRate(vatRate, v.price);
   }
-  for (const x of extras) addRate(vatRate, x.total);
+  for (const x of extras) addRate(x.vatRate ?? vatRate, x.total);
   const { vat: vatAll, breakdown } = vatOf(byRate, gross, totalHT, vatRate);
   const vatBreakdown: DocSnapshot['vatBreakdown'] = regime === 'normal' ? breakdown : undefined;
   const vat = regime === 'normal' ? vatAll : 0;

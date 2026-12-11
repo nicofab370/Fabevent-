@@ -28,13 +28,14 @@ import { AiConnectCard } from '../components/AiConnect';
 import { Icon } from '../components/Icon';
 import { deleteBaseOnServer, inviteUser, knownAccount, knownBases, openBase, refreshAccount, serverOn } from '../serverAuth';
 import { ServerAdmin } from '../components/ServerAdmin';
+import { PrestaSettingsForm } from '../components/PrestaSettingsForm';
 
 /** Sous-menus des Paramètres (?rubrique=…). Les blocs repliables des réglages avancés (?onglet=…) ouvrent « Réglages avancés ». */
 export const SETTINGS_TABS: [string, string][] = [
-  ['societe', 'Ma société'], ['materiel', 'Matériel et équipe'], ['facturation', 'Facturation'], ['avance', 'Réglages avancés'],
+  ['societe', 'Ma société'], ['materiel', 'Matériel et équipe'], ['facturation', 'Facturation'], ['presta', 'Mes prestations'], ['avance', 'Réglages avancés'],
   ['donnees', 'Synchro et sauvegardes'], ['imports', 'Imports Rentman'], ['bases', 'Bases et utilisateurs'], ['ia', 'Assistant IA'],
 ];
-const FORM_TABS = ['societe', 'materiel', 'facturation', 'avance'];
+const FORM_TABS = ['societe', 'materiel', 'facturation', 'presta', 'avance'];
 
 export default function SettingsPage() {
   const [params, setParams] = useSearchParams();
@@ -62,7 +63,9 @@ export default function SettingsPage() {
   const saveAll = async (e: React.FormEvent) => {
     e.preventDefault();
     const latest = await db.settings.get('main');
-    await db.settings.put({ ...s, counters: latest?.counters || s.counters });
+    // Mes prestations : abonnements push et dernière lecture de l'agenda sont écrits ailleurs (ne pas les écraser)
+    const presta = s.presta || latest?.presta ? { ...s.presta, pushSubscriptions: latest?.presta?.pushSubscriptions, agendaSyncedAt: latest?.presta?.agendaSyncedAt } : undefined;
+    await db.settings.put({ ...s, counters: latest?.counters || s.counters, presta });
     setMsg('Paramètres enregistrés.');
     setTimeout(() => setMsg(''), 2500);
   };
@@ -339,6 +342,7 @@ export default function SettingsPage() {
           </Field>
         </div>
         </>}
+        {tab === 'presta' && <PrestaSettingsForm s={s} setS={setS} />}
         {tab === 'avance' && <MoreSettings s={s} setS={setS} />}
         <div className="form-actions" style={{ display: 'flex', marginTop: 12 }}>
           {msg && <span className="avail ok" style={{ alignSelf: 'center' }}>{msg}</span>}

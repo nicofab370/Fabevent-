@@ -79,7 +79,7 @@ export default function AgendaInbox() {
   if (!hasUrl && !list.length) {
     return (
       <p className="muted" style={{ fontSize: 13, margin: '0 0 12px' }}>
-        <Icon name="calendar" /> Relie ton Google Agenda pour retrouver tes jobs ici : <Link to="/parametres?rubrique=prestations">Paramètres → Mes prestations</Link>.
+        <Icon name="calendar" /> Relie ton Google Agenda pour retrouver tes jobs ici : <Link to="/parametres?rubrique=presta">Paramètres → Mes prestations</Link>.
       </p>
     );
   }
@@ -115,7 +115,7 @@ export default function AgendaInbox() {
         <span style={{ marginLeft: 'auto' }}>{refreshBtn}</span>
       </h2>
       <p className="muted" style={{ fontSize: 13, marginTop: 0 }}>
-        {ago(s.presta?.agendaSyncedAt)}{!hasUrl && <> · <Link to="/parametres?rubrique=prestations">régler l’agenda</Link></>}
+        {ago(s.presta?.agendaSyncedAt)}{!hasUrl && <> · <Link to="/parametres?rubrique=presta">régler l’agenda</Link></>}
       </p>
       {error && <p className="avail ko" role="alert">{error}</p>}
       {info && !error && <p className="muted" role="status">{info}</p>}

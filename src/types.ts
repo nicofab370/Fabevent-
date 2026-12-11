@@ -938,6 +938,11 @@ export interface ProjectCost extends Base {
   /** les montants se saisissent TVA comprise (stockés hors TVA) */
   vatIncl?: boolean;
   vatRate?: number;
+  /**
+   * taux de TVA facturé pour ce frais refacturé, s'il diffère de celui du document (ex. 0 : frais de parking
+   * refacturés TTC tels quels sur une facture « Mes prestations ») ; absent = taux du document
+   */
+  billVatRate?: number;
 }
 
 export interface Vehicle extends Base {
@@ -1105,7 +1110,7 @@ export interface DocSnapshot {
   contactEmail?: string;
   project: Pick<Project, 'number' | 'name' | 'venue' | 'start' | 'end' | 'notes' | 'discount' | 'externalRef'>;
   /** coûts supplémentaires refacturés */
-  extras?: { label: string; qty: number; unitPrice: number; total: number; /** fournisseur (texte libre) : affiché tel quel, absent du document s'il est vide */ supplier?: string }[];
+  extras?: { label: string; qty: number; unitPrice: number; total: number; /** fournisseur (texte libre) : affiché tel quel, absent du document s'il est vide */ supplier?: string; /** taux de TVA propre à la ligne (sinon celui du document) */ vatRate?: number }[];
   subprojects: SnapshotSub[];
   totalHT: number;
   /** total des remises : remises par partie + remise globale */
@@ -1123,6 +1128,8 @@ export interface DocSnapshot {
   hidePrices: boolean;
   /** lignes simples (acompte, avoir) à la place du détail */
   simpleLines?: { label: string; ht: number }[];
+  /** titre du bloc des lignes `extras` (défaut : « Frais supplémentaires ») ; ex. « Prestations » (Mes prestations) */
+  extrasTitle?: string;
   /** acomptes déjà facturés, déduits du reste à payer */
   deposits?: { number: string; ttc: number }[];
   /** référence (devis pour un acompte, facture pour un avoir) */

@@ -1,0 +1,93 @@
+/* ---------- Mes prestations (technicien freelance) : pensé téléphone d'abord ---------- */
+
+/* choix en gros boutons (mode de tarif, trajet, facturation…) */
+.presta-choice { display: flex; flex-wrap: wrap; gap: 6px; }
+.presta-choice button { background: var(--panel); color: var(--text); border: 1px solid var(--border-strong); min-height: 42px; padding: 8px 14px; font-weight: 550; flex: 1 1 auto; justify-content: center; }
+.presta-choice button:hover { background: var(--hover); }
+.presta-choice button.on, .presta-choice button.on:hover { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+
+.presta-km { display: flex; gap: 6px; align-items: stretch; }
+.presta-km input { flex: 1; min-width: 0; }
+.presta-km button { flex: none; }
+
+/* fiche contact : section repliable */
+.presta-details { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 10px 12px; background: var(--soft); }
+.presta-details > summary { cursor: pointer; font-weight: 650; font-size: 13.5px; color: var(--text); }
+.presta-details[open] > summary { margin-bottom: 12px; }
+.presta-details .form { gap: 12px; }
+
+/* liste */
+.presta-filters { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px; margin-bottom: 12px; scrollbar-width: none; }
+.presta-filters::-webkit-scrollbar { display: none; }
+.presta-filters button { flex: none; background: var(--panel); color: var(--text); border: 1px solid var(--border-strong); border-radius: 999px; padding: 7px 14px; font-weight: 550; }
+.presta-filters button:hover { background: var(--hover); }
+.presta-filters button.on { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.presta-filters button.hot:not(.on) { border-color: var(--warn-strong); color: var(--warn); background: var(--warn-soft); }
+.presta-filters .n { display: inline-block; min-width: 20px; padding: 0 6px; border-radius: 999px; background: color-mix(in srgb, currentColor 16%, transparent); font-size: 12px; text-align: center; }
+
+.presta-list { display: grid; gap: 8px; }
+.presta-item { display: flex; gap: 12px; align-items: center; width: 100%; text-align: left; background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 14px; box-shadow: var(--shadow-xs); font-weight: 400; }
+.presta-item:hover { background: var(--hover); border-color: color-mix(in srgb, var(--accent) 40%, var(--border)); }
+.presta-item.todo { border-left: 4px solid var(--warn-strong); }
+.presta-date { flex: none; width: 52px; text-align: center; line-height: 1.1; }
+.presta-date b { display: block; font-size: 22px; font-weight: 700; }
+.presta-date small { color: var(--muted); font-size: 11.5px; text-transform: uppercase; }
+.presta-main { flex: 1; min-width: 0; }
+.presta-main strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.presta-main .muted { font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.presta-amount { flex: none; text-align: right; font-weight: 650; font-size: 13.5px; }
+.presta-amount .badge { display: block; margin-top: 4px; }
+.presta-hero { border-color: var(--warn-strong); background: var(--warn-soft); }
+.presta-hero h2 { color: var(--warn); }
+
+/* à facturer */
+.presta-groups { display: grid; gap: 8px; }
+.presta-group { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.presta-group > div { flex: 1 1 180px; min-width: 0; }
+.presta-group .muted { font-size: 12.5px; }
+
+/* formulaire de fin de presta */
+.presta-form { max-width: 720px; margin: 0 auto; padding-bottom: 96px; }
+.presta-form .card { padding: 14px; }
+.presta-form .card h2 { font-size: 15px; margin: 0 0 10px; }
+.presta-form input, .presta-form select, .presta-form textarea { font-size: 16px; min-height: 44px; }
+.presta-form textarea { min-height: 64px; }
+.presta-stack { display: grid; gap: 10px; }
+.presta-row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.presta-row3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; }
+.presta-day { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 10px; display: grid; gap: 10px; background: var(--soft); }
+.presta-day-head { display: flex; gap: 8px; align-items: center; }
+.presta-day-head input { flex: 1; }
+.presta-day-sum { font-size: 13px; color: var(--muted); }
+.presta-step { display: inline-flex; align-items: center; gap: 0; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); overflow: hidden; background: var(--panel); }
+.presta-step button { background: transparent; color: var(--text); border: 0; border-radius: 0; min-width: 44px; min-height: 42px; justify-content: center; font-size: 18px; padding: 0; }
+.presta-step button:hover { background: var(--hover); }
+.presta-step span { min-width: 34px; text-align: center; font-weight: 650; }
+.presta-big { min-height: 52px; font-size: 16px; justify-content: center; width: 100%; }
+.presta-quick { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.presta-quick button { min-height: 52px; justify-content: center; font-size: 15px; }
+.presta-exp { display: grid; grid-template-columns: 90px 1fr 110px 44px; gap: 6px; align-items: center; }
+.presta-exp .lbl { font-weight: 600; font-size: 13.5px; }
+.presta-check { display: flex; gap: 10px; align-items: flex-start; font-size: 15px; color: var(--text); padding: 6px 0; }
+.presta-check input { width: 22px; height: 22px; margin-top: 1px; }
+.presta-recap table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+.presta-recap td { padding: 6px 0; border-bottom: 1px solid var(--border); vertical-align: top; }
+.presta-recap td.n { text-align: right; white-space: nowrap; padding-left: 10px; }
+.presta-recap tr.tot td { border-bottom: 0; font-weight: 600; }
+.presta-recap tr.grand td { font-size: 17px; font-weight: 700; border-top: 2px solid var(--text); }
+.presta-actions { position: sticky; bottom: 0; z-index: 5; display: grid; gap: 8px; background: var(--panel); border-top: 1px solid var(--border); padding: 10px 0 calc(10px + env(safe-area-inset-bottom)); margin-top: 8px; }
+.presta-actions-more { margin-top: 12px; }
+.presta-actions-more .row { display: flex; gap: 8px; }
+.presta-actions-more .row > * { flex: 1; justify-content: center; min-height: 44px; }
+@media screen and (max-width: 640px) {
+  /* téléphone : seul le bouton principal reste collé en bas */
+  .presta-actions .presta-big.secondary { min-height: 44px; font-size: 14px; }
+}
+.presta-msg { font-size: 13px; }
+
+@media screen and (max-width: 640px) {
+  .presta-form .card { padding: 12px; border-radius: var(--radius-sm); }
+  .presta-exp { grid-template-columns: 1fr 100px 44px; }
+  .presta-exp .lbl { grid-column: 1 / -1; }
+  .presta-row3 { grid-template-columns: 1fr 1fr; }
+}

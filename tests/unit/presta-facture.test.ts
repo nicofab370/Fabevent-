@@ -1,0 +1,133 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ClientPrestaRules, Contact, PrestaDay, Prestation } from '../../src/types';
+
+/*
+ * Mes prestations → facture : le projet et la facture générés reprennent EXACTEMENT les lignes de prestaTotals
+ * (TVA 21 % sur la prestation et le trajet, 0 % sur les frais et le forfait repas), et les prestas passent « facturées ».
+ * La base Dexie est remplacée par une petite base en mémoire (pas d'IndexedDB sous Node).
+ */
+
+type Row = { id: string; [k: string]: unknown };
+class FakeTable {
+  rows = new Map<string, Row>();
+  constructor(public name: string) {}
+  private match(q: Record<string, unknown>) { return [...this.rows.values()].filter((r) => Object.entries(q).every(([k, v]) => r[k] === v)); }
+  private coll(list: Row[]) {
+    return {
+      toArray: async () => list.map((r) => ({ ...r })),
+      sortBy: async (k: string) => [...list].sort((a, b) => String(a[k] ?? '').localeCompare(String(b[k] ?? ''), undefined, { numeric: true })).map((r) => ({ ...r })),
+      modify: async (fn: (r: Row) => void) => { for (const r of list) fn(r); },
+      first: async () => list[0],
+      count: async () => list.length,
+    };
+  }
+  async get(id: string) { const r = this.rows.get(id); return r ? { ...r } : undefined; }
+  async put(r: Row) { this.rows.set(r.id, { ...r }); return r.id; }
+  async bulkPut(rs: Row[]) { for (const r of rs) await this.put(r); }
+  async bulkGet(ids: string[]) { return Promise.all(ids.map((id) => this.get(id))); }
+  async update(id: string, ch: Partial<Row>) { const r = this.rows.get(id); if (!r) return 0; this.rows.set(id, { ...r, ...ch }); return 1; }
+  async toArray() { return [...this.rows.values()].sort((a, b) => a.id.localeCompare(b.id)).map((r) => ({ ...r })); }
+  where(q: Record<string, unknown> | string) {
+    if (typeof q === 'string') return { equals: (v: unknown) => this.coll(this.match({ [q]: v })), anyOf: (...v: unknown[]) => this.coll([...this.rows.values()].filter((r) => v.flat().includes(r[q]))) };
+    return this.coll([...this.match(q)].sort((a, b) => a.id.localeCompare(b.id)));
+  }
+  filter(fn: (r: Row) => boolean) { return this.coll([...this.rows.values()].filter(fn)); }
+}
+const TABLES = ['prestations', 'contacts', 'projects', 'subprojects', 'costs', 'docs', 'lines', 'crew', 'vehicleAssignments', 'people', 'vehicles', 'equipment', 'categories', 'settings'];
+const fake = vi.hoisted(() => ({ db: {} as Record<string, unknown>, counters: {} as Record<string, number> }));
+
+vi.mock('../../src/db', () => ({
+  db: fake.db,
+  DEFAULT_DOC_STYLE: {},
+  TABLES: [],
+  currentWorkspace: () => 'test',
+  defaultSettings: {},
+  getSettings: async () => ({ company: { name: 'FabEvent' }, vatRate: 21, paymentDays: 30, quoteValidityDays: 30, counters: {}, factors: [1], factorExtraPerDay: 0, footer: '', presta: { perKm: 0.4, homeAddress: 'Liège' } }),
+  nextNumber: async (k: string) => { fake.counters[k] = (fake.counters[k] || 0) + 1; return `${k}-2026-${String(fake.counters[k]).padStart(3, '0')}`; },
+  nextSeriesNumber: async () => null,
+}));
+
+const { createPrestaInvoice, prestaInvoiceLines, prestaInvoiceName } = await import('../../src/prestaInvoice');
+const { effectiveRules, prestaTotals } = await import('../../src/prestations');
+
+const t = '2026-01-01T00:00:00.000Z';
+let n = 0;
+const day = (date: string, extra: Partial<PrestaDay> = {}): PrestaDay => ({ id: 'j' + ++n, date, start: '08:00', end: '16:00', ...extra });
+const presta = (extra: Partial<Prestation> = {}): Prestation => ({
+  id: 'p' + ++n, createdAt: t, updatedAt: t, contactId: 'c1', title: 'Montage', location: 'Namur', start: '2026-12-12T08:00', end: '2026-12-12T16:00',
+  days: [day('2026-12-12')], status: 'completee', source: 'manuel', oneWayKm: 80, ...extra,
+});
+const rules: ClientPrestaRules = { rateMode: 'forfait', dayRate: 300, dayHours: 8, overtimeRate: 40, travel: 'franchise', freeKm: 50, perKm: 0.45, mealAllowance: 15, billing: 'mois' };
+const client: Contact = { id: 'c1', createdAt: t, updatedAt: t, type: 'client', company: 'Sono Plus', prestaRules: rules };
+const settings = { presta: { perKm: 0.4 } };
+const tbl = (k: string) => fake.db[k] as FakeTable;
+
+beforeEach(async () => {
+  for (const k of Object.keys(fake.db)) delete fake.db[k];
+  for (const k of TABLES) fake.db[k] = new FakeTable(k);
+  fake.db.transaction = async (...a: unknown[]) => (a[a.length - 1] as () => unknown)();
+  for (const k of Object.keys(fake.counters)) delete fake.counters[k];
+  await tbl('contacts').put(client as unknown as Row);
+});
+
+describe('facture de mes prestations', () => {
+  it('une presta : montant = prestaTotals, TVA par taux, presta facturée', async () => {
+    const p = presta({ days: [day('2026-12-12', { start: '08:00', end: '19:00', breakMinutes: 60 })], expenses: [{ id: 'e1', type: 'parking', amount: 12.5 }] });
+    await tbl('prestations').put(p as unknown as Row);
+    const expected = prestaTotals(p, effectiveRules(client, p), settings);
+    // 300 + 2 h sup. × 40 + 2 × (80 − 50) km × 0,45 = 407 (base 21 %) ; repas 15 + parking 12,50 = 27,50 (0 %)
+    expect(expected.baseHT).toBe(407);
+    expect(expected.frais).toBe(27.5);
+
+    const doc = await createPrestaInvoice([p.id]);
+    expect(doc.type).toBe('facture');
+    expect(doc.number).toBe('F-2026-001');
+    expect(doc.snapshot.totalHT).toBe(expected.totalHT);
+    expect(doc.snapshot.vat).toBe(expected.tva);
+    expect(doc.snapshot.totalTTC).toBe(expected.totalTTC);
+    expect(doc.snapshot.vatBreakdown).toEqual([{ rate: 21, ht: 407, vat: 85.47 }, { rate: 0, ht: 27.5, vat: 0 }]);
+    expect(doc.snapshot.extras?.map((x) => [x.label, x.qty, x.unitPrice, x.total, x.vatRate])).toEqual(expected.lignes.map((l) => [l.libellé, l.quantité, l.prixUnitaire, l.totalHT, l.tva]));
+    expect(doc.snapshot.extrasTitle).toBe('Prestations');
+    expect(doc.snapshot.subprojects).toEqual([]);
+
+    const project = await tbl('projects').get(doc.projectId);
+    expect(project?.name).toBe('Prestation technicien – Sono Plus – 12/12/2026');
+    expect(project?.clientId).toBe('c1');
+    const saved = await tbl('prestations').get(p.id);
+    expect(saved?.status).toBe('facturee');
+    expect(saved?.docId).toBe(doc.id);
+    // le document enregistré porte bien le même total
+    expect((await tbl('docs').get(doc.id))?.snapshot).toMatchObject({ totalHT: expected.totalHT, totalTTC: expected.totalTTC });
+  });
+
+  it('récap mensuel : somme des prestaTotals, libellés précédés de la presta', async () => {
+    const a = presta({ title: 'Concert', start: '2026-12-05T08:00', days: [day('2026-12-05')] });
+    const b = presta({ title: 'Salon', start: '2026-12-19T08:00', days: [day('2026-12-19'), day('2026-12-20', { hours: 10 })], expenses: [{ id: 'e2', type: 'repas', amount: 18.9 }] });
+    await tbl('prestations').bulkPut([a, b] as unknown as Row[]);
+    const sum = [a, b].map((p) => prestaTotals(p, effectiveRules(client, p), settings));
+    const doc = await createPrestaInvoice([b.id, a.id]);
+    expect(doc.snapshot.totalHT).toBe(Math.round(sum.reduce((x, s) => x + s.totalHT, 0) * 100) / 100);
+    expect(doc.snapshot.totalTTC).toBe(Math.round(sum.reduce((x, s) => x + s.totalTTC, 0) * 100) / 100);
+    expect(doc.snapshot.extras?.[0].label).toMatch(/^Concert \(05\/12\/2026\) — Forfait journée/);
+    expect((await tbl('projects').get(doc.projectId))?.name).toBe('Prestation technicien – Sono Plus – décembre 2026');
+    for (const p of [a, b]) expect((await tbl('prestations').get(p.id))?.status).toBe('facturee');
+    expect(prestaInvoiceLines([a, b], client, settings).totalHT).toBe(doc.snapshot.totalHT);
+  });
+
+  it('refuse une presta non complétée ou déjà facturée, et deux clients', async () => {
+    const a = presta({ status: 'a_completer' });
+    const b = presta({ status: 'facturee' });
+    const c = presta({ contactId: 'c2' });
+    const d = presta();
+    await tbl('prestations').bulkPut([a, b, c, d] as unknown as Row[]);
+    await expect(createPrestaInvoice([a.id])).rejects.toThrow(/pas encore complétée/);
+    await expect(createPrestaInvoice([b.id])).rejects.toThrow(/déjà facturée/);
+    await expect(createPrestaInvoice([c.id, d.id])).rejects.toThrow(/même client/);
+    expect((await tbl('docs').toArray()).length).toBe(0);
+    expect((await tbl('prestations').get(a.id))?.status).toBe('a_completer');
+  });
+
+  it('nom du projet : jour, période ou mois', () => {
+    expect(prestaInvoiceName([presta({ days: [day('2026-12-12'), day('2026-12-13')] })], client, false)).toBe('Prestation technicien – Sono Plus – 12/12/2026 au 13/12/2026');
+  });
+});
