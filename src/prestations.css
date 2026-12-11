@@ -91,3 +91,19 @@
   .presta-exp .lbl { grid-column: 1 / -1; }
   .presta-row3 { grid-template-columns: 1fr 1fr; }
 }
+
+/* préparer la facture d'un client : prestas à cocher, lignes en plus, totaux */
+.presta-pick { display: grid; gap: 6px; }
+.presta-pick-row { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; cursor: pointer; }
+.presta-pick-row input[type="checkbox"] { width: 22px; height: 22px; flex: none; }
+.presta-pick-row .presta-main { flex: 1; min-width: 0; }
+.presta-extra { display: grid; grid-template-columns: 1fr 70px 100px auto auto; gap: 6px; align-items: center; margin-bottom: 8px; }
+.presta-extra input, .presta-extra select { min-width: 0; width: 100%; }
+.presta-total { display: grid; gap: 4px; padding: 10px 12px; border-radius: 10px; background: var(--bg); }
+.presta-total div { display: flex; justify-content: space-between; }
+.presta-total div:last-child { font-size: 1.1em; }
+@media (max-width: 560px) {
+  .presta-extra { grid-template-columns: 1fr 1fr 1fr auto; }
+  .presta-extra input:first-child { grid-column: 1 / -1; }
+}
+.presta-actions.presta-actions-static { position: static; box-shadow: none; margin-top: 12px; }

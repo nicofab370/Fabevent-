@@ -24,14 +24,15 @@ self.addEventListener('notificationclick', (event) => {
   event.waitUntil((async () => {
     const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     const scope = self.registration.scope;
-    // une fenêtre de FabEvent déjà ouverte : on y va (navigate si possible, sinon changement du hash par message)
+    // une fenêtre de FabEvent déjà ouverte : on la met devant et l'appli va sur la page du rappel (message)
     for (const w of wins) {
-      if (!w.url.startsWith(scope)) continue;
+      if (!w.url.startsWith(scope) || /\/api\/|\.php/.test(w.url)) continue; // pages du serveur : pas l'appli
       try {
         await w.focus();
-        if (w.url !== url && 'navigate' in w) await w.navigate(url);
+        // l'appli change elle-même de page (hash) : fiable même si la fenêtre ne se laisse pas « naviguer »
+        w.postMessage({ type: 'fabevent-open', url });
         return;
-      } catch (e) { /* fenêtre non contrôlée : on en ouvre une nouvelle */ }
+      } catch (e) { /* fenêtre inaccessible : on en ouvre une nouvelle */ }
     }
     if (self.clients.openWindow) await self.clients.openWindow(url);
   })());

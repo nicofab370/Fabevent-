@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import AgendaInbox from '../components/AgendaInbox';
+import { syncAgenda } from '../agendaSync';
 import { Empty, Field, Modal, PageHead, useSettings } from '../components/ui';
 import { ChoiceChips, OptNum } from '../components/PrestaRulesEditor';
 import { Icon } from '../components/Icon';
@@ -9,7 +10,7 @@ import { ContactForm } from './Contacts';
 import { db } from '../db';
 import { drivingRoute } from '../geo';
 import { effectiveRules, prestaDayHours, prestaPerKm, prestasToInvoice, prestaTotals, statusAfterEnd, travelDestination, PRESTA_VAT } from '../prestations';
-import { createPrestaInvoice, prestaInvoiceLines } from '../prestaInvoice';
+import { createPrestaInvoice, EXTRA_VAT_RATES, prestaInvoiceLines, type ExtraInvoiceLine } from '../prestaInvoice';
 import type { ClientPrestaRules, Contact, PrestaDay, PrestaExpenseType, Prestation, PrestaStatus, Settings } from '../types';
 import { PRESTA_EXPENSE_LABELS, PRESTA_RATE_LABELS, PRESTA_STATUS_LABELS, PRESTA_TRAVEL_LABELS } from '../types';
 import { money, save, uid } from '../utils';
@@ -36,7 +37,6 @@ function datesBetween(a: string, b: string): string[] {
   return out.length ? out : [a];
 }
 const dayShort = (date: string) => new Date(`${date}T12:00`).toLocaleDateString('fr-BE', { weekday: 'short', day: 'numeric', month: 'short' });
-const monthName = (m: string) => new Date(`${m}-01T12:00`).toLocaleDateString('fr-BE', { month: 'long', year: 'numeric' });
 const fmtN = (n: number) => String(Math.round(n * 100) / 100).replace('.', ',');
 const time = (s: string) => (/T\d{2}:\d{2}/.test(s) ? s.slice(11, 16) : undefined);
 
@@ -91,47 +91,124 @@ function PrestaRow({ p, contact, settings }: { p: Prestation; contact?: Contact;
   );
 }
 
-function ToInvoice({ prestas, contacts, settings }: { prestas: Prestation[]; contacts: Contact[]; settings: Settings }) {
+/** Prestas complétées (pas encore facturées) d'un client, de la plus ancienne à la plus récente. */
+const readyOf = (prestas: Prestation[], contactId: string) => prestas.filter((p) => p.status === 'completee' && p.contactId === contactId).sort((a, b) => a.start.localeCompare(b.start));
+
+/**
+ * Préparer la facture d'un client : toutes ses prestas complétées sont cochées (décocher pour les facturer à part),
+ * lignes ajoutées à la main (libellé, quantité, prix HT, TVA), totaux en direct, puis « Créer la facture ».
+ */
+function InvoiceDraft({ contact, prestas, settings, onClose }: { contact: Contact; prestas: Prestation[]; settings: Settings; onClose: () => void }) {
   const nav = useNavigate();
-  const [busy, setBusy] = useState('');
-  const groups = prestasToInvoice(prestas, contacts);
-  if (!groups.length) return null;
-  const thisMonth = isoDay(new Date()).slice(0, 7);
-  const all = groups.reduce((a, g) => a + prestaInvoiceLines(g.prestas, g.contact, settings).totalTTC, 0);
-  const make = async (key: string, ids: string[], monthly: boolean) => {
-    setBusy(key);
+  const ready = readyOf(prestas, contact.id);
+  const pending = prestas.filter((p) => p.contactId === contact.id && (p.status === 'a_completer' || (p.status === 'planifiee' && statusAfterEnd(p) === 'a_completer')));
+  const [off, setOff] = useState<Set<string>>(new Set());
+  const [extras, setExtras] = useState<(ExtraInvoiceLine & { id: string })[]>([]);
+  const [busy, setBusy] = useState(false);
+  const chosen = ready.filter((p) => !off.has(p.id));
+  const t = prestaInvoiceLines(chosen, contact, settings, extras);
+  const toggle = (id: string) => setOff((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const setX = (id: string, patch: Partial<ExtraInvoiceLine>) => setExtras((xs) => xs.map((x) => (x.id === id ? { ...x, ...patch } : x)));
+  const create = async () => {
+    if (!chosen.length) { alert('Coche au moins une presta.'); return; }
+    setBusy(true);
     try {
-      const doc = await createPrestaInvoice(ids, { monthly });
-      nav('/documents/' + doc.id);
+      const doc = await createPrestaInvoice(chosen.map((p) => p.id), { extras });
+      nav('/documents/' + doc.id, { replace: true });
     } catch (e) {
       alert((e as Error).message);
-    } finally {
-      setBusy('');
+      setBusy(false);
     }
   };
   return (
-    <div className="card">
-      <h2><Icon name="receipt" />À facturer <span className="muted" style={{ fontWeight: 500, marginLeft: 'auto' }}>{money(all)} TTC</span></h2>
-      <div className="presta-groups">
-        {groups.map((g) => {
-          const t = prestaInvoiceLines(g.prestas, g.contact, settings);
-          const monthly = g.mode === 'mois';
-          return (
-            <div key={g.key} className="presta-group">
-              <div>
-                <strong>{g.contact?.company || 'Client'}</strong>
-                <div className="muted">
-                  {monthly ? `Récap ${monthName(g.month)} · ${g.prestas.length} presta${g.prestas.length > 1 ? 's' : ''}` : `${g.prestas[0].title} · ${dayShort(g.prestas[0].start.slice(0, 10))}`}
-                  {monthly && g.month === thisMonth ? ' · mois en cours' : ''}
-                </div>
-                <div><strong>{money(t.totalTTC)}</strong> <span className="muted">TTC ({money(t.totalHT)} HT)</span></div>
-              </div>
-              <button type="button" disabled={!!busy} onClick={() => void make(g.key, g.prestas.map((p) => p.id), monthly)}>{busy === g.key ? 'Création…' : 'Créer la facture'}</button>
-            </div>
-          );
-        })}
+    <Modal title={`Facture · ${contact.company || 'Client'}`} onClose={onClose}>
+      {pending.length > 0 && (
+        <p className="info" style={{ marginTop: 0 }}>
+          <Icon name="warning" /><span>{pending.length} presta{pending.length > 1 ? 's' : ''} de ce client {pending.length > 1 ? 'ne sont' : 'n\'est'} pas encore complétée{pending.length > 1 ? 's' : ''} :{' '}
+          {pending.map((p, i) => <span key={p.id}>{i ? ', ' : ''}<Link to={'/prestations/' + p.id} onClick={onClose}>{p.title || 'Prestation'} ({dayShort(p.start.slice(0, 10))})</Link></span>)}
+          . Complète-{pending.length > 1 ? 'les' : 'la'} pour {pending.length > 1 ? 'les' : 'l\''}inclure.</span>
+        </p>
+      )}
+      <h3 style={{ margin: '4px 0 8px' }}>Prestations à facturer</h3>
+      {!ready.length ? <p className="muted">Aucune presta complétée pour ce client.</p> : (
+        <div className="presta-pick">
+          {ready.map((p) => {
+            const tt = totalsOf(p, contact, settings);
+            return (
+              <label key={p.id} className="presta-pick-row">
+                <input type="checkbox" checked={!off.has(p.id)} onChange={() => toggle(p.id)} />
+                <span className="presta-main"><strong>{p.title || 'Prestation'}</strong><span className="muted" style={{ display: 'block' }}>{dayShort(p.start.slice(0, 10))}{(p.days?.length || 1) > 1 ? ` · ${p.days!.length} jours` : ''}{p.location ? ` · ${p.location}` : ''}</span></span>
+                <span className="presta-amount">{money(tt.totalHT)} <small className="muted">HT</small></span>
+              </label>
+            );
+          })}
+          {ready.length > 1 && <p className="muted" style={{ margin: '4px 0 0' }}>Décoche une presta pour la facturer à part : elle restera dans « À facturer ».</p>}
+        </div>
+      )}
+      <h3 style={{ margin: '16px 0 8px' }}>Lignes en plus</h3>
+      {extras.map((x) => (
+        <div key={x.id} className="presta-extra">
+          <input aria-label="Libellé" placeholder="Libellé (ex. location de matériel)" value={x.label} onChange={(e) => setX(x.id, { label: e.target.value })} />
+          <input aria-label="Quantité" type="number" inputMode="decimal" min={0} step="any" value={x.qty} onChange={(e) => setX(x.id, { qty: parseFloat(e.target.value) || 0 })} />
+          <input aria-label="Prix unitaire HT" type="number" inputMode="decimal" step="any" placeholder="Prix HT" value={x.price || ''} onChange={(e) => setX(x.id, { price: parseFloat(e.target.value) || 0 })} />
+          <select aria-label="TVA" value={x.vat} onChange={(e) => setX(x.id, { vat: Number(e.target.value) })}>
+            {EXTRA_VAT_RATES.map((r) => <option key={r} value={r}>{r} %</option>)}
+          </select>
+          <button type="button" className="ghost" aria-label="Retirer la ligne" onClick={() => setExtras((xs) => xs.filter((y) => y.id !== x.id))}><Icon name="trash" /></button>
+        </div>
+      ))}
+      <button type="button" className="secondary" onClick={() => setExtras((xs) => [...xs, { id: uid(), label: '', qty: 1, price: 0, vat: PRESTA_VAT }])}><Icon name="plus" />Ajouter une ligne</button>
+      <div className="presta-total" style={{ marginTop: 16 }}>
+        <div><span>Total HT</span><b>{money(t.totalHT)}</b></div>
+        <div><span>TVA</span><b>{money(t.tva)}</b></div>
+        <div><span>Total TTC</span><b>{money(t.totalTTC)}</b></div>
       </div>
-    </div>
+      <div className="presta-actions presta-actions-static">
+        <button type="button" className="presta-big" disabled={busy || !chosen.length} onClick={() => void create()}>
+          <Icon name="receipt" />{busy ? 'Création…' : `Créer la facture (${chosen.length} presta${chosen.length > 1 ? 's' : ''})`}
+        </button>
+      </div>
+    </Modal>
+  );
+}
+
+/** À facturer : une ligne par client avec toutes ses prestas complétées ; « Préparer la facture » ouvre InvoiceDraft. */
+function ToInvoice({ prestas, contacts, settings }: { prestas: Prestation[]; contacts: Contact[]; settings: Settings }) {
+  const [params, setParams] = useSearchParams();
+  const cMap = new Map(contacts.map((c) => [c.id, c]));
+  const ids = Array.from(new Set(prestas.filter((p) => p.status === 'completee' && p.contactId).map((p) => p.contactId!)));
+  const rows = ids.map((id) => ({ contact: cMap.get(id), ready: readyOf(prestas, id) })).filter((r): r is { contact: Contact; ready: Prestation[] } => !!r.contact)
+    .sort((a, b) => (a.contact.company || '').localeCompare(b.contact.company || '', 'fr'));
+  const openId = params.get('facturer');
+  const open = openId ? cMap.get(openId) : undefined;
+  const close = () => { const n = new URLSearchParams(params); n.delete('facturer'); setParams(n, { replace: true }); };
+  const show = (id: string) => { const n = new URLSearchParams(params); n.set('facturer', id); setParams(n); };
+  const all = rows.reduce((a, r) => a + prestaInvoiceLines(r.ready, r.contact, settings).totalTTC, 0);
+  return (
+    <>
+      {rows.length > 0 && (
+        <div className="card">
+          <h2><Icon name="receipt" />À facturer <span className="muted" style={{ fontWeight: 500, marginLeft: 'auto' }}>{money(all)} TTC</span></h2>
+          <div className="presta-groups">
+            {rows.map((r) => {
+              const t = prestaInvoiceLines(r.ready, r.contact, settings);
+              const first = r.ready[0].start.slice(0, 10), last = r.ready[r.ready.length - 1].start.slice(0, 10);
+              return (
+                <div key={r.contact.id} className="presta-group">
+                  <div>
+                    <strong>{r.contact.company || 'Client'}</strong>
+                    <div className="muted">{r.ready.length} presta{r.ready.length > 1 ? 's' : ''} · {first === last ? dayShort(first) : `${dayShort(first)} → ${dayShort(last)}`}</div>
+                    <div><strong>{money(t.totalTTC)}</strong> <span className="muted">TTC ({money(t.totalHT)} HT)</span></div>
+                  </div>
+                  <button type="button" onClick={() => show(r.contact.id)}>Préparer la facture</button>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+      {open && <InvoiceDraft key={open.id} contact={open} prestas={prestas} settings={settings} onClose={close} />}
+    </>
   );
 }
 
@@ -198,7 +275,29 @@ function PrestaList() {
   const contacts = useLiveQuery(() => db.contacts.toArray(), []) || [];
   const settings = useSettings();
   const [adding, setAdding] = useState(false);
+  const nav = useNavigate();
   useAutoStatus(prestas);
+  // lien d'un rappel pour un événement d'agenda pas encore importé (#/prestations?agenda=<uid>) :
+  // on lit l'agenda si besoin, puis on ouvre directement le formulaire de ce job
+  const agendaUid = params.get('agenda');
+  const [agendaMsg, setAgendaMsg] = useState('');
+  useEffect(() => {
+    if (!agendaUid) return;
+    let alive = true;
+    void (async () => {
+      const find = () => db.prestations.where('agendaUid').equals(agendaUid).first();
+      let found = await find();
+      if (!found) {
+        setAgendaMsg('Lecture de ton agenda…');
+        try { await syncAgenda(); } catch { /* agenda injoignable : message ci-dessous */ }
+        found = await find();
+      }
+      if (!alive) return;
+      if (found) nav('/prestations/' + found.id, { replace: true });
+      else setAgendaMsg('Ce job n\'est plus dans ton agenda (supprimé ou déplacé ?).');
+    })();
+    return () => { alive = false; };
+  }, [agendaUid]); // eslint-disable-line react-hooks/exhaustive-deps
   const all = prestas || [];
   const cMap = new Map(contacts.map((c) => [c.id, c]));
   const count = (s: PrestaStatus) => all.filter((p) => p.status === s).length;
@@ -212,6 +311,7 @@ function PrestaList() {
       <PageHead title="Mes prestations" subtitle="Mes jobs de technicien pour d'autres sociétés">
         <button type="button" onClick={() => setAdding(true)}><Icon name="plus" />Presta</button>
       </PageHead>
+      {agendaUid && agendaMsg && <p className="info">{agendaMsg}</p>}
       <AgendaInbox />
       {todo > 0 && filter !== 'a_completer' && (
         <button type="button" className="info presta-item todo" style={{ marginBottom: 12 }} onClick={() => setParams({ filtre: 'a_completer' })}>
@@ -292,8 +392,12 @@ function PrestaForm({ id }: { id: string }) {
   const [newClient, setNewClient] = useState(false);
   const [focusExp, setFocusExp] = useState('');
   useEffect(() => { if (stored && (!p || p.id !== stored.id)) setP(withDays(stored)); }, [stored]); // eslint-disable-line react-hooks/exhaustive-deps
+  // ouverte depuis un mail ou une notification sur un autre appareil : la presta peut arriver par la synchro
+  // quelques secondes après ; on attend avant d'afficher « introuvable »
+  const [waited, setWaited] = useState(false);
+  useEffect(() => { const h = setTimeout(() => setWaited(true), 8000); return () => clearTimeout(h); }, [id]);
 
-  if (stored === undefined) return <p className="muted">Chargement…</p>;
+  if (stored === undefined || (stored === null && !waited)) return <p className="muted">Chargement…</p>;
   if (stored === null) return <Empty>Presta introuvable. <Link to="/prestations">Retour à mes prestations</Link></Empty>;
   if (!p) return <p className="muted">Chargement…</p>;
 
@@ -365,10 +469,8 @@ function PrestaForm({ id }: { id: string }) {
     setBusy(true);
     try {
       await persist(invoiced ? 'facturee' : 'completee');
-      if (invoice && !invoiced) {
-        const doc = await createPrestaInvoice([p.id], { monthly: false });
-        return nav('/documents/' + doc.id);
-      }
+      // facture : toutes les prestas complétées de ce client sont proposées (décocher pour séparer)
+      if (invoice && !invoiced) return nav('/prestations?filtre=completee&facturer=' + encodeURIComponent(p.contactId!));
       nav('/prestations?filtre=' + (invoiced ? 'facturee' : 'completee'));
     } catch (e) {
       alert((e as Error).message);
@@ -501,7 +603,7 @@ function PrestaForm({ id }: { id: string }) {
 
       <div className="presta-actions">
         <button type="button" className="presta-big" disabled={busy} onClick={() => void finish(false)}><Icon name="check" />Enregistrer</button>
-        {!invoiced && rules.billing === 'presta' && p.contactId && (
+        {!invoiced && p.contactId && (
           <button type="button" className="secondary presta-big" disabled={busy} onClick={() => void finish(true)}><Icon name="receipt" />Enregistrer et faire la facture</button>
         )}
         {invoiced && p.docId && <Link className="btn secondary presta-big" to={'/documents/' + p.docId}>Voir la facture</Link>}

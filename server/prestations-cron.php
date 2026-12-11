@@ -13,7 +13,7 @@
  *  - événements de l'agenda (Settings.presta.agendaUrl, lu avec _agenda.php) terminés depuis moins de 3 jours et pas
  *    encore importés (UID inconnu, y compris des prestas « ignoree ») ;
  * → un rappel UNIQUE : email (Settings.presta.reminderEmail, sinon notifEmail) avec le lien direct vers le formulaire
- *   (<adresse de FabEvent>/#/prestations/<id>, ou #/prestations pour un événement pas encore importé), et notification
+ *   (<adresse de FabEvent>/#/prestations/<id>, ou #/prestations?agenda=<uid> pour un événement pas encore importé), et notification
  *   push sur tous les appareils abonnés (Settings.presta.pushSubscriptions).
  *  - relance unique le lendemain de la fin à 9 h (heure de Bruxelles) si la presta n'est toujours pas complétée.
  *
@@ -162,9 +162,10 @@ foreach (array_keys(fe_all_bases()) as $ws) {
                     if ($end === null || $end > $now || $now - $end > PC_WINDOW) continue;
                     $title = trim((string)($e['title'] ?? '')) ?: 'Événement';
                     $date = pc_date((string)($e['start'] ?? $endS));
-                    $link = $app . '#/prestations';
+                    // l'appli importe l'événement à l'ouverture du lien puis ouvre directement son formulaire
+                    $link = $app . '#/prestations?agenda=' . rawurlencode($uid);
                     $items[] = ['agenda:' . $uid, [], "Était-ce une presta ? $title – $date",
-                        "« $title » ($date) dans ton agenda est terminé.\nÉtait-ce une presta ? Ouvre FabEvent pour la trier et la remplir :\n$link\n", $link, 'agenda:' . $uid];
+                        "« $title » ($date) dans ton agenda est terminé.\nÉtait-ce une presta ? Remplis-la directement ici :\n$link\n", $link, 'agenda:' . $uid];
                 }
             }
         } catch (Throwable $e) {
