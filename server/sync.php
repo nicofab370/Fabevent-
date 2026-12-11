@@ -31,7 +31,7 @@ function out(int $status, array $data): void { fe_json($status, $data); }
 const TABLES = ['contacts', 'categories', 'equipment', 'projects', 'subprojects', 'lines', 'people', 'crew', 'vehicles',
     'vehicleAssignments', 'docs', 'settings', 'units', 'repairs', 'inspections', 'subrentals', 'costs', 'unavailability',
     'files', 'transfers', 'appointments', 'checklists', 'crewRequests', 'users',
-    'notifications', 'mails', 'purchaseOrders', 'tasks', 'plans', 'ownerBlocks', 'ownerPortals'];
+    'notifications', 'mails', 'purchaseOrders', 'tasks', 'plans', 'ownerBlocks', 'ownerPortals', 'prestations'];
 
 function ws_of($v): string {
     $w = fe_ws($v);
@@ -72,7 +72,7 @@ $GEN = base_gen($WSR);
 
 /** secrets d'un compte : jamais envoyés aux autres appareils, jamais modifiés par quelqu'un d'autre que son titulaire */
 /** tables réservées à l'administrateur (le magasinier les lit mais ne les écrit pas) */
-const ADMIN_ONLY = ['docs', 'costs', 'purchaseOrders', 'ownerPortals', 'people', 'crewRequests'];
+const ADMIN_ONLY = ['docs', 'costs', 'purchaseOrders', 'ownerPortals', 'people', 'crewRequests', 'prestations'];
 /** réglages que le magasinier peut changer (numérotation, étiquettes) ; tout le reste garde la version enregistrée */
 const STAFF_SETTINGS = ['counters', 'labelTemplates', 'labelDefault', 'labelHidden', 'qrLink'];
 const USER_SECRETS = ['passHash', 'salt', 'totpSecret', 'totpOn'];

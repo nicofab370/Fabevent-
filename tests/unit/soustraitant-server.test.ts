@@ -72,8 +72,9 @@ describe.skipIf(!hasPhp)('sous-traitant : ses jobs seulement, sans prix ni infos
       rec('costs', { id: 'k1', projectId: 'p-job', amount: 999 }),
       rec('mails', { id: 'in-1', projectId: 'p-job', incoming: true, subject: 'Négociation', text: 'secret', to: [], ok: true }),
       rec('files', { id: 'f1', projectId: 'p-job', name: 'contrat.pdf' }),
+      rec('prestations', { id: 'pr1', contactId: 'c-client', title: 'Presta freelance', start: soon + 'T08:00', end: soon + 'T18:00', days: [], status: 'planifiee', source: 'manuel', freeAmount: 650 }),
     ] }, '&ws=societe');
-    expect(r.json.applied).toBe(24);
+    expect(r.json.applied).toBe(25);
     const log = await sub.req('auth.php', 'login', { ws: 'societe', email: 'tom@exemple.org', password: 'motdepasse-tom' });
     expect(log.status).toBe(200);
     const pull = await sub.req('sync.php', 'pull', undefined, '&ws=societe&since=0');
@@ -107,7 +108,7 @@ describe.skipIf(!hasPhp)('sous-traitant : ses jobs seulement, sans prix ni infos
       expect(all, secret).not.toContain(secret);
     for (const k of ['rate', 'cost', 'dailyRate', 'costRate', 'dailyPrice', 'purchasePrice', 'discount', 'privateNotes', 'clientId', 'iban', 'vatNumber'])
       expect(all, k).not.toMatch(new RegExp(`"${k}":(?!0[,}])`));
-    for (const t of ['docs', 'costs', 'mails', 'files', 'purchaseOrders', 'notifications']) expect(view[t], t).toBeUndefined();
+    for (const t of ['docs', 'costs', 'mails', 'files', 'purchaseOrders', 'notifications', 'prestations']) expect(view[t], t).toBeUndefined();
   });
 
   it('ne peut rien écrire d’autre que sa fiche, ni demander de numéro, ni lire la boîte des mails', async () => {
