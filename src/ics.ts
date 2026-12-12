@@ -45,7 +45,8 @@ function parseLine(line: string): Prop | null {
   for (; i < line.length; i++) {
     const c = line[i];
     if (c === '"') inQ = !inQ;
-    else if (c === ':' && !inQ) { colon = i; break; }
+    // « TZID=tzone://Microsoft/Utc » sans guillemets (Outlook) : ce « : » fait partie du paramètre
+    else if (c === ':' && !inQ && line.slice(i + 1, i + 3) !== '//') { colon = i; break; }
   }
   if (colon < 0) return null;
   const head = line.slice(0, colon), value = line.slice(colon + 1);
@@ -115,13 +116,62 @@ function addDays(w: Wall, n: number): Wall {
 /** jour de la semaine, 0 = lundi */
 const weekday = (w: Wall) => (new Date(Date.UTC(w.y, w.mo - 1, w.d)).getUTCDay() + 6) % 7;
 
+/** fuseaux décrits dans le fichier (VTIMEZONE) et fuseau par défaut (X-WR-TIMEZONE), le temps d'un parseIcs */
+let fileZones = new Map<string, string>();
+let fileDefault = AGENDA_TZ;
+
+/** décalage « +0100 » / « -0430 » → minutes */
+const offsetMin = (v: string | undefined): number | undefined => {
+  const m = /^([+-])(\d{2})(\d{2})/.exec((v || '').trim());
+  return m ? (m[1] === '-' ? -1 : 1) * (+m[2] * 60 + +m[3]) : undefined;
+};
+
+/**
+ * Fuseau IANA équivalent à un VTIMEZONE d'après ses décalages (heure d'hiver / d'été) : Outlook nomme parfois ses
+ * fuseaux « Customized Time Zone » ou « (UTC+01:00) Bruxelles, … », que le navigateur ne connaît pas.
+ */
+export function zoneFromOffsets(std: number | undefined, dst: number | undefined): string | undefined {
+  if (std == null) return undefined;
+  const known: Record<string, string> = { '60/120': 'Europe/Brussels', '0/60': 'Europe/London', '0/': 'UTC', '0/0': 'UTC', '120/180': 'Europe/Helsinki', '-300/-240': 'America/New_York', '-480/-420': 'America/Los_Angeles' };
+  const k = `${std}/${dst ?? ''}`;
+  if (known[k]) return known[k];
+  // sans heure d'été et heure ronde : Etc/GMT (signe inversé)
+  if ((dst == null || dst === std) && std % 60 === 0) return std === 0 ? 'UTC' : `Etc/GMT${std > 0 ? '-' : '+'}${Math.abs(std / 60)}`;
+  return undefined;
+}
+
+/** VTIMEZONE du fichier : TZID → fuseau IANA */
+function readZones(lines: string[]): Map<string, string> {
+  const out = new Map<string, string>();
+  let tzid: string | undefined, part: 'STANDARD' | 'DAYLIGHT' | undefined, std: number | undefined, dst: number | undefined, inTz = false;
+  for (const l of lines) {
+    if (l === 'BEGIN:VTIMEZONE') { inTz = true; tzid = undefined; std = dst = undefined; continue; }
+    if (!inTz) continue;
+    if (l === 'END:VTIMEZONE') { inTz = false; const z = zoneFromOffsets(std, dst); if (tzid && z) out.set(tzid.toLowerCase(), z); continue; }
+    if (l === 'BEGIN:STANDARD' || l === 'BEGIN:DAYLIGHT') { part = l.slice(6) as 'STANDARD' | 'DAYLIGHT'; continue; }
+    if (l.startsWith('END:')) { part = undefined; continue; }
+    const m = /^([A-Z-]+)(?:;[^:]*)?:(.*)$/.exec(l);
+    if (!m) continue;
+    if (m[1] === 'TZID' && !part) tzid = m[2].replace(/^"|"$/g, '').replace(/^\/+/, '').trim();
+    if (m[1] === 'TZOFFSETTO') { const o = offsetMin(m[2]); if (part === 'DAYLIGHT') dst = o; else if (part === 'STANDARD' && std == null) std = o; }
+  }
+  return out;
+}
+
 function resolveZone(tzid: string | undefined): string {
-  if (!tzid) return AGENDA_TZ;
-  const z = tzid.replace(/^\/+/, '').trim();
+  if (!tzid) return fileDefault;
+  const z = tzid.replace(/^"|"$/g, '').replace(/^\/+/, '').trim();
   const win = WINDOWS_TZ[z.toLowerCase()];
   if (win) return win;
-  if (/^(utc|gmt|z)$/i.test(z)) return 'UTC';
-  return zoneOk(z) ? z : AGENDA_TZ;
+  if (/^(utc|gmt|z)$/i.test(z) || /^tzone:\/\/microsoft\/utc$/i.test(z)) return 'UTC';
+  if (!/[\s(]/.test(z) && zoneOk(z)) return z;
+  const fromFile = fileZones.get(z.toLowerCase());
+  if (fromFile) return fromFile;
+  // « (UTC+01:00) Bruxelles, Copenhague, Madrid, Paris » : décalage du nom
+  const m = /\(UTC([+-])(\d{2}):(\d{2})\)/i.exec(z);
+  if (m) return zoneFromOffsets((m[1] === '-' ? -1 : 1) * (+m[2] * 60 + +m[3]), /brux|brus|paris|amsterdam|berlin|madrid|rome|copenh|stockholm|vienn|prague|warsaw|varsovie/i.test(z) ? (m[1] === '-' ? -1 : 1) * (+m[2] * 60 + +m[3]) + 60 : undefined) || fileDefault;
+  if (/^\(UTC\)/i.test(z)) return /dublin|lisbon|lisbonne|london|londres|edinburgh/i.test(z) ? 'Europe/London' : 'UTC';
+  return fileDefault;
 }
 
 /** « 20261212 », « 20261212T080000 », « 20261212T070000Z » (+ TZID / VALUE=DATE) → IcsTime, ou null */
@@ -152,8 +202,11 @@ interface RawEvent {
   rrule?: string; exdates: IcsTime[]; recurrenceId?: IcsTime; stamp: string;
 }
 
+/** lignes du fichier, lignes repliées recollées */
+const unfoldLines = (ics: string) => ics.replace(/\r\n|\r/g, '\n').replace(/\n[ \t]/g, '').split('\n');
+
 function rawEvents(ics: string): RawEvent[] {
-  const lines = ics.replace(/\r\n|\r/g, '\n').replace(/\n[ \t]/g, '').split('\n');
+  const lines = unfoldLines(ics);
   const out: RawEvent[] = [];
   let ev: (RawEvent & { lm?: string; ds?: string; seq?: string }) | null = null;
   let sub = 0; // composants imbriqués (VALARM)
@@ -170,7 +223,8 @@ function rawEvents(ics: string): RawEvent[] {
       if (!ev) continue;
       if (sub > 0) { sub--; continue; }
       if (p.value.toUpperCase() === 'VEVENT') {
-        ev.stamp = `${ev.lm || ev.ds || ''}#${ev.seq || '0'}`;
+        // « ;tz2 » : lecture des fuseaux corrigée — les jobs déjà importés sont relus une fois avec la bonne heure
+        ev.stamp = `${ev.lm || ev.ds || ''}#${ev.seq || '0'};tz2`;
         delete ev.lm; delete ev.ds; delete ev.seq;
         out.push(ev);
         ev = null;
@@ -305,6 +359,12 @@ function finish(ev: RawEvent, start: IcsTime, uid: string, from: number, to: num
 export function parseIcs(ics: string, fromMs?: number | null, toMsLimit?: number | null): AgendaEvent[] {
   const from = fromMs ?? -Infinity;
   const to = toMsLimit ?? Infinity;
+  // fuseaux du fichier, avant de lire les dates des événements
+  const lines = unfoldLines(ics);
+  fileZones = readZones(lines);
+  const wr = /^X-WR-TIMEZONE(?:;[^:]*)?:(.+)$/m.exec(lines.join('\n'))?.[1]?.trim();
+  fileDefault = AGENDA_TZ;
+  fileDefault = wr ? resolveZone(wr) : AGENDA_TZ;
   const raw = rawEvents(ics).filter((e) => e.start);
   // occurrences modifiées : par UID puis date de l'occurrence d'origine
   const overrides = new Map<string, Map<string, RawEvent>>();

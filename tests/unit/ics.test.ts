@@ -17,7 +17,7 @@ describe('parseIcs', () => {
     ]));
     expect(e).toEqual({
       uid: 'a@google.com', title: 'Montage scène, son ; lumière', location: 'Rue de la Loi 16\n1000 Bruxelles',
-      description: 'Contact : Jean\\Paul', start: '2026-12-12T08:00', end: '2026-12-12T18:00', allDay: false, stamp: '20261201T100000Z#2',
+      description: 'Contact : Jean\\Paul', start: '2026-12-12T08:00', end: '2026-12-12T18:00', allDay: false, stamp: '20261201T100000Z#2;tz2',
     });
   });
 

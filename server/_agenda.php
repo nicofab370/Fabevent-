@@ -15,7 +15,7 @@
  *       start / end : « AAAA-MM-JJTHH:MM », heure locale Europe/Brussels ; journée entière : end = dernier jour T23:59.
  *       Récurrences simples (DAILY / WEEKLY avec INTERVAL, COUNT, UNTIL, BYDAY ; MONTHLY / YEARLY sans BYxxx)
  *       étendues dans la fenêtre, uid « uid#AAAA-MM-JJ » ; EXDATE, RECURRENCE-ID ; STATUS:CANCELLED ignoré.
- *       stamp = LAST-MODIFIED (sinon DTSTAMP) . '#' . SEQUENCE.
+ *       stamp = LAST-MODIFIED (sinon DTSTAMP) . '#' . SEQUENCE . ';tz2'.
  */
 if (realpath((string)($_SERVER['SCRIPT_FILENAME'] ?? '')) === realpath(__FILE__)) { http_response_code(404); exit; }
 if (!function_exists('fe_public_target')) require_once __DIR__ . '/_specs.php';
@@ -88,7 +88,8 @@ function fe_ics_line(string $line): ?array {
     for ($i = 0; $i < $n; $i++) {
         $c = $line[$i];
         if ($c === '"') $inQ = !$inQ;
-        elseif ($c === ':' && !$inQ) { $colon = $i; break; }
+        // « TZID=tzone://Microsoft/Utc » sans guillemets (Outlook) : ce « : » fait partie du paramètre
+        elseif ($c === ':' && !$inQ && substr($line, $i + 1, 2) !== '//') { $colon = $i; break; }
     }
     if ($colon < 0) return null;
     $head = substr($line, 0, $colon); $value = substr($line, $colon + 1);
@@ -108,17 +109,63 @@ function fe_ics_unescape(string $v): string {
     return preg_replace_callback('/\\\\([\\\\;,nN])/', fn($m) => ($m[1] === 'n' || $m[1] === 'N') ? "\n" : $m[1], $v);
 }
 
+/** fuseaux décrits dans le fichier (VTIMEZONE, TZID en minuscules → IANA) et fuseau par défaut (X-WR-TIMEZONE) */
+$GLOBALS['fe_ics_zones'] = [];
+$GLOBALS['fe_ics_default'] = FE_AGENDA_TZ;
+
+/** « +0100 » → minutes */
+function fe_ics_offset(string $v): ?int {
+    return preg_match('/^([+-])(\d{2})(\d{2})/', trim($v), $m) ? ($m[1] === '-' ? -1 : 1) * ((int)$m[2] * 60 + (int)$m[3]) : null;
+}
+
+/** Fuseau IANA équivalent d'après les décalages hiver / été (Outlook : « Customized Time Zone », « (UTC+01:00) … »). */
+function fe_ics_zone_from_offsets(?int $std, ?int $dst): ?string {
+    if ($std === null) return null;
+    $known = ['60/120' => 'Europe/Brussels', '0/60' => 'Europe/London', '0/' => 'UTC', '0/0' => 'UTC', '120/180' => 'Europe/Helsinki', '-300/-240' => 'America/New_York', '-480/-420' => 'America/Los_Angeles'];
+    $k = $std . '/' . ($dst ?? '');
+    if (isset($known[$k])) return $known[$k];
+    if (($dst === null || $dst === $std) && $std % 60 === 0) return $std === 0 ? 'UTC' : 'Etc/GMT' . ($std > 0 ? '-' : '+') . abs(intdiv($std, 60));
+    return null;
+}
+
+/** VTIMEZONE du fichier : TZID (minuscules) → IANA */
+function fe_ics_read_zones(array $lines): array {
+    $out = []; $in = false; $tzid = null; $part = null; $std = null; $dst = null;
+    foreach ($lines as $l) {
+        if ($l === 'BEGIN:VTIMEZONE') { $in = true; $tzid = null; $std = $dst = null; continue; }
+        if (!$in) continue;
+        if ($l === 'END:VTIMEZONE') { $in = false; $z = fe_ics_zone_from_offsets($std, $dst); if ($tzid !== null && $z !== null) $out[strtolower($tzid)] = $z; continue; }
+        if ($l === 'BEGIN:STANDARD' || $l === 'BEGIN:DAYLIGHT') { $part = substr($l, 6); continue; }
+        if (str_starts_with($l, 'END:')) { $part = null; continue; }
+        if (!preg_match('/^([A-Z-]+)(?:;[^:]*)?:(.*)$/', $l, $m)) continue;
+        if ($m[1] === 'TZID' && $part === null) $tzid = trim(ltrim(trim($m[2], '"'), '/'));
+        if ($m[1] === 'TZOFFSETTO') { $o = fe_ics_offset($m[2]); if ($part === 'DAYLIGHT') $dst = $o; elseif ($part === 'STANDARD' && $std === null) $std = $o; }
+    }
+    return $out;
+}
+
 function fe_ics_zone(?string $tzid): DateTimeZone {
     static $win = ['romance standard time' => 'Europe/Paris', 'w. europe standard time' => 'Europe/Berlin', 'central europe standard time' => 'Europe/Budapest',
         'central european standard time' => 'Europe/Warsaw', 'gmt standard time' => 'Europe/London', 'utc' => 'UTC', 'coordinated universal time' => 'UTC',
         'e. europe standard time' => 'Europe/Bucharest', 'fle standard time' => 'Europe/Helsinki'];
-    if ($tzid === null || $tzid === '') return new DateTimeZone(FE_AGENDA_TZ);
-    $z = trim(ltrim($tzid, '/'));
+    $def = $GLOBALS['fe_ics_default'] ?? FE_AGENDA_TZ;
+    if ($tzid === null || $tzid === '') return new DateTimeZone($def);
+    $z = trim(ltrim(trim($tzid, '"'), '/'));
     if (isset($win[strtolower($z)])) return new DateTimeZone($win[strtolower($z)]);
-    if (preg_match('/^(utc|gmt|z)$/i', $z)) return new DateTimeZone('UTC');
+    if (preg_match('/^(utc|gmt|z)$/i', $z) || preg_match('~^tzone://microsoft/utc$~i', $z)) return new DateTimeZone('UTC');
     // seulement les fuseaux IANA (pas d'abréviation ambiguë comme « CET » acceptée par PHP)
     if (in_array($z, DateTimeZone::listIdentifiers(), true)) return new DateTimeZone($z);
-    return new DateTimeZone(FE_AGENDA_TZ);
+    $file = $GLOBALS['fe_ics_zones'][strtolower($z)] ?? null;
+    if ($file !== null) return new DateTimeZone($file);
+    // « (UTC+01:00) Bruxelles, Copenhague, Madrid, Paris »
+    if (preg_match('/\(UTC([+-])(\d{2}):(\d{2})\)/i', $z, $m)) {
+        $o = ($m[1] === '-' ? -1 : 1) * ((int)$m[2] * 60 + (int)$m[3]);
+        $eu = preg_match('/brux|brus|paris|amsterdam|berlin|madrid|rome|copenh|stockholm|vienn|prague|warsaw|varsovie/i', $z);
+        $iana = fe_ics_zone_from_offsets($o, $eu ? $o + 60 : null);
+        return new DateTimeZone($iana ?? $def);
+    }
+    if (preg_match('/^\(UTC\)/i', $z)) return new DateTimeZone(preg_match('/dublin|lisbon|lisbonne|london|londres|edinburgh/i', $z) ? 'Europe/London' : 'UTC');
+    return new DateTimeZone($def);
 }
 
 /** valeur de date ICS → ['date' => bool, 'dt' => DateTimeImmutable (heure murale dans son fuseau)] ou null */
@@ -158,7 +205,8 @@ function fe_ics_raw(string $ics): array {
             if ($ev === null) continue;
             if ($sub > 0) { $sub--; continue; }
             if (strtoupper($value) === 'VEVENT') {
-                $ev['stamp'] = ($ev['lm'] !== '' ? $ev['lm'] : $ev['ds']) . '#' . ($ev['seq'] !== '' ? $ev['seq'] : '0');
+                // « ;tz2 » : lecture des fuseaux corrigée — les jobs déjà importés sont relus une fois avec la bonne heure
+                $ev['stamp'] = ($ev['lm'] !== '' ? $ev['lm'] : $ev['ds']) . '#' . ($ev['seq'] !== '' ? $ev['seq'] : '0') . ';tz2';
                 $out[] = $ev;
                 $ev = null;
             }
@@ -282,6 +330,11 @@ function fe_ics_finish(array $ev, array $start, string $uid, ?int $from, ?int $t
 }
 
 function fe_ics_parse(string $ics, ?int $fromTs = null, ?int $toTs = null): array {
+    // fuseaux du fichier, avant de lire les dates des événements
+    $lines = explode("\n", preg_replace('/\n[ \t]/', '', preg_replace('/\r\n|\r/', "\n", $ics)));
+    $GLOBALS['fe_ics_zones'] = fe_ics_read_zones($lines);
+    $GLOBALS['fe_ics_default'] = FE_AGENDA_TZ;
+    foreach ($lines as $l) if (preg_match('/^X-WR-TIMEZONE(?:;[^:]*)?:(.+)$/', $l, $m)) { $GLOBALS['fe_ics_default'] = fe_ics_zone(trim($m[1]))->getName(); break; }
     $raw = array_values(array_filter(fe_ics_raw($ics), fn($e) => isset($e['start'])));
     $overrides = [];
     foreach ($raw as $e) if (isset($e['rid'])) $overrides[$e['uid']][fe_ics_key($e['rid'])] = $e;
