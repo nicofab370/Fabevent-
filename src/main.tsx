@@ -82,7 +82,11 @@ new MutationObserver(() => {
       if (t.closest('.doc') || t.closest('.lab') || t.closest('.pdf-root')) continue;
       // le matériel d'un projet a sa propre mise en page compacte (2 lignes par article)
       if (t.classList.contains('eq-table')) continue;
-      if (!t.querySelector('thead th')) continue;
+      // sans titres de colonnes : en fiches seulement s'il ne tient pas dans la largeur (téléphone)
+      if (!t.querySelector('thead th')) {
+        if (!t.classList.contains('cards-sm') && innerWidth <= 640 && t.scrollWidth > t.clientWidth + 2) t.classList.add('cards-sm');
+        continue;
+      }
       t.classList.add('cards-sm');
       const heads = Array.from(t.querySelectorAll('thead th')).map((th) => th.textContent?.trim() || '');
       for (const tr of t.querySelectorAll('tbody tr')) {

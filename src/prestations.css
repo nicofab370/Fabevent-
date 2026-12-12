@@ -19,7 +19,7 @@
 .presta-details .form { gap: 12px; }
 
 /* liste */
-.presta-filters { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px; margin-bottom: 12px; scrollbar-width: none; }
+.presta-filters { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
 .presta-filters::-webkit-scrollbar { display: none; }
 .presta-filters button { flex: none; background: var(--panel); color: var(--text); border: 1px solid var(--border-strong); border-radius: 999px; padding: 7px 14px; font-weight: 550; }
 .presta-filters button:hover { background: var(--hover); }
@@ -30,7 +30,7 @@
 .presta-list { display: grid; gap: 8px; }
 .presta-item { display: flex; gap: 12px; align-items: center; width: 100%; text-align: left; background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 14px; box-shadow: var(--shadow-xs); font-weight: 400; }
 .presta-item:hover { background: var(--hover); border-color: color-mix(in srgb, var(--accent) 40%, var(--border)); }
-.presta-row-wrap { display: flex; gap: 4px; align-items: stretch; }
+.presta-row-wrap { min-width: 0; display: flex; gap: 4px; align-items: stretch; }
 .presta-row-wrap .presta-item { flex: 1; min-width: 0; }
 .presta-row-del { flex: none; width: 44px; padding: 0; color: var(--muted); }
 .presta-item.todo { border-left: 4px solid var(--warn-strong); }
@@ -57,9 +57,11 @@
 .presta-form .card h2 { font-size: 15px; margin: 0 0 10px; }
 .presta-form input, .presta-form select, .presta-form textarea { font-size: 16px; min-height: 44px; }
 .presta-form textarea { min-height: 64px; }
-.presta-stack { display: grid; gap: 10px; }
-.presta-row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.presta-row3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; }
+.presta-stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.presta-stack > *, .presta-row2 > *, .presta-row3 > * { min-width: 0; }
+.presta-row2 input, .presta-row3 input { min-width: 0; width: 100%; }
+.presta-row2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+.presta-row3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
 .presta-day { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 10px; display: grid; gap: 10px; background: var(--soft); }
 .presta-day-head { display: flex; gap: 8px; align-items: center; }
 .presta-day-head input { flex: 1; }
@@ -78,6 +80,8 @@
 .presta-recap table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
 .presta-recap td { padding: 6px 0; border-bottom: 1px solid var(--border); vertical-align: top; }
 .presta-recap td.n { text-align: right; white-space: nowrap; padding-left: 10px; }
+.presta-recap td.presta-recap-x { width: 36px; padding: 0 0 0 4px; text-align: right; }
+.presta-recap-x button { min-height: 32px; padding: 4px 6px; color: var(--muted); }
 .presta-recap tr.tot td { border-bottom: 0; font-weight: 600; }
 .presta-recap tr.grand td { font-size: 17px; font-weight: 700; border-top: 2px solid var(--text); }
 .presta-actions { position: sticky; bottom: 0; z-index: 5; display: grid; gap: 8px; background: var(--panel); border-top: 1px solid var(--border); padding: 10px 0 calc(10px + env(safe-area-inset-bottom)); margin-top: 8px; }
@@ -94,7 +98,7 @@
   .presta-form .card { padding: 12px; border-radius: var(--radius-sm); }
   .presta-exp { grid-template-columns: 1fr 100px 44px; }
   .presta-exp .lbl { grid-column: 1 / -1; }
-  .presta-row3 { grid-template-columns: 1fr 1fr; }
+  .presta-row3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 /* préparer la facture d'un client : prestas à cocher, lignes en plus, totaux */

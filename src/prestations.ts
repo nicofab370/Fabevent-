@@ -50,6 +50,8 @@ export interface PrestaLine {
   tva: 21 | 0;
   /** jour concerné (AAAA-MM-JJ), si la ligne porte sur un jour */
   date?: string;
+  /** frais : identifiant du frais de la presta (pour le retirer depuis le récapitulatif) */
+  ref?: string;
 }
 
 export interface PrestaTotals {
@@ -222,7 +224,7 @@ export function prestaTotals(
   for (const e of presta.expenses || []) {
     if (!e.amount) continue;
     const base = PRESTA_EXPENSE_LABELS[e.type] || 'Frais';
-    lignes.push(line({ kind: 'frais', libellé: e.label ? `${base} : ${e.label}` : base, quantité: 1, unité: 'forfait', prixUnitaire: e.amount, tva: 0, date: e.date }));
+    lignes.push(line({ kind: 'frais', libellé: e.label ? `${base} : ${e.label}` : base, quantité: 1, unité: 'forfait', prixUnitaire: e.amount, tva: 0, date: e.date, ref: e.id }));
   }
 
   const sum = (f: (l: PrestaLine) => boolean) => round2(lignes.filter(f).reduce((a, l) => a + l.totalHT, 0));
@@ -297,4 +299,43 @@ export function prestasToInvoice(prestas: Prestation[], contacts: Contact[], mon
   return [...groups.values()].sort((a, b) => a.month.localeCompare(b.month)
     || (a.contact?.company || '').localeCompare(b.contact?.company || '', 'fr')
     || a.prestas[0].start.localeCompare(b.prestas[0].start));
+}
+
+/* ---------------------------------------------------------------- lieux connus */
+
+const normPlace = (s: string | undefined) => (s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+
+/**
+ * Adresse complète d'un lieu donné par son seul nom (« La Sucrerie ») : un contact de type lieu (Lieux) dont le nom
+ * correspond, ou est contenu dans le texte saisi. Renvoie undefined si aucun lieu connu n'a d'adresse.
+ */
+export function knownPlaceAddress(location: string | undefined, contacts: Pick<Contact, 'type' | 'company' | 'address' | 'postalCode' | 'city'>[]): { name: string; address: string } | undefined {
+  const loc = normPlace(location);
+  if (loc.length < 3) return undefined;
+  let best: { name: string; address: string; len: number } | undefined;
+  for (const c of contacts) {
+    if (c.type !== 'lieu' || !c.address?.trim()) continue;
+    const name = normPlace(c.company);
+    if (name.length < 3 || !(loc === name || ` ${loc} `.includes(` ${name} `))) continue;
+    if (!best || name.length > best.len) best = { name: c.company || '', address: [c.address, [c.postalCode, c.city].filter(Boolean).join(' ')].filter(Boolean).join(', '), len: name.length };
+  }
+  return best && { name: best.name, address: best.address };
+}
+
+/** Km aller déjà connus pour ce lieu : la presta la plus récente au même lieu (hors véhicule de la boîte). */
+export function pastKm(location: string | undefined, prestas: Pick<Prestation, 'id' | 'location' | 'oneWayKm' | 'companyVehicle' | 'start'>[], exceptId?: string): { km: number; start: string } | undefined {
+  const loc = normPlace(location);
+  if (!loc) return undefined;
+  const hit = prestas
+    .filter((x) => x.id !== exceptId && !x.companyVehicle && x.oneWayKm != null && x.oneWayKm > 0 && normPlace(x.location) === loc)
+    .sort((a, b) => b.start.localeCompare(a.start))[0];
+  return hit && { km: hit.oneWayKm!, start: hit.start };
+}
+
+/** Le lieu (contact de type lieu) dont le nom correspond au texte saisi, adresse connue ou pas. */
+export function findPlace<C extends Pick<Contact, 'type' | 'company'>>(location: string | undefined, contacts: C[]): C | undefined {
+  const loc = normPlace(location);
+  if (loc.length < 3) return undefined;
+  return contacts.filter((c) => c.type === 'lieu' && normPlace(c.company).length >= 3 && (loc === normPlace(c.company) || ` ${loc} `.includes(` ${normPlace(c.company)} `)))
+    .sort((a, b) => normPlace(b.company).length - normPlace(a.company).length)[0];
 }

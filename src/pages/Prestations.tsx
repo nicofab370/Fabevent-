@@ -8,8 +8,8 @@ import { ChoiceChips, OptNum } from '../components/PrestaRulesEditor';
 import { Icon } from '../components/Icon';
 import { ContactForm } from './Contacts';
 import { db } from '../db';
-import { drivingRoute } from '../geo';
-import { effectiveRules, prestaDayHours, roundLabel, prestaPerKm, prestasToInvoice, prestaTotals, statusAfterEnd, travelDestination, PRESTA_VAT } from '../prestations';
+import { drivingRoute, parsePlace, type PlaceInfo } from '../geo';
+import { effectiveRules, prestaDayHours, roundLabel, prestaPerKm, prestasToInvoice, prestaTotals, statusAfterEnd, travelDestination, PRESTA_VAT, knownPlaceAddress, pastKm, findPlace, type PrestaLine } from '../prestations';
 import { createPrestaInvoice, EXTRA_VAT_RATES, prestaInvoiceLines, type ExtraInvoiceLine } from '../prestaInvoice';
 import type { ClientPrestaRules, Contact, PrestaDay, PrestaExpenseType, Prestation, PrestaStatus, Settings } from '../types';
 import { PRESTA_EXPENSE_LABELS, PRESTA_RATE_LABELS, PRESTA_STATUS_LABELS, PRESTA_TRAVEL_LABELS } from '../types';
@@ -424,11 +424,16 @@ function PrestaForm({ id }: { id: string }) {
   const settings = useSettings();
   const stored = useLiveQuery(async () => (await db.prestations.get(id)) ?? null, [id]);
   const contacts = useLiveQuery(() => db.contacts.toArray(), []) || [];
+  const allPrestas = useLiveQuery(() => db.prestations.toArray(), []) || [];
   const [p, setP] = useState<Prestation | null>(null);
   const [kmMsg, setKmMsg] = useState('');
   const [busy, setBusy] = useState(false);
   const [newClient, setNewClient] = useState<false | 'new' | 'edit'>(false);
   const [focusExp, setFocusExp] = useState('');
+  /** lieu inconnu à ajouter à mes lieux (proposition à vérifier) */
+  const [newPlace, setNewPlace] = useState<PlaceInfo | null>(null);
+  const [placeMsg, setPlaceMsg] = useState('');
+  const [placeAt, setPlaceAt] = useState<'lieu' | 'trajet'>('lieu');
   useEffect(() => { if (stored && (!p || p.id !== stored.id)) setP(withDays(stored)); }, [stored]); // eslint-disable-line react-hooks/exhaustive-deps
   // ouverte depuis un mail ou une notification sur un autre appareil : la presta peut arriver par la synchro
   // quelques secondes après ; on attend avant d'afficher « introuvable »
@@ -442,6 +447,9 @@ function PrestaForm({ id }: { id: string }) {
   const clients = clientsOf(contacts);
   const contact = p.contactId ? contacts.find((c) => c.id === p.contactId) : undefined;
   const rules = effectiveRules(contact, p, settings);
+  // règles sans les changements propres à cette presta (client + paramètres généraux) : valeurs proposées en gris
+  const base = effectiveRules(contact, undefined, settings);
+  const hasRules = !!contact?.prestaRules || !!settings.presta?.defaultRules;
   const totals = prestaTotals(p, rules, settings);
   const dest = travelDestination(p, rules);
   const home = settings.presta?.homeAddress?.trim();
@@ -452,8 +460,35 @@ function PrestaForm({ id }: { id: string }) {
   /** surcharge d'une règle du client pour cette presta (supprimée si identique à celle du client ou vide) */
   const setRule = <K extends keyof ClientPrestaRules>(k: K, v: ClientPrestaRules[K]) => {
     const r: ClientPrestaRules = { ...p.rules, [k]: v };
-    if (v === undefined || v === contact?.prestaRules?.[k]) delete r[k];
+    if (v === undefined || v === base[k]) delete r[k];
     upd({ rules: Object.keys(r).length ? r : undefined });
+  };
+  /**
+   * Lieu pas encore dans mes lieux : ajouté tout seul quand le texte donne nom + adresse + code postal
+   * (« Tour & Taxis - Sheds Rue Picard 3 1000 Bruxelles »), sinon proposé, complété par ce que la carte a trouvé.
+   */
+  const offerPlace = async (found?: PlaceInfo, ask = false) => {
+    const loc = p.location?.trim();
+    if (!loc || findPlace(loc, contacts)) return;
+    const t = parsePlace(loc);
+    const info: PlaceInfo = { name: t.name || (t.address ? undefined : loc), address: t.address || found?.address, postalCode: t.postalCode || found?.postalCode, city: t.city || found?.city };
+    if (!ask && t.name && t.address && t.postalCode) return addPlace(info);
+    setPlaceAt(ask ? 'lieu' : 'trajet');
+    setNewPlace(info);
+  };
+  const addPlace = async (info: PlaceInfo) => {
+    if (!info.name?.trim()) { setPlaceMsg('Donne un nom au lieu.'); return; }
+    await save(db.contacts, { type: 'lieu', company: info.name.trim(), address: info.address?.trim() || undefined, postalCode: info.postalCode?.trim() || undefined, city: info.city?.trim() || undefined });
+    setNewPlace(null);
+    setPlaceMsg(`« ${info.name.trim()} » ajouté à tes lieux.`);
+    if (placeAt === 'trajet') setKmMsg((m) => `${m} · « ${info.name!.trim()} » ajouté à tes lieux`);
+  };
+  /** Retirer une ligne calculée depuis le récapitulatif : déplacement d'un jour, forfait repas, frais. */
+  const removeLine = (l: PrestaLine): (() => void) | undefined => {
+    if (l.kind === 'trajet' && l.date) return () => upd({ days: days.map((d) => (d.date === l.date ? { ...d, trips: 0 } : d)) });
+    if (l.kind === 'repas') return () => setRule('mealAllowance', 0);
+    if (l.kind === 'frais' && l.ref) return () => upd({ expenses: (p.expenses || []).filter((x) => x.id !== l.ref) });
+    return undefined;
   };
   const setDay = (i: number, d: PrestaDay) => upd({ days: days.map((x, j) => (j === i ? d : x)) });
   const addDay = () => {
@@ -465,11 +500,15 @@ function PrestaForm({ id }: { id: string }) {
   const computeKm = async () => {
     if (!home) return setKmMsg('Renseigne ton adresse de domicile dans Paramètres › Mes prestations.');
     if (!dest.address.trim()) return setKmMsg(p.companyVehicle ? 'Adresse du dépôt inconnue : renseigne-la dans la fiche du client.' : 'Renseigne d\'abord le lieu.');
+    // simple nom de lieu (« La Sucrerie ») : l'adresse d'un lieu connu (Lieux), sinon la recherche par nom
+    const known = p.companyVehicle ? undefined : knownPlaceAddress(dest.address, contacts);
     setKmMsg('Calcul en cours…');
     try {
-      const r = await drivingRoute(home, dest.address);
+      const r = await drivingRoute(home, known?.address || dest.address);
+      if (known) r.approx = `${known.name} : ${known.address}`;
+      else if (!p.companyVehicle) void offerPlace(r.to);
       if (p.companyVehicle) setRule('depotKm', r.km); else upd({ oneWayKm: r.km, kmManual: undefined });
-      setKmMsg(`${r.km} km aller${r.estimated ? ' (estimation)' : ''} · ${r.minutes} min`);
+      setKmMsg(`${r.km} km aller${r.estimated ? ' (estimation)' : ''} · ${r.minutes} min${r.approx ? ` · calculé vers « ${r.approx} » : vérifie les km` : ''}`);
     } catch (e) {
       setKmMsg('Calcul impossible : ' + (e as Error).message);
     }
@@ -492,6 +531,9 @@ function PrestaForm({ id }: { id: string }) {
   };
   const persist = async (status: PrestaStatus) => {
     const n = normalized();
+    // lieu complet (nom + adresse) pas encore connu : ajouté à mes lieux
+    const t = parsePlace(n.location);
+    if (t.name && t.address && t.postalCode && !findPlace(n.location, contacts)) await addPlace(t);
     const done = status === 'completee';
     // enregistré par moi : ce n'est plus un job automatique de l'agenda (il ne suit plus l'agenda, n'est plus « à vérifier »)
     return save(db.prestations, { ...n, status, agendaAuto: undefined, completedAt: done ? new Date().toISOString() : n.completedAt });
@@ -556,7 +598,34 @@ function PrestaForm({ id }: { id: string }) {
             <button type="button" className="secondary" onClick={() => setNewClient('new')} aria-label="Nouveau client" title="Nouveau client"><Icon name="plus" /></button>
           </div>
         </Field>
-        <Field label="Lieu"><input value={p.location || ''} onChange={(e) => upd({ location: e.target.value || undefined, ...(p.kmManual ? {} : { oneWayKm: undefined }) })} placeholder="Adresse du lieu" /></Field>
+        <Field label="Lieu">
+          <input value={p.location || ''} list="presta-lieux" onChange={(e) => upd({ location: e.target.value || undefined, ...(p.kmManual ? {} : { oneWayKm: undefined }) })}
+            onBlur={() => { if (p.oneWayKm == null) { const past = pastKm(p.location, allPrestas, p.id); if (past) { upd({ oneWayKm: past.km }); setKmMsg(`${past.km} km aller, repris de ta presta du ${new Date(past.start.slice(0, 10) + 'T12:00').toLocaleDateString('fr-BE')} au même lieu`); } } }}
+            placeholder="Adresse ou nom du lieu (ex. La Sucrerie)" />
+          {p.location?.trim() && !findPlace(p.location, contacts) && !newPlace && (
+            <button type="button" className="link-btn" style={{ alignSelf: 'flex-start', marginTop: 4 }} onClick={() => void offerPlace(undefined, true)}>Lieu inconnu : l'ajouter à mes lieux</button>
+          )}
+          {placeMsg && <span className="muted" style={{ fontWeight: 400 }}>{placeMsg}</span>}
+          <datalist id="presta-lieux">
+            {[...new Set([...contacts.filter((c) => c.type === 'lieu' && c.company).map((c) => c.company!), ...allPrestas.map((x) => x.location || '').filter(Boolean)])].slice(0, 200).map((v) => <option key={v} value={v} />)}
+          </datalist>
+        </Field>
+        {newPlace && placeAt === 'lieu' && (
+          <div className="presta-day presta-stack">
+            <strong>Ajouter ce lieu à mes lieux ?</strong>
+            <span className="muted">Vérifie ce que FabEvent a trouvé : la prochaine fois, le nom suffira.</span>
+            <Field label="Nom du lieu"><input value={newPlace.name || ''} onChange={(e) => setNewPlace({ ...newPlace, name: e.target.value })} placeholder="ex. La Sucrerie" /></Field>
+            <Field label="Rue et numéro"><input value={newPlace.address || ''} onChange={(e) => setNewPlace({ ...newPlace, address: e.target.value })} /></Field>
+            <div className="presta-row2">
+              <Field label="Code postal"><input value={newPlace.postalCode || ''} inputMode="numeric" onChange={(e) => setNewPlace({ ...newPlace, postalCode: e.target.value })} /></Field>
+              <Field label="Ville"><input value={newPlace.city || ''} onChange={(e) => setNewPlace({ ...newPlace, city: e.target.value })} /></Field>
+            </div>
+            <div className="presta-row2">
+              <button type="button" onClick={() => void addPlace(newPlace)}><Icon name="plus" />Ajouter</button>
+              <button type="button" className="secondary" onClick={() => setNewPlace(null)}>Non merci</button>
+            </div>
+          </div>
+        )}
         <Field label="Titre"><input value={p.title} onChange={(e) => upd({ title: e.target.value })} /></Field>
       </div>
 
@@ -573,17 +642,21 @@ function PrestaForm({ id }: { id: string }) {
         <h2>Tarif</h2>
         <ChoiceChips label="Mode de tarif" value={rules.rateMode} options={PRESTA_RATE_LABELS} onChange={(k) => setRule('rateMode', k)} />
         {rules.rateMode === 'forfait' && <>
-          <Field label="Forfait journée (€ HT)"><OptNum value={p.rules?.dayRate} onChange={(n) => setRule('dayRate', n)} placeholder={contact?.prestaRules?.dayRate != null ? fmtN(contact.prestaRules.dayRate) : 'à définir'} /></Field>
+          <Field label="Forfait journée (€ HT)"><OptNum value={p.rules?.dayRate} onChange={(n) => setRule('dayRate', n)} placeholder={base.dayRate != null ? fmtN(base.dayRate) : 'à définir'} /></Field>
           <span className="muted">{fmtN(rules.dayHours)} h comprises par jour{totals.heuresSup > 0 ? ` · ${fmtN(totals.heuresSup)} h sup.` : ''}</span>
         </>}
-        {rules.rateMode === 'horaire' && <Field label="Taux horaire (€ HT)"><OptNum value={p.rules?.hourlyRate} onChange={(n) => setRule('hourlyRate', n)} placeholder={contact?.prestaRules?.hourlyRate != null ? fmtN(contact.prestaRules.hourlyRate) : 'à définir'} /></Field>}
+        {rules.rateMode === 'horaire' && <Field label="Taux horaire (€ HT)"><OptNum value={p.rules?.hourlyRate} onChange={(n) => setRule('hourlyRate', n)} placeholder={base.hourlyRate != null ? fmtN(base.hourlyRate) : 'à définir'} /></Field>}
         {rules.rateMode === 'libre' && <Field label="Montant de la presta (€ HT)"><OptNum value={p.freeAmount} onChange={(n) => upd({ freeAmount: n })} placeholder="ex. 450" /></Field>}
-        {!contact?.prestaRules && p.contactId && <span className="muted">Ce client n'a pas encore de règles : complète sa fiche (Contacts › Mes prestations) pour ne plus rien saisir.</span>}
+        {!hasRules && p.contactId && <span className="muted">Aucune règle de tarif : remplis tes paramètres généraux (Paramètres › Mes prestations) ou la fiche de ce client pour ne plus rien saisir.</span>}
       </div>
 
       <div className="card presta-stack">
         <h2>Trajet</h2>
-        {!travelOn ? <span className="muted">{PRESTA_TRAVEL_LABELS.aucun} chez ce client.</span> : <>
+        {!travelOn ? (
+          p.rules?.travel === 'aucun' && base.travel !== 'aucun'
+            ? <span className="muted">Pas de déplacement facturé pour cette presta. <button type="button" className="link-btn" onClick={() => setRule('travel', undefined)}>Remettre le déplacement</button></span>
+            : <span className="muted">{PRESTA_TRAVEL_LABELS.aucun} chez ce client.</span>
+        ) : <>
           <label className="presta-check">
             <input type="checkbox" checked={!!p.companyVehicle} onChange={(e) => { upd({ companyVehicle: e.target.checked || undefined }); setKmMsg(''); }} />
             <span>J'ai conduit un véhicule de la boîte (trajet jusqu'au dépôt)</span>
@@ -595,9 +668,26 @@ function PrestaForm({ id }: { id: string }) {
             </div>
             {kmMsg && <span className="muted" style={{ fontWeight: 400 }}>{kmMsg}</span>}
           </Field>
+        {newPlace && placeAt === 'trajet' && (
+          <div className="presta-day presta-stack">
+            <strong>Ajouter ce lieu à mes lieux ?</strong>
+            <span className="muted">Vérifie ce que FabEvent a trouvé : la prochaine fois, le nom suffira.</span>
+            <Field label="Nom du lieu"><input value={newPlace.name || ''} onChange={(e) => setNewPlace({ ...newPlace, name: e.target.value })} placeholder="ex. La Sucrerie" /></Field>
+            <Field label="Rue et numéro"><input value={newPlace.address || ''} onChange={(e) => setNewPlace({ ...newPlace, address: e.target.value })} /></Field>
+            <div className="presta-row2">
+              <Field label="Code postal"><input value={newPlace.postalCode || ''} inputMode="numeric" onChange={(e) => setNewPlace({ ...newPlace, postalCode: e.target.value })} /></Field>
+              <Field label="Ville"><input value={newPlace.city || ''} onChange={(e) => setNewPlace({ ...newPlace, city: e.target.value })} /></Field>
+            </div>
+            <div className="presta-row2">
+              <button type="button" onClick={() => void addPlace(newPlace)}><Icon name="plus" />Ajouter</button>
+              <button type="button" className="secondary" onClick={() => setNewPlace(null)}>Non merci</button>
+            </div>
+          </div>
+        )}
           <span className="muted">
             {PRESTA_TRAVEL_LABELS[rules.travel]}{rules.travel === 'franchise' ? ` (${fmtN(rules.freeKm)} km)` : ''} · {fmtN(totals.km)} km facturés × {fmtN(prestaPerKm(rules, settings))} € = {money(totals.trajetHT)}
           </span>
+          <button type="button" className="secondary" onClick={() => setRule('travel', 'aucun')}><Icon name="trash" />Ne pas facturer de déplacement</button>
         </>}
       </div>
 
@@ -608,7 +698,8 @@ function PrestaForm({ id }: { id: string }) {
             <button key={t} type="button" className="secondary" onClick={() => addExpense(t)}><Icon name="plus" />{t === 'autre' ? 'Autre' : PRESTA_EXPENSE_LABELS[t]}</button>
           ))}
         </div>
-        {(rules.mealAllowance || 0) > 0 && <span className="muted">Le forfait repas du client ({money(rules.mealAllowance || 0)} / jour) est déjà compté : n'ajoute un repas que s'il est refacturé en plus.</span>}
+        {(rules.mealAllowance || 0) > 0 && <span className="muted">Le forfait repas du client ({money(rules.mealAllowance || 0)} / jour) est déjà compté : n'ajoute un repas que s'il est refacturé en plus. <button type="button" className="link-btn" onClick={() => setRule('mealAllowance', 0)}>Pas de forfait repas pour cette presta</button></span>}
+        {p.rules?.mealAllowance === 0 && (base.mealAllowance || 0) > 0 && <span className="muted">Forfait repas retiré pour cette presta. <button type="button" className="link-btn" onClick={() => setRule('mealAllowance', undefined)}>Le remettre</button></span>}
         {(p.expenses || []).map((e) => (
           <div key={e.id} className="presta-exp">
             <span className="lbl">{e.type === 'autre' ? 'Autre' : PRESTA_EXPENSE_LABELS[e.type]}</span>
@@ -626,10 +717,19 @@ function PrestaForm({ id }: { id: string }) {
         {!totals.lignes.length ? <p className="muted">Rien à facturer pour l'instant : choisis le client et son tarif.</p> : (
           <table>
             <tbody>
-              {totals.lignes.map((l, i) => <tr key={i}><td>{l.libellé}{l.tva === 0 ? <span className="muted"> · sans TVA</span> : ''}</td><td className="n">{money(l.totalHT)}</td></tr>)}
-              <tr className="tot"><td>Total HT</td><td className="n">{money(totals.totalHT)}</td></tr>
-              <tr className="tot"><td>TVA {PRESTA_VAT} % (sur {money(totals.baseHT)})</td><td className="n">{money(totals.tva)}</td></tr>
-              <tr className="grand"><td>Total TTC</td><td className="n">{money(totals.totalTTC)}</td></tr>
+              {totals.lignes.map((l, i) => {
+                const drop = removeLine(l);
+                return (
+                  <tr key={i}>
+                    <td>{l.libellé}{l.tva === 0 ? <span className="muted"> · sans TVA</span> : ''}</td>
+                    <td className="n">{money(l.totalHT)}</td>
+                    <td className="presta-recap-x">{drop && <button type="button" className="ghost" onClick={drop} aria-label={`Retirer : ${l.libellé}`} title="Retirer de la facture"><Icon name="x" /></button>}</td>
+                  </tr>
+                );
+              })}
+              <tr className="tot"><td>Total HT</td><td className="n">{money(totals.totalHT)}</td><td /></tr>
+              <tr className="tot"><td>TVA {PRESTA_VAT} % (sur {money(totals.baseHT)})</td><td className="n">{money(totals.tva)}</td><td /></tr>
+              <tr className="grand"><td>Total TTC</td><td className="n">{money(totals.totalTTC)}</td><td /></tr>
             </tbody>
           </table>
         )}

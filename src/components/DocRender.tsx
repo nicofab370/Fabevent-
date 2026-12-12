@@ -41,8 +41,8 @@ export const DOC_CSS = `
 .doc .totals tr.grand td:first-child{border-radius:7px 0 0 7px}.doc .totals tr.grand td:last-child{border-radius:0 7px 7px 0}
 .doc .foot{margin-top:30px;font-size:10.5px;color:#6b7280;border-top:1px solid var(--accent-line);padding-top:10px;white-space:pre-wrap;text-align:center}
 .doc .text{white-space:pre-wrap;margin:14px 0}.doc .mention{font-size:11.5px;font-style:italic;text-align:right;color:#4b5563}
-.doc .pay{display:flex;gap:16px;align-items:center;border:1px solid var(--accent-line);background:#fff;border-left:4px solid var(--accent);border-radius:8px;padding:12px 14px;margin-top:18px}.doc .pay svg{flex:none}
-.doc .pay .comm{font-family:ui-monospace,Menlo,monospace;font-size:15px;font-weight:700;color:var(--accent)}.doc .pre{white-space:pre-line}
+.doc .pay{display:flex;gap:16px;align-items:center;border:1px solid var(--accent-line);background:#fff;border-left:4px solid var(--accent);border-radius:8px;padding:12px 14px;margin-top:18px}.doc .pay svg{flex:none}.doc .pay>*{min-width:0}
+.doc .pay .comm{font-family:ui-monospace,Menlo,monospace;font-size:15px;font-weight:700;color:var(--accent);overflow-wrap:anywhere}.doc .pre{white-space:pre-line}
 .doc tr.opt td{color:#6b7280;font-style:italic}
 .doc td.kid{box-shadow:inset 3px 0 0 var(--accent2)}
 .doc .doc-options{border:1px dashed var(--accent-line);border-radius:8px;padding:6px 10px;margin:10px 0}
