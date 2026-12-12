@@ -2,6 +2,7 @@ import { currentWorkspace, db, getSettings } from './db';
 import type { AgendaEvent } from './ics';
 import { serverScript } from './mailer';
 import type { Contact, PrestaDay, Prestation } from './types';
+import { statusAfterEnd } from './prestations';
 import { fold, nowIso, uid, ymd } from './utils';
 
 /*
@@ -14,7 +15,11 @@ import { fold, nowIso, uid, ymd } from './utils';
  *  - événement connu (même agendaUid, quel que soit le statut) : jamais de doublon. Dates / lieu / titre mis à jour
  *    seulement si la presta est 'a_trier' ou 'planifiee' ET que l'événement a changé (stamp) ;
  *    'ignoree' ne réapparaît jamais ; 'a_completer', 'completee', 'facturee' ne sont jamais touchées ;
- *  - événement disparu de l'agenda (dans la fenêtre lue) : la presta est supprimée seulement si elle est 'a_trier'.
+ *  - événement disparu de l'agenda (dans la fenêtre lue) : la presta est supprimée seulement si elle est 'a_trier'
+ *    ou si c'est un job créé automatiquement que je n'ai pas encore confirmé (agendaAuto).
+ * Mode « tout est un job » (réglage presta.agendaMode, défaut) : chaque événement devient directement un job
+ * (planifié, ou à compléter s'il est fini), relié au client deviné (guessClient), marqué agendaAuto ; les jobs
+ * douteux (sans client ou au titre perso : isDoubtful) sont proposés à la suppression dans « Mes prestations ».
  */
 
 /** fenêtre lue : 60 jours passés → 180 jours à venir */
@@ -73,8 +78,28 @@ export interface AgendaPlan extends AgendaSyncResult {
  * `existing` : toutes les prestas (seules celles qui ont un agendaUid sont regardées) ;
  * `window` : dates (AAAA-MM-JJ, incluses) lues dans l'agenda — un événement disparu n'est cherché que là.
  */
-export function planAgendaSync(existing: Prestation[], events: AgendaEvent[], window: { from: string; to: string }, now = nowIso()): AgendaPlan {
+export interface AgendaSyncOptions {
+  /** 'jobs' : tout événement devient un job relié au client deviné ; 'trier' (défaut ici) : à trier un par un */
+  mode?: 'jobs' | 'trier';
+  contacts?: Contact[];
+  /** prestas déjà classées (apprentissage du client par lieu ou titre) */
+  history?: Prestation[];
+  /** heure de référence pour « fini ou pas » */
+  at?: Date;
+}
+
+/** Job automatique : client deviné, planifié (ou à compléter s'il est fini), à confirmer. */
+function autoJob(p: Prestation, opts: AgendaSyncOptions): Prestation {
+  const guess = p.contactId ? undefined : guessClient(p.title, opts.contacts || [], p.location || '', opts.history || []);
+  const base: Prestation = { ...p, contactId: p.contactId || guess?.id, agendaAuto: true };
+  return { ...base, status: statusAfterEnd({ ...base, status: 'planifiee' }, opts.at) };
+}
+
+export function planAgendaSync(existing: Prestation[], events: AgendaEvent[], window: { from: string; to: string }, now = nowIso(), opts: AgendaSyncOptions = {}): AgendaPlan {
   const plan: AgendaPlan = { put: [], remove: [], added: 0, updated: 0, removed: 0 };
+  const jobs = opts.mode === 'jobs';
+  /** suit encore l'agenda : à trier, ou job automatique pas encore confirmé */
+  const follows = (p: Prestation) => p.status === 'a_trier' || (!!p.agendaAuto && (p.status === 'planifiee' || p.status === 'a_completer'));
   const known = new Map<string, Prestation>();
   for (const p of existing) if (p.agendaUid && !known.has(p.agendaUid)) known.set(p.agendaUid, p);
   const seen = new Set<string>();
@@ -82,9 +107,12 @@ export function planAgendaSync(existing: Prestation[], events: AgendaEvent[], wi
     if (!ev.uid || seen.has(ev.uid)) continue;
     seen.add(ev.uid);
     const p = known.get(ev.uid);
-    if (!p) { plan.put.push(prestaFromEvent(ev, now)); plan.added++; continue; }
-    if (p.status !== 'a_trier' && p.status !== 'planifiee') continue;
-    if ((p.agendaStamp || '') === (ev.stamp || '')) continue;
+    if (!p) { const n = prestaFromEvent(ev, now); plan.put.push(jobs ? autoJob(n, opts) : n); plan.added++; continue; }
+    if (p.status !== 'planifiee' && !follows(p)) continue;
+    // mode « tout est un job » : un événement encore à trier devient un job ; un job automatique sans client
+    // est relié dès que le client devient reconnaissable (mots-clés ajoutés, nouveau contact…)
+    const promote = jobs && (p.status === 'a_trier' || (!!p.agendaAuto && !p.contactId && !!guessClient(p.title, opts.contacts || [], p.location || '', opts.history || [])));
+    if (!promote && (p.agendaStamp || '') === (ev.stamp || '')) continue;
     const title = ev.title || '(sans titre)', location = ev.location || undefined, end = ev.end || ev.start;
     const moved = p.start !== ev.start || p.end !== end;
     const changed = moved || p.title !== title || (p.location || undefined) !== location;
@@ -94,10 +122,10 @@ export function planAgendaSync(existing: Prestation[], events: AgendaEvent[], wi
       if (moved) next.days = eventDays(ev, p.days);
       plan.updated++;
     }
-    plan.put.push(next);
+    plan.put.push(promote ? autoJob(next, opts) : next);
   }
   for (const p of existing) {
-    if (!p.agendaUid || p.status !== 'a_trier' || seen.has(p.agendaUid)) continue;
+    if (!p.agendaUid || !follows(p) || seen.has(p.agendaUid)) continue;
     const d = p.start.slice(0, 10);
     if (d < window.from || d > window.to) continue;
     plan.remove.push(p.id);
@@ -126,19 +154,51 @@ function companyKey(company: string): string {
  * dont le nom apparaît en mots entiers dans le titre, sinon dans le lieu ; insensible à la casse et aux accents.
  * Plusieurs : le nom le plus long ; à égalité, celui qui a des règles de presta.
  */
-export function guessClient(title: string, contacts: Contact[], location = ''): Contact | undefined {
+export function guessClient(title: string, contacts: Contact[], location = '', history: Pick<Prestation, 'title' | 'location' | 'contactId' | 'status'>[] = []): Contact | undefined {
   const t = ` ${words(title)} `, l = ` ${words(location)} `;
   let best: { c: Contact; score: number } | undefined;
+  const offer = (c: Contact, score: number) => { if (!best || score > best.score) best = { c, score }; };
   for (const c of contacts) {
     if (c.type === 'lieu' || !c.company) continue;
-    const k = companyKey(c.company);
-    if (!k) continue;
-    const inTitle = t.includes(` ${k} `), inLoc = !inTitle && l.includes(` ${k} `);
-    if (!inTitle && !inLoc) continue;
-    const score = (inTitle ? 10000 : 0) + k.length * 10 + (c.prestaRules ? 1 : 0);
-    if (!best || score > best.score) best = { c, score };
+    // nom de la société, puis les mots-clés d'agenda du client (« Forest National, AB »)
+    const keys = [companyKey(c.company), ...(c.prestaRules?.agendaKeywords || '').split(/[,;\n]/).map((k) => words(k)).filter((k) => k.length >= 2)].filter(Boolean);
+    for (const k of keys) {
+      const inTitle = t.includes(` ${k} `), inLoc = !inTitle && l.includes(` ${k} `);
+      if (!inTitle && !inLoc) continue;
+      offer(c, (inTitle ? 10000 : 1000) + k.length * 10 + (c.prestaRules ? 1 : 0));
+    }
+  }
+  // apprentissage : même titre ou même lieu qu'une presta déjà reliée à un client (la plus fréquente l'emporte)
+  if (history.length) {
+    const byId = new Map(contacts.map((c) => [c.id, c]));
+    const tw = words(title), lw = words(location);
+    const votes = new Map<string, number>();
+    for (const h of history) {
+      if (!h.contactId || h.status === 'ignoree' || h.status === 'a_trier' || !byId.has(h.contactId)) continue;
+      const sameTitle = tw.length >= 3 && words(h.title || '') === tw;
+      const sameLoc = lw.length >= 4 && words(h.location || '') === lw;
+      if (sameTitle || sameLoc) votes.set(h.contactId, (votes.get(h.contactId) || 0) + (sameTitle ? 5000 : 500));
+    }
+    for (const [id, v] of votes) offer(byId.get(id)!, Math.min(v, 9000));
   }
   return best?.c;
+}
+
+/** mots d'un événement perso (rendez-vous, famille, loisirs) : ce n'est sans doute pas un job */
+const PERSONAL = ['perso', 'prive', 'anniversaire', 'anniv', 'birthday', 'medecin', 'docteur', 'dentiste', 'kine', 'osteo', 'hopital',
+  'vacances', 'conge', 'conges', 'ferie', 'resto', 'restaurant', 'diner', 'souper', 'dejeuner', 'apero', 'bbq', 'coiffeur', 'garage',
+  'controle technique', 'banque', 'notaire', 'comptable', 'ecole', 'creche', 'reunion de parents', 'sport', 'foot', 'tennis', 'padel',
+  'gym', 'fitness', 'piscine', 'mariage', 'bapteme', 'communion', 'enterrement', 'famille', 'maman', 'papa', 'parents', 'enfants', 'rappel'];
+
+/** Titre d'un événement perso probable (« Dentiste », « Anniv maman »…). */
+export function looksPersonal(title: string): boolean {
+  const t = ` ${words(title)} `;
+  return PERSONAL.some((k) => t.includes(` ${k} `));
+}
+
+/** Job de l'agenda à vérifier (mode « tout est un job ») : pas encore confirmé, et sans client ou au titre perso. */
+export function isDoubtful(p: Pick<Prestation, 'agendaAuto' | 'contactId' | 'title' | 'status'>): boolean {
+  return !!p.agendaAuto && (p.status === 'planifiee' || p.status === 'a_completer') && (!p.contactId || looksPersonal(p.title || ''));
 }
 
 /* ---------- lecture par le serveur ---------- */
@@ -178,9 +238,10 @@ async function doSync(opts: { pastDays?: number; futureDays?: number }): Promise
       : 'Agenda illisible pour l’instant.'));
   }
   const events = Array.isArray(j.events) ? j.events : [];
-  const res = await db.transaction('rw', db.prestations, db.settings, async () => {
-    const existing = await db.prestations.where('agendaUid').above('').toArray();
-    const plan = planAgendaSync(existing, events, { from, to });
+  const res = await db.transaction('rw', db.prestations, db.settings, db.contacts, async () => {
+    const [all, contacts, st] = await Promise.all([db.prestations.toArray(), db.contacts.toArray(), getSettings()]);
+    const existing = all.filter((p) => p.agendaUid);
+    const plan = planAgendaSync(existing, events, { from, to }, nowIso(), { mode: st.presta?.agendaMode || 'jobs', contacts, history: all });
     if (plan.put.length) await db.prestations.bulkPut(plan.put);
     if (plan.remove.length) await db.prestations.bulkDelete(plan.remove);
     const s = await getSettings();

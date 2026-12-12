@@ -24,6 +24,19 @@ if (location.protocol === 'http:' && !/^(localhost|127\.|\[::1\]|10\.|192\.168\.
   throw new Error('Passage en HTTPS');
 }
 
+// clic sur une notification alors que FabEvent est déjà ouvert : le service worker (push-sw.js) demande d'aller
+// sur la page du rappel (ex. #/prestations/<id>, le formulaire de fin de presta)
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.addEventListener('message', (e: MessageEvent) => {
+    const d = e.data as { type?: string; url?: string } | null;
+    if (d?.type !== 'fabevent-open' || !d.url) return;
+    try {
+      const u = new URL(d.url, location.href);
+      if (u.origin === location.origin && u.hash.startsWith('#/')) location.hash = u.hash.slice(1);
+    } catch { /* adresse illisible : on reste où on est */ }
+  });
+}
+
 // Jamais affiché dans un cadre d'un autre site (on ferait cliquer l'utilisateur sur FabEvent à son insu)
 const framedByOther = (() => { if (window.top === window.self) return false; try { return window.top!.location.origin !== location.origin; } catch { return true; } })();
 if (framedByOther) {

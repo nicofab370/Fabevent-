@@ -13,7 +13,7 @@
  *  - événements de l'agenda (Settings.presta.agendaUrl, lu avec _agenda.php) terminés depuis moins de 3 jours et pas
  *    encore importés (UID inconnu, y compris des prestas « ignoree ») ;
  * → un rappel UNIQUE : email (Settings.presta.reminderEmail, sinon notifEmail) avec le lien direct vers le formulaire
- *   (<adresse de FabEvent>/#/prestations/<id>, ou #/prestations pour un événement pas encore importé), et notification
+ *   (<adresse de FabEvent>/#/prestations/<id>, ou #/prestations?agenda=<uid> pour un événement pas encore importé), et notification
  *   push sur tous les appareils abonnés (Settings.presta.pushSubscriptions).
  *  - relance unique le lendemain de la fin à 9 h (heure de Bruxelles) si la presta n'est toujours pas complétée.
  *
@@ -78,6 +78,20 @@ function pc_rows(string $ws, string $tbl): array {
     return array_values(array_filter(array_map(fn($d) => json_decode((string)$d, true), $q->fetchAll(PDO::FETCH_COLUMN)), 'is_array'));
 }
 /** Adresse de l'application (avec / final) : Paramètres → adresse de FabEvent, sinon le dossier qui contient api/. */
+/** Mots d'un rendez-vous perso probable : même liste que looksPersonal() dans src/agendaSync.ts. */
+function pc_looks_personal(string $title): bool {
+    static $words = ['perso', 'prive', 'anniversaire', 'anniv', 'birthday', 'medecin', 'docteur', 'dentiste', 'kine', 'osteo', 'hopital',
+        'vacances', 'conge', 'conges', 'ferie', 'resto', 'restaurant', 'diner', 'souper', 'dejeuner', 'apero', 'bbq', 'coiffeur', 'garage',
+        'controle technique', 'banque', 'notaire', 'comptable', 'ecole', 'creche', 'reunion de parents', 'sport', 'foot', 'tennis', 'padel',
+        'gym', 'fitness', 'piscine', 'mariage', 'bapteme', 'communion', 'enterrement', 'famille', 'maman', 'papa', 'parents', 'enfants', 'rappel'];
+    $t = mb_strtolower($title, 'UTF-8');
+    if (function_exists('transliterator_transliterate')) $t = (string)transliterator_transliterate('Any-Latin; Latin-ASCII', $t);
+    else $t = strtr($t, ['é' => 'e', 'è' => 'e', 'ê' => 'e', 'ë' => 'e', 'à' => 'a', 'â' => 'a', 'î' => 'i', 'ï' => 'i', 'ô' => 'o', 'û' => 'u', 'ù' => 'u', 'ü' => 'u', 'ç' => 'c']);
+    $t = ' ' . trim(preg_replace('/[^a-z0-9]+/', ' ', $t)) . ' ';
+    foreach ($words as $w) if (strpos($t, " $w ") !== false) return true;
+    return false;
+}
+
 function pc_app_url(array $settings): string {
     $own = preg_replace('/#.*$/', '', trim((string)($settings['appUrl'] ?? '')));
     if (preg_match('#^https?://[^/\s]+#i', $own)) return rtrim($own, '/') . '/';
@@ -130,6 +144,15 @@ foreach (array_keys(fe_all_bases()) as $ws) {
         $date = pc_date((string)($p['start'] ?? $endS));
         $link = $app . '#/prestations/' . rawurlencode($id);
         $aliases = !empty($p['agendaUid']) ? ['agenda:' . $p['agendaUid']] : [];
+        // job automatique de l'agenda (mode « tout est un job ») pas encore confirmé : rien pour un rendez-vous perso
+        // probable ; sans client reconnu, « était-ce un job ? »
+        $auto = !empty($p['agendaAuto']) && $st !== 'a_trier';
+        if ($auto && pc_looks_personal($title)) continue;
+        if ($auto && empty($p['contactId'])) {
+            $items[] = ['presta:' . $id, $aliases, "Était-ce un job ? $title – $date",
+                "« $title » ($date) est terminé.\nÉtait-ce un job ? Remplis-le, ou supprime-le s'il était perso :\n$link\n", $link, 'presta:' . $id];
+            continue;
+        }
         if ($st === 'a_trier') {
             $items[] = ['presta-tri:' . $id, $aliases, "Était-ce une presta ? $title – $date",
                 "« $title » ($date) est terminé.\nÉtait-ce une presta ? Trie-la (presta ou perso) puis remplis-la :\n$link\n", $link, 'presta-tri:' . $id];
@@ -162,9 +185,10 @@ foreach (array_keys(fe_all_bases()) as $ws) {
                     if ($end === null || $end > $now || $now - $end > PC_WINDOW) continue;
                     $title = trim((string)($e['title'] ?? '')) ?: 'Événement';
                     $date = pc_date((string)($e['start'] ?? $endS));
-                    $link = $app . '#/prestations';
+                    // l'appli importe l'événement à l'ouverture du lien puis ouvre directement son formulaire
+                    $link = $app . '#/prestations?agenda=' . rawurlencode($uid);
                     $items[] = ['agenda:' . $uid, [], "Était-ce une presta ? $title – $date",
-                        "« $title » ($date) dans ton agenda est terminé.\nÉtait-ce une presta ? Ouvre FabEvent pour la trier et la remplir :\n$link\n", $link, 'agenda:' . $uid];
+                        "« $title » ($date) dans ton agenda est terminé.\nÉtait-ce une presta ? Remplis-la directement ici :\n$link\n", $link, 'agenda:' . $uid];
                 }
             }
         } catch (Throwable $e) {

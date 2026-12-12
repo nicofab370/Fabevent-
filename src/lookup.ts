@@ -196,3 +196,86 @@ export function specChoices(hits: SpecHit[]): Record<SpecField, SpecChoice[]> {
 /** Recherche web de la fiche technique (poids, dimensions, consommation), dans un nouvel onglet. */
 export const specSearchUrl = (e: Partial<Equipment>) =>
   `https://www.google.com/search?q=${encodeURIComponent([e.brand, e.model || e.name, 'poids fiche technique datasheet'].filter(Boolean).join(' '))}`;
+
+/* ---------- Banque-Carrefour des Entreprises (Belgique) ---------- */
+
+/** Fiche BCE (api/lookup.php?bce=) : tout ce que la recherche publique de la BCE affiche d'utile pour une fiche. */
+export interface BceEntity {
+  number: string; name: string; abbreviation?: string; status: string; situation?: string; struck: boolean; person: boolean;
+  legalForm?: string; start?: string; address?: string; postalCode?: string; city?: string;
+  phone?: string; email?: string; website?: string; vat: boolean; activity?: string; units?: number;
+}
+/** Résultat d'une recherche BCE par nom. */
+export interface BceHit { number: string; name: string; person: boolean; status: string; struck: boolean; address?: string; postalCode?: string; city?: string }
+
+/** N° d'entreprise belge (10 chiffres, contrôle modulo 97) depuis « BE 0417.497.106 », « 417497106 »… ; sinon null. */
+export function bceNumber(raw: string | undefined): string | null {
+  const s = (raw || '').trim().replace(/^BE/i, '').replace(/\D/g, '');
+  if (!/^[01]?\d{9}$/.test(s)) return null;
+  const n = s.padStart(10, '0');
+  return 97 - (Number(n.slice(0, 8)) % 97) === Number(n.slice(8)) ? n : null;
+}
+/** « 0417497106 » → « 0417.497.106 » */
+export const fmtBce = (n: string) => `${n.slice(0, 4)}.${n.slice(4, 7)}.${n.slice(7)}`;
+
+async function bceCall<T>(query: string): Promise<T> {
+  const url = serverScript('lookup.php');
+  if (!url) throw new Error('La recherche à la BCE passe par le serveur FabEvent (non configuré sur cet appareil).');
+  let r: Response;
+  try { r = await fetch(`${url}?${query}&ws=${encodeURIComponent(currentWorkspace())}`, { credentials: 'include', cache: 'no-store' }); }
+  catch { throw new Error('Serveur injoignable (hors ligne ?).'); }
+  const j = await r.json().catch(() => ({} as Record<string, unknown>));
+  if (!r.ok) throw new Error(String(j.detail || (r.status === 401 ? 'Connecte-toi pour utiliser la recherche.' : 'Banque-Carrefour des Entreprises indisponible pour l’instant.')));
+  return j as T;
+}
+
+/** Fiche complète d'une entreprise belge par son n° d'entreprise ou de TVA. */
+export async function lookupBce(raw: string): Promise<BceEntity> {
+  const n = bceNumber(raw);
+  if (!n) throw new Error('N° d’entreprise belge invalide (10 chiffres, ex. 0417.497.106).');
+  return bceCall<BceEntity>(`bce=${n}`);
+}
+
+/** Entreprises belges dont le nom ressemble à `name` (code postal facultatif pour affiner). */
+export async function searchBce(name: string, postalCode = ''): Promise<BceHit[]> {
+  const j = await bceCall<{ results?: BceHit[] }>(`bcename=${encodeURIComponent(name.trim())}${/^\d{4}$/.test(postalCode.trim()) ? `&cp=${postalCode.trim()}` : ''}`);
+  return j.results || [];
+}
+
+/** forme légale → abréviation usuelle sur une facture (« Société à responsabilité limitée » → SRL) */
+const LEGAL_ABBR: [RegExp, string][] = [
+  [/^société privée à responsabilité limitée/i, 'SPRL'], [/^société à responsabilité limitée/i, 'SRL'], [/^société anonyme/i, 'SA'],
+  [/^société coopérative/i, 'SC'], [/^société en nom collectif/i, 'SNC'], [/^société en commandite/i, 'SComm'],
+  [/^association sans but lucratif/i, 'ASBL'], [/^fondation d'utilité publique/i, 'FUP'],
+  [/^besloten vennootschap/i, 'BV'], [/^naamloze vennootschap/i, 'NV'], [/^coöperatieve vennootschap/i, 'CV'], [/^vereniging zonder winstoogmerk/i, 'VZW'],
+];
+export function legalAbbr(form = ''): string { return LEGAL_ABBR.find(([r]) => r.test(form.trim()))?.[1] || ''; }
+
+/**
+ * Champs du contact remplis depuis la BCE : nom officiel (avec la forme légale) seulement s'il est vide ; adresse du
+ * siège ; pays BE ; n° d'entreprise ; n° de TVA s'il est assujetti ; Peppol belge (0208:n°) ; téléphone, e-mail et
+ * site seulement s'ils sont vides.
+ */
+export function applyBce<T extends Partial<Contact>>(c: T, e: BceEntity): T {
+  const abbr = legalAbbr(e.legalForm);
+  const name = abbr && !new RegExp(`\\b${abbr}\\b`, 'i').test(e.name) ? `${e.name} ${abbr}` : e.name;
+  return {
+    ...c,
+    company: c.company?.trim() ? c.company : name,
+    address: e.address || c.address, postalCode: e.postalCode || c.postalCode, city: e.city || c.city,
+    country: 'BE', siret: fmtBce(e.number),
+    vatNumber: e.vat ? `BE${e.number}` : c.vatNumber,
+    peppolId: c.peppolId || `0208:${e.number}`,
+    phone: c.phone || e.phone || undefined, email: c.email || e.email || undefined, website: c.website || e.website || undefined,
+  };
+}
+
+/** Phrase de résumé (et d'avertissement) après un remplissage depuis la BCE. */
+export function bceSummary(e: BceEntity): { ok: boolean; text: string } {
+  const warn: string[] = [];
+  if (e.struck) warn.push('radiée d’office');
+  else if (e.status && !/actif/i.test(e.status)) warn.push(`statut : ${e.status.toLowerCase()}`);
+  if (!e.vat) warn.push('pas assujettie à la TVA (pas de n° de TVA)');
+  const info = [e.name, e.legalForm, [e.address, [e.postalCode, e.city].filter(Boolean).join(' ')].filter(Boolean).join(', '), e.activity].filter(Boolean).join(' · ');
+  return { ok: !warn.length, text: `Rempli depuis la Banque-Carrefour des Entreprises (n° ${fmtBce(e.number)}) : ${info}.${warn.length ? ` Attention : ${warn.join(', ')}.` : ''} À vérifier.` };
+}

@@ -7,6 +7,8 @@
  *   GET ?spec=Shure SM58   → fiche technique trouvée sur le web : {results: [{source, url, title, weight, dims, power, price, images}]}
  *   GET ?img=<url>         → image d'un résultat, relayée (le navigateur ne peut pas la lire directement chez un autre site)
  *   GET ?peppol=<nom ou n°> → annuaire public Peppol (directory.peppol.eu) : {results: [{id, name, country}]}
+ *   GET ?bce=<n° d'entreprise ou de TVA belge> → fiche BCE (kbopub) : nom, forme, statut, adresse, contact, TVA, activité
+ *   GET ?bcename=<nom>[&cp=1000] → recherche BCE par nom : {results: [{number, name, address, postalCode, city, status, struck}]}
  */
 ini_set('display_errors', '0');
 require __DIR__ . '/_fabevent.php';
@@ -44,6 +46,29 @@ if (isset($_GET['peppol'])) {
         if ($id !== '') $out[] = ['id' => $id, 'name' => $name, 'country' => (string)($ent['countryCode'] ?? '')];
     }
     fe_json(200, ['ok' => true, 'results' => array_slice($out, 0, 20)]);
+}
+
+// Banque-Carrefour des Entreprises (Belgique) : fiche complète par n° d'entreprise / de TVA, ou recherche par nom
+if (isset($_GET['bce']) || isset($_GET['bcename'])) {
+    require __DIR__ . '/_bce.php';
+    $who = (string)(fe_any_session()['id'] ?? fe_ip());
+    if (!fe_rate('bce', $who, 120, 3600)) fe_json(429, ['error' => 'rate', 'detail' => 'Trop de recherches à la BCE : réessaie dans un moment.']);
+    @set_time_limit(45);
+    try {
+        if (isset($_GET['bce'])) {
+            $n = fe_bce_number((string)$_GET['bce']);
+            if (!$n) fe_json(400, ['error' => 'bad_number', 'detail' => 'N° d\'entreprise belge invalide (10 chiffres, ex. 0417.497.106).']);
+            $e = fe_bce_entity($n);
+            if (!$e) fe_json(404, ['error' => 'unknown', 'detail' => 'Aucune entreprise avec ce numéro à la BCE.']);
+            fe_json(200, ['ok' => true] + $e);
+        }
+        $q = trim(mb_substr((string)$_GET['bcename'], 0, 100));
+        if (mb_strlen($q) < 2) fe_json(400, ['error' => 'q', 'detail' => 'Indique au moins 2 lettres du nom.']);
+        $cp = preg_replace('/\D/', '', (string)($_GET['cp'] ?? ''));
+        fe_json(200, ['ok' => true, 'results' => fe_bce_search($q, strlen($cp) === 4 ? $cp : '')]);
+    } catch (Throwable $t) {
+        fe_json(502, ['error' => 'bce', 'detail' => $t instanceof RuntimeException ? $t->getMessage() : 'Banque-Carrefour des Entreprises indisponible pour l\'instant.']);
+    }
 }
 
 $vat = strtoupper(preg_replace('/[^A-Za-z0-9]/', '', (string)($_GET['vat'] ?? '')));

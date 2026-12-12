@@ -15,7 +15,7 @@ import { testPort } from './port';
 const hasPhp = spawnSync('php', ['-v']).status === 0;
 const port = testPort(6000, 300);
 const root = `http://127.0.0.1:${port}`;
-const rmPort = port + 400;
+const rmPort = testPort(8000, 300); // plage à part : jamais le port d’un autre serveur de test lancé en même temps
 let php: ChildProcess;
 let fakeRentman: ChildProcess;
 let data = '';

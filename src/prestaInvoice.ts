@@ -1,6 +1,6 @@
 import { db, getSettings, nextNumber } from './db';
 import { createDocument } from './documents';
-import { effectiveRules, prestaEnd, prestaTotals, PRESTA_VAT, type PrestaLine } from './prestations';
+import { effectiveRules, prestaEnd, prestaTotals, type PrestaLine } from './prestations';
 import type { Contact, Doc, Prestation, Settings } from './types';
 import { round2, save } from './utils';
 
@@ -11,8 +11,14 @@ import { round2, save } from './utils';
  * n'importe quelle facture (numérotation, communication structurée, Peppol), puis les prestas passent « facturées ».
  */
 
-/** Ligne de la facture d'un groupe de prestas. */
-export interface PrestaInvoiceLine extends PrestaLine { prestaId: string }
+/** Ligne de la facture d'un groupe de prestas (prestaId vide : ligne ajoutée à la main). */
+export interface PrestaInvoiceLine extends Omit<PrestaLine, 'tva'> { prestaId: string; tva: number }
+
+/** Ligne ajoutée à la main sur la facture (prix HT ; TVA 21, 6 ou 0 %). */
+export interface ExtraInvoiceLine { label: string; qty: number; price: number; vat: number }
+
+/** Taux de TVA proposés pour une ligne ajoutée à la main. */
+export const EXTRA_VAT_RATES = [21, 6, 0];
 
 const dateFr = (d: string) => (/^\d{4}-\d{2}-\d{2}/.test(d) ? `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}` : d);
 
@@ -21,7 +27,7 @@ const dateFr = (d: string) => (/^\d{4}-\d{2}-\d{2}/.test(d) ? `${d.slice(8, 10)}
  * dans l'ordre des prestas. Avec plusieurs prestas (récap mensuel), chaque libellé est précédé du titre de sa presta.
  * La TVA est calculée sur la base totale (comme sur la facture) : elle peut différer d'1 cent de la somme des TVA par presta.
  */
-export function prestaInvoiceLines(prestas: Prestation[], contact: Pick<Contact, 'prestaRules'> | undefined, settings?: Pick<Settings, 'presta'>) {
+export function prestaInvoiceLines(prestas: Prestation[], contact: Pick<Contact, 'prestaRules'> | undefined, settings?: Pick<Settings, 'presta'>, extras: ExtraInvoiceLine[] = []) {
   const sorted = [...prestas].sort((a, b) => a.start.localeCompare(b.start));
   const many = sorted.length > 1;
   const lignes: PrestaInvoiceLine[] = [];
@@ -32,11 +38,18 @@ export function prestaInvoiceLines(prestas: Prestation[], contact: Pick<Contact,
       lignes.push({ ...l, libellé: prefix + l.libellé, prestaId: p.id });
     }
   }
+  for (const x of extras) {
+    const qty = Number(x.qty) || 0, price = Number(x.price) || 0;
+    if (!x.label.trim() && !price) continue;
+    lignes.push({ kind: 'libre', libellé: x.label.trim() || 'Divers', quantité: qty, unité: 'forfait', prixUnitaire: price, totalHT: round2(qty * price), tva: Number(x.vat) || 0, prestaId: '' });
+  }
   const sum = (f: (l: PrestaInvoiceLine) => boolean) => round2(lignes.filter(f).reduce((a, l) => a + l.totalHT, 0));
   const baseHT = sum((l) => l.tva > 0);
   const frais = sum((l) => l.tva === 0);
   const totalHT = round2(baseHT + frais);
-  const tva = round2(baseHT * PRESTA_VAT / 100);
+  // TVA par taux, sur la base de chaque taux (comme la facture)
+  const rates = Array.from(new Set(lignes.map((l) => l.tva).filter((r) => r > 0)));
+  const tva = round2(rates.reduce((a, r) => a + round2(sum((l) => l.tva === r) * r / 100), 0));
   return { lignes, baseHT, frais, totalHT, tva, totalTTC: round2(totalHT + tva) };
 }
 
@@ -60,7 +73,7 @@ export function prestaInvoiceName(prestas: Prestation[], contact: Pick<Contact, 
  * projet + lignes refacturées, facture (createDocument), puis prestas « facturées » liées à la facture.
  * Renvoie la facture (à ouvrir : /documents/:id).
  */
-export async function createPrestaInvoice(prestaIds: string[], opts: { monthly?: boolean } = {}): Promise<Doc> {
+export async function createPrestaInvoice(prestaIds: string[], opts: { monthly?: boolean; extras?: ExtraInvoiceLine[] } = {}): Promise<Doc> {
   const prestas = (await db.prestations.bulkGet(prestaIds)).filter((p): p is Prestation => !!p);
   if (!prestas.length) throw new Error('Aucune prestation à facturer.');
   const contactId = prestas[0].contactId;
@@ -72,8 +85,9 @@ export async function createPrestaInvoice(prestaIds: string[], opts: { monthly?:
   if (notReady) throw new Error(`« ${notReady.title} » n'est pas encore complétée : enregistre d'abord le formulaire de fin de presta.`);
 
   const [contact, settings] = await Promise.all([db.contacts.get(contactId), getSettings()]);
-  const monthly = opts.monthly ?? prestas.length > 1;
-  const inv = prestaInvoiceLines(prestas, contact, settings);
+  // plusieurs prestas du même mois : « décembre 2026 » ; sinon la période (du … au …)
+  const monthly = opts.monthly ?? (prestas.length > 1 && new Set(prestas.map((p) => p.start.slice(0, 7))).size === 1);
+  const inv = prestaInvoiceLines(prestas, contact, settings, opts.extras);
   if (!inv.lignes.some((l) => l.totalHT)) throw new Error('La facture serait vide : vérifie le tarif du client (forfait, taux horaire ou montant).');
 
   const sorted = [...prestas].sort((a, b) => a.start.localeCompare(b.start));

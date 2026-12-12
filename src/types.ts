@@ -1501,6 +1501,8 @@ export interface ClientPrestaRules {
   overtimeRate?: number;
   /** taux horaire HT (mode « horaire ») */
   hourlyRate?: number;
+  /** arrondi des heures prestées, en minutes : 15 = au quart d'heure, 30, 60 = à l'heure (défaut), 0 = exact */
+  roundMinutes?: number;
   /** trajet (défaut : aucun), seuil de la franchise en km (défaut 50), prix au km HT (défaut : réglages) */
   travel?: PrestaTravelMode;
   freeKm?: number;
@@ -1511,6 +1513,8 @@ export interface ClientPrestaRules {
   depotKm?: number;
   /** forfait repas par jour travaillé (montant TTC refacturé tel quel) ; absent ou 0 = aucun */
   mealAllowance?: number;
+  /** mots qui, dans le titre ou le lieu d'un événement d'agenda, désignent ce client (ex. « Forest National, AB ») */
+  agendaKeywords?: string;
   /** une facture par presta (défaut) ou un récap mensuel */
   billing?: PrestaBilling;
 }
@@ -1565,6 +1569,9 @@ export interface Prestation extends Base {
   agendaUid?: string;
   /** dernière modification de l'événement d'agenda connue (DTSTAMP / LAST-MODIFIED) */
   agendaStamp?: string;
+  /** job créé automatiquement depuis l'agenda (mode « tout est un job »), pas encore confirmé ni modifié par moi :
+   *  suit l'agenda (supprimé s'il disparaît) ; effacé dès que j'enregistre le formulaire ou que je le garde */
+  agendaAuto?: boolean;
   /** surcharges des règles du client pour cette presta */
   rules?: ClientPrestaRules;
   /** montant libre HT de la presta (mode « libre ») */
@@ -1602,6 +1609,9 @@ export interface PrestaSettings {
   agendaUrl?: string;
   /** dernière lecture réussie de l'agenda (ISO) */
   agendaSyncedAt?: string;
+  /** événements de l'agenda : 'jobs' (défaut) = tout est un job, FabEvent propose de supprimer les douteux ;
+   *  'trier' = chaque événement est à trier (presta ou perso) */
+  agendaMode?: 'jobs' | 'trier';
   /** adresse qui reçoit les rappels « prestation à compléter » */
   reminderEmail?: string;
   /** appareils abonnés aux notifications push */

@@ -114,6 +114,33 @@ describe('facture de mes prestations', () => {
     expect(prestaInvoiceLines([a, b], client, settings).totalHT).toBe(doc.snapshot.totalHT);
   });
 
+  it('lignes ajoutées à la main : sur la facture, avec leur taux de TVA', async () => {
+    const p = presta({ days: [day('2026-12-12')] });
+    await tbl('prestations').put(p as unknown as Row);
+    const base = prestaTotals(p, effectiveRules(client, p), settings);
+    const extras = [
+      { label: 'Location de mon pupitre', qty: 2, price: 50, vat: 21 },
+      { label: 'Livre technique', qty: 1, price: 20, vat: 6 },
+      { label: '', qty: 1, price: 0, vat: 21 }, // ligne vide : ignorée
+    ];
+    const lines = prestaInvoiceLines([p], client, settings, extras);
+    expect(lines.lignes.filter((l) => !l.prestaId).map((l) => [l.libellé, l.totalHT, l.tva])).toEqual([['Location de mon pupitre', 100, 21], ['Livre technique', 20, 6]]);
+    expect(lines.totalHT).toBe(Math.round((base.totalHT + 120) * 100) / 100);
+    expect(lines.tva).toBe(Math.round((base.tva + 21 + 1.2) * 100) / 100);
+    const doc = await createPrestaInvoice([p.id], { extras });
+    expect(doc.snapshot.totalHT).toBe(lines.totalHT);
+    expect(doc.snapshot.vat).toBe(lines.tva);
+    expect(doc.snapshot.extras?.slice(-2).map((x) => [x.label, x.total, x.vatRate])).toEqual([['Location de mon pupitre', 100, 21], ['Livre technique', 20, 6]]);
+  });
+
+  it('prestas sur deux mois : nom du projet = la période, pas un seul mois', async () => {
+    const a = presta({ title: 'Concert', start: '2026-11-28T08:00', days: [day('2026-11-28')] });
+    const b = presta({ title: 'Salon', start: '2026-12-03T08:00', days: [day('2026-12-03')] });
+    await tbl('prestations').bulkPut([a, b] as unknown as Row[]);
+    const doc = await createPrestaInvoice([a.id, b.id]);
+    expect((await tbl('projects').get(doc.projectId))?.name).toBe('Prestation technicien – Sono Plus – 28/11/2026 au 03/12/2026');
+  });
+
   it('refuse une presta non complétée ou déjà facturée, et deux clients', async () => {
     const a = presta({ status: 'a_completer' });
     const b = presta({ status: 'facturee' });

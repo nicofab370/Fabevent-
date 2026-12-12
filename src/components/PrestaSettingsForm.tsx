@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { PrestaSettings, Settings } from '../types';
 import PushToggle from './PushToggle';
-import { OptNum } from './PrestaRulesEditor';
+import { ChoiceChips, OptNum } from './PrestaRulesEditor';
 import { Field } from './ui';
 
 /** Paramètres › Mes prestations (dans le formulaire des paramètres : enregistré par son bouton « Enregistrer »). */
@@ -28,16 +28,27 @@ export function PrestaSettingsForm({ s, setS }: { s: Settings; setS: (s: Setting
         <Field label="E-mail pour les rappels">
           <input type="email" value={p.reminderEmail || ''} onChange={(e) => set('reminderEmail', e.target.value || undefined)} placeholder={s.company.email || 'moi@exemple.be'} />
         </Field>
-        <Field label="Adresse secrète iCal de mon Google Agenda" full>
+        <Field label="Adresse iCal de mon agenda (Outlook, Google ou iCloud)" full>
           <div style={{ display: 'flex', gap: 6 }}>
             <input type={showUrl ? 'text' : 'password'} autoComplete="off" spellCheck={false} value={p.agendaUrl || ''}
               onChange={(e) => set('agendaUrl', e.target.value.trim() || undefined)} placeholder="https://calendar.google.com/calendar/ical/…/private-…/basic.ics" />
             <button type="button" className="secondary" onClick={() => setShowUrl(!showUrl)}>{showUrl ? 'Masquer' : 'Afficher'}</button>
           </div>
           <span className="muted" style={{ fontWeight: 400 }}>
-            Dans Google Agenda (sur ordinateur) : ⚙ Paramètres → choisis ton agenda à gauche → « Intégrer l'agenda » →
-            « Adresse secrète au format iCal ». Copie-la ici. Garde-la pour toi : elle donne accès à tout ton agenda.
+            Outlook (outlook.com ou Outlook sur le web) : ⚙ Paramètres → Calendrier → Calendriers partagés → « Publier un calendrier » →
+            choisis l'agenda et « Peut afficher les titres et les emplacements » → Publier → copie le lien ICS.
+            Google Agenda (sur ordinateur) : ⚙ Paramètres → ton agenda → « Intégrer l'agenda » → « Adresse secrète au format iCal ».
+            Garde ce lien pour toi : il donne accès à ton agenda.
             {p.agendaSyncedAt ? ` Dernière lecture : ${new Date(p.agendaSyncedAt).toLocaleString('fr-BE')}.` : ''}
+          </span>
+        </Field>
+        <Field label="Événements de l'agenda" full>
+          <ChoiceChips label="Événements de l'agenda" value={p.agendaMode || 'jobs'}
+            options={{ jobs: 'Tout est un job, je supprime le reste', trier: 'Je trie chaque événement' }}
+            onChange={(k) => set('agendaMode', k === 'jobs' ? undefined : k)} />
+          <span className="muted" style={{ fontWeight: 400 }}>
+            Le client est reconnu tout seul quand le titre ou le lieu contient son nom, un de ses « mots dans l'agenda »
+            (fiche du client → Mes prestations), ou le même lieu / le même titre qu'un job déjà relié à ce client.
           </span>
         </Field>
         <div className="field full">
