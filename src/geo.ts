@@ -11,13 +11,23 @@ type Point = { lat: number; lon: number };
  * Une recherche Nominatim. `near` : simple nom de lieu (« La Sucrerie ») — on cherche en Belgique et pays voisins
  * et on garde le résultat le plus proche de ce point (le domicile), avec son adresse complète.
  */
-async function geocodeOnce(q: string, near?: Point): Promise<(Point & { label?: string }) | null> {
-  const extra = near ? '&limit=8&countrycodes=be,fr,lu,nl,de&addressdetails=0' : '&limit=1';
+/** Lieu décomposé : nom (« Tour & Taxis »), rue et numéro, code postal, ville. */
+export interface PlaceInfo { name?: string; address?: string; postalCode?: string; city?: string }
+
+type NomAddr = { road?: string; pedestrian?: string; house_number?: string; postcode?: string; city?: string; town?: string; village?: string; municipality?: string };
+const fromNominatim = (a: NomAddr | undefined): PlaceInfo | undefined => {
+  if (!a) return undefined;
+  const road = a.road || a.pedestrian;
+  return { address: road ? [road, a.house_number].filter(Boolean).join(' ') : undefined, postalCode: a.postcode, city: a.city || a.town || a.village || a.municipality };
+};
+
+async function geocodeOnce(q: string, near?: Point): Promise<(Point & { label?: string; place?: PlaceInfo }) | null> {
+  const extra = near ? '&limit=8&countrycodes=be,fr,lu,nl,de&addressdetails=1' : '&limit=1';
   const r = await fetch(`https://nominatim.openstreetmap.org/search?format=json${extra}&q=${encodeURIComponent(q)}`, { headers: { 'Accept-Language': 'fr' } });
   if (!r.ok) throw new Error('service de cartographie indisponible');
-  const j = (await r.json()) as { lat: string; lon: string; display_name?: string }[];
+  const j = (await r.json()) as { lat: string; lon: string; display_name?: string; address?: NomAddr }[];
   if (!j.length) return null;
-  const pts = j.map((x) => ({ lat: parseFloat(x.lat), lon: parseFloat(x.lon), label: x.display_name }));
+  const pts = j.map((x) => ({ lat: parseFloat(x.lat), lon: parseFloat(x.lon), label: x.display_name, place: fromNominatim(x.address) }));
   if (!near) return pts[0];
   return pts.sort((a, b) => haversineKm(near, a) - haversineKm(near, b))[0];
 }
@@ -25,7 +35,7 @@ async function geocodeOnce(q: string, near?: Point): Promise<(Point & { label?: 
 /** Texte sans numéro ni code postal : un nom de lieu plutôt qu'une adresse. */
 export const isPlaceName = (s: string) => !/\d/.test(s);
 
-const STREET = /\b(rue|avenue|av\.|chauss[ée]e|boulevard|bd|place|quai|chemin|route|all[ée]e|square|drève|impasse|clos|sentier|parvis|galerie|esplanade|rempart)\b|[A-Za-zÀ-ÿ-]*(straat|laan|steenweg|plein|weg|lei|dreef|kaai|markt)\b/i;
+export const STREET = /\b(rue|avenue|av\.|chauss[ée]e|boulevard|bd|place|quai|chemin|route|all[ée]e|square|drève|impasse|clos|sentier|parvis|galerie|esplanade|rempart)\b|[A-Za-zÀ-ÿ-]*(straat|laan|steenweg|plein|weg|lei|dreef|kaai|markt)\b/i;
 
 /**
  * Formes de plus en plus simples d'une adresse, pour la cartographie (qui ne connaît pas toujours le nom du lieu) :
@@ -45,13 +55,36 @@ export function addressVariants(address: string): string[] {
   return out;
 }
 
-async function geocode(address: string, near?: Point): Promise<{ lat: number; lon: number; matched: string }> {
+/**
+ * Décompose un lieu saisi : « Tour & Taxis - Sheds Rue Picard 3 1000 Bruxelles » →
+ * { name: 'Tour & Taxis - Sheds', address: 'Rue Picard 3', postalCode: '1000', city: 'Bruxelles' }.
+ * Un simple nom (« La Sucrerie ») → { name }.
+ */
+export function parsePlace(text: string | undefined): PlaceInfo {
+  const t = (text || '').replace(/\s+/g, ' ').trim();
+  if (!t) return {};
+  const trimSep = (x: string) => x.replace(/^[\s,;\-–—]+|[\s,;\-–—]+$/g, '').trim() || undefined;
+  let rest = t; const out: PlaceInfo = {};
+  const cp = /,?\s*\b(\d{4,5})\s+([A-Za-zÀ-ÿ'][A-Za-zÀ-ÿ' -]*)$/.exec(rest);
+  if (cp) { out.postalCode = cp[1]; out.city = trimSep(cp[2]); rest = rest.slice(0, cp.index); }
+  const m = STREET.exec(rest);
+  if (m) { out.name = trimSep(rest.slice(0, m.index)); out.address = trimSep(rest.slice(m.index)); }
+  else if (cp) {
+    // « Lieu, 12 rue … » ou sans mot de rue reconnu : le dernier morceau avec un numéro est l'adresse
+    const parts = rest.split(/,|\s[-–—]\s/).map((x) => x.trim()).filter(Boolean);
+    const i = parts.findIndex((x) => /\d/.test(x));
+    if (i > 0) { out.name = parts.slice(0, i).join(', '); out.address = parts.slice(i).join(', '); } else if (i === 0) out.address = parts.join(', '); else out.name = trimSep(rest);
+  } else out.name = trimSep(rest);
+  return out;
+}
+
+async function geocode(address: string, near?: Point): Promise<{ lat: number; lon: number; matched: string; place?: PlaceInfo }> {
   const variants = addressVariants(address);
   for (let i = 0; i < variants.length; i++) {
     if (i) await new Promise((r) => setTimeout(r, 1100)); // 1 requête/seconde maximum (règles Nominatim)
     const place = near && isPlaceName(variants[i]);
     const p = await geocodeOnce(variants[i], place ? near : undefined);
-    if (p) return { lat: p.lat, lon: p.lon, matched: place && p.label ? p.label : variants[i] };
+    if (p) return { lat: p.lat, lon: p.lon, matched: place && p.label ? p.label : variants[i], place: place ? p.place : undefined };
   }
   throw new Error(`adresse introuvable : « ${address} »`);
 }
@@ -64,7 +97,7 @@ function haversineKm(a: { lat: number; lon: number }, b: { lat: number; lon: num
 }
 
 /** `approx` : adresse réellement trouvée quand l'adresse saisie a dû être simplifiée (ex. « 1000 Bruxelles ») */
-export interface Route { km: number; minutes: number; estimated: boolean; approx?: string }
+export interface Route { km: number; minutes: number; estimated: boolean; approx?: string; to?: PlaceInfo }
 
 /** Distance et durée en voiture ; repli sur une estimation (vol d'oiseau × 1,3) si l'itinéraire échoue. */
 export async function drivingRoute(from: string, to: string): Promise<Route> {
@@ -76,10 +109,10 @@ export async function drivingRoute(from: string, to: string): Promise<Route> {
     const r = await fetch(`https://router.project-osrm.org/route/v1/driving/${a.lon},${a.lat};${b.lon},${b.lat}?overview=false`);
     const j = (await r.json()) as { code: string; routes?: { distance: number; duration: number }[] };
     if (j.code !== 'Ok' || !j.routes?.length) throw new Error('itinéraire introuvable');
-    return { km: Math.round(j.routes[0].distance / 1000), minutes: Math.round(j.routes[0].duration / 60), estimated: false, ...approxOf(from, a, to, b) };
+    return { km: Math.round(j.routes[0].distance / 1000), minutes: Math.round(j.routes[0].duration / 60), estimated: false, ...approxOf(from, a, to, b), ...(b.place ? { to: b.place } : {}) };
   } catch {
     const km = Math.round(haversineKm(a, b) * 1.3);
-    return { km, minutes: Math.round(km / 70 * 60), estimated: true, ...approxOf(from, a, to, b) };
+    return { km, minutes: Math.round(km / 70 * 60), estimated: true, ...approxOf(from, a, to, b), ...(b.place ? { to: b.place } : {}) };
   }
 }
 

@@ -331,3 +331,11 @@ export function pastKm(location: string | undefined, prestas: Pick<Prestation, '
     .sort((a, b) => b.start.localeCompare(a.start))[0];
   return hit && { km: hit.oneWayKm!, start: hit.start };
 }
+
+/** Le lieu (contact de type lieu) dont le nom correspond au texte saisi, adresse connue ou pas. */
+export function findPlace<C extends Pick<Contact, 'type' | 'company'>>(location: string | undefined, contacts: C[]): C | undefined {
+  const loc = normPlace(location);
+  if (loc.length < 3) return undefined;
+  return contacts.filter((c) => c.type === 'lieu' && normPlace(c.company).length >= 3 && (loc === normPlace(c.company) || ` ${loc} `.includes(` ${normPlace(c.company)} `)))
+    .sort((a, b) => normPlace(b.company).length - normPlace(a.company).length)[0];
+}

@@ -8,8 +8,8 @@ import { ChoiceChips, OptNum } from '../components/PrestaRulesEditor';
 import { Icon } from '../components/Icon';
 import { ContactForm } from './Contacts';
 import { db } from '../db';
-import { drivingRoute } from '../geo';
-import { effectiveRules, prestaDayHours, roundLabel, prestaPerKm, prestasToInvoice, prestaTotals, statusAfterEnd, travelDestination, PRESTA_VAT, knownPlaceAddress, pastKm, type PrestaLine } from '../prestations';
+import { drivingRoute, parsePlace, type PlaceInfo } from '../geo';
+import { effectiveRules, prestaDayHours, roundLabel, prestaPerKm, prestasToInvoice, prestaTotals, statusAfterEnd, travelDestination, PRESTA_VAT, knownPlaceAddress, pastKm, findPlace, type PrestaLine } from '../prestations';
 import { createPrestaInvoice, EXTRA_VAT_RATES, prestaInvoiceLines, type ExtraInvoiceLine } from '../prestaInvoice';
 import type { ClientPrestaRules, Contact, PrestaDay, PrestaExpenseType, Prestation, PrestaStatus, Settings } from '../types';
 import { PRESTA_EXPENSE_LABELS, PRESTA_RATE_LABELS, PRESTA_STATUS_LABELS, PRESTA_TRAVEL_LABELS } from '../types';
@@ -430,6 +430,10 @@ function PrestaForm({ id }: { id: string }) {
   const [busy, setBusy] = useState(false);
   const [newClient, setNewClient] = useState<false | 'new' | 'edit'>(false);
   const [focusExp, setFocusExp] = useState('');
+  /** lieu inconnu à ajouter à mes lieux (proposition à vérifier) */
+  const [newPlace, setNewPlace] = useState<PlaceInfo | null>(null);
+  const [placeMsg, setPlaceMsg] = useState('');
+  const [placeAt, setPlaceAt] = useState<'lieu' | 'trajet'>('lieu');
   useEffect(() => { if (stored && (!p || p.id !== stored.id)) setP(withDays(stored)); }, [stored]); // eslint-disable-line react-hooks/exhaustive-deps
   // ouverte depuis un mail ou une notification sur un autre appareil : la presta peut arriver par la synchro
   // quelques secondes après ; on attend avant d'afficher « introuvable »
@@ -459,6 +463,26 @@ function PrestaForm({ id }: { id: string }) {
     if (v === undefined || v === base[k]) delete r[k];
     upd({ rules: Object.keys(r).length ? r : undefined });
   };
+  /**
+   * Lieu pas encore dans mes lieux : ajouté tout seul quand le texte donne nom + adresse + code postal
+   * (« Tour & Taxis - Sheds Rue Picard 3 1000 Bruxelles »), sinon proposé, complété par ce que la carte a trouvé.
+   */
+  const offerPlace = async (found?: PlaceInfo, ask = false) => {
+    const loc = p.location?.trim();
+    if (!loc || findPlace(loc, contacts)) return;
+    const t = parsePlace(loc);
+    const info: PlaceInfo = { name: t.name || (t.address ? undefined : loc), address: t.address || found?.address, postalCode: t.postalCode || found?.postalCode, city: t.city || found?.city };
+    if (!ask && t.name && t.address && t.postalCode) return addPlace(info);
+    setPlaceAt(ask ? 'lieu' : 'trajet');
+    setNewPlace(info);
+  };
+  const addPlace = async (info: PlaceInfo) => {
+    if (!info.name?.trim()) { setPlaceMsg('Donne un nom au lieu.'); return; }
+    await save(db.contacts, { type: 'lieu', company: info.name.trim(), address: info.address?.trim() || undefined, postalCode: info.postalCode?.trim() || undefined, city: info.city?.trim() || undefined });
+    setNewPlace(null);
+    setPlaceMsg(`« ${info.name.trim()} » ajouté à tes lieux.`);
+    if (placeAt === 'trajet') setKmMsg((m) => `${m} · « ${info.name!.trim()} » ajouté à tes lieux`);
+  };
   /** Retirer une ligne calculée depuis le récapitulatif : déplacement d'un jour, forfait repas, frais. */
   const removeLine = (l: PrestaLine): (() => void) | undefined => {
     if (l.kind === 'trajet' && l.date) return () => upd({ days: days.map((d) => (d.date === l.date ? { ...d, trips: 0 } : d)) });
@@ -482,6 +506,7 @@ function PrestaForm({ id }: { id: string }) {
     try {
       const r = await drivingRoute(home, known?.address || dest.address);
       if (known) r.approx = `${known.name} : ${known.address}`;
+      else if (!p.companyVehicle) void offerPlace(r.to);
       if (p.companyVehicle) setRule('depotKm', r.km); else upd({ oneWayKm: r.km, kmManual: undefined });
       setKmMsg(`${r.km} km aller${r.estimated ? ' (estimation)' : ''} · ${r.minutes} min${r.approx ? ` · calculé vers « ${r.approx} » : vérifie les km` : ''}`);
     } catch (e) {
@@ -506,6 +531,9 @@ function PrestaForm({ id }: { id: string }) {
   };
   const persist = async (status: PrestaStatus) => {
     const n = normalized();
+    // lieu complet (nom + adresse) pas encore connu : ajouté à mes lieux
+    const t = parsePlace(n.location);
+    if (t.name && t.address && t.postalCode && !findPlace(n.location, contacts)) await addPlace(t);
     const done = status === 'completee';
     // enregistré par moi : ce n'est plus un job automatique de l'agenda (il ne suit plus l'agenda, n'est plus « à vérifier »)
     return save(db.prestations, { ...n, status, agendaAuto: undefined, completedAt: done ? new Date().toISOString() : n.completedAt });
@@ -574,10 +602,30 @@ function PrestaForm({ id }: { id: string }) {
           <input value={p.location || ''} list="presta-lieux" onChange={(e) => upd({ location: e.target.value || undefined, ...(p.kmManual ? {} : { oneWayKm: undefined }) })}
             onBlur={() => { if (p.oneWayKm == null) { const past = pastKm(p.location, allPrestas, p.id); if (past) { upd({ oneWayKm: past.km }); setKmMsg(`${past.km} km aller, repris de ta presta du ${new Date(past.start.slice(0, 10) + 'T12:00').toLocaleDateString('fr-BE')} au même lieu`); } } }}
             placeholder="Adresse ou nom du lieu (ex. La Sucrerie)" />
+          {p.location?.trim() && !findPlace(p.location, contacts) && !newPlace && (
+            <button type="button" className="link-btn" style={{ alignSelf: 'flex-start', marginTop: 4 }} onClick={() => void offerPlace(undefined, true)}>Lieu inconnu : l'ajouter à mes lieux</button>
+          )}
+          {placeMsg && <span className="muted" style={{ fontWeight: 400 }}>{placeMsg}</span>}
           <datalist id="presta-lieux">
             {[...new Set([...contacts.filter((c) => c.type === 'lieu' && c.company).map((c) => c.company!), ...allPrestas.map((x) => x.location || '').filter(Boolean)])].slice(0, 200).map((v) => <option key={v} value={v} />)}
           </datalist>
         </Field>
+        {newPlace && placeAt === 'lieu' && (
+          <div className="presta-day presta-stack">
+            <strong>Ajouter ce lieu à mes lieux ?</strong>
+            <span className="muted">Vérifie ce que FabEvent a trouvé : la prochaine fois, le nom suffira.</span>
+            <Field label="Nom du lieu"><input value={newPlace.name || ''} onChange={(e) => setNewPlace({ ...newPlace, name: e.target.value })} placeholder="ex. La Sucrerie" /></Field>
+            <Field label="Rue et numéro"><input value={newPlace.address || ''} onChange={(e) => setNewPlace({ ...newPlace, address: e.target.value })} /></Field>
+            <div className="presta-row2">
+              <Field label="Code postal"><input value={newPlace.postalCode || ''} inputMode="numeric" onChange={(e) => setNewPlace({ ...newPlace, postalCode: e.target.value })} /></Field>
+              <Field label="Ville"><input value={newPlace.city || ''} onChange={(e) => setNewPlace({ ...newPlace, city: e.target.value })} /></Field>
+            </div>
+            <div className="presta-row2">
+              <button type="button" onClick={() => void addPlace(newPlace)}><Icon name="plus" />Ajouter</button>
+              <button type="button" className="secondary" onClick={() => setNewPlace(null)}>Non merci</button>
+            </div>
+          </div>
+        )}
         <Field label="Titre"><input value={p.title} onChange={(e) => upd({ title: e.target.value })} /></Field>
       </div>
 
@@ -620,6 +668,22 @@ function PrestaForm({ id }: { id: string }) {
             </div>
             {kmMsg && <span className="muted" style={{ fontWeight: 400 }}>{kmMsg}</span>}
           </Field>
+        {newPlace && placeAt === 'trajet' && (
+          <div className="presta-day presta-stack">
+            <strong>Ajouter ce lieu à mes lieux ?</strong>
+            <span className="muted">Vérifie ce que FabEvent a trouvé : la prochaine fois, le nom suffira.</span>
+            <Field label="Nom du lieu"><input value={newPlace.name || ''} onChange={(e) => setNewPlace({ ...newPlace, name: e.target.value })} placeholder="ex. La Sucrerie" /></Field>
+            <Field label="Rue et numéro"><input value={newPlace.address || ''} onChange={(e) => setNewPlace({ ...newPlace, address: e.target.value })} /></Field>
+            <div className="presta-row2">
+              <Field label="Code postal"><input value={newPlace.postalCode || ''} inputMode="numeric" onChange={(e) => setNewPlace({ ...newPlace, postalCode: e.target.value })} /></Field>
+              <Field label="Ville"><input value={newPlace.city || ''} onChange={(e) => setNewPlace({ ...newPlace, city: e.target.value })} /></Field>
+            </div>
+            <div className="presta-row2">
+              <button type="button" onClick={() => void addPlace(newPlace)}><Icon name="plus" />Ajouter</button>
+              <button type="button" className="secondary" onClick={() => setNewPlace(null)}>Non merci</button>
+            </div>
+          </div>
+        )}
           <span className="muted">
             {PRESTA_TRAVEL_LABELS[rules.travel]}{rules.travel === 'franchise' ? ` (${fmtN(rules.freeKm)} km)` : ''} · {fmtN(totals.km)} km facturés × {fmtN(prestaPerKm(rules, settings))} € = {money(totals.trajetHT)}
           </span>

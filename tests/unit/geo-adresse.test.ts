@@ -39,3 +39,16 @@ describe('lieux connus', () => {
     expect(pastKm('Ailleurs', ps)).toBeUndefined();
   });
 });
+
+import { parsePlace } from '../../src/geo';
+describe('parsePlace', () => {
+  it('nom + adresse', () => {
+    expect(parsePlace('Tour & Taxis - Sheds Rue Picard 3 1000 Bruxelles')).toEqual({ name: 'Tour & Taxis - Sheds', address: 'Rue Picard 3', postalCode: '1000', city: 'Bruxelles' });
+    expect(parsePlace('Forest National, Avenue Victor Rousseau 208, 1190 Forest')).toEqual({ name: 'Forest National', address: 'Avenue Victor Rousseau 208', postalCode: '1190', city: 'Forest' });
+    expect(parsePlace('Kortrijk Xpo, Doorniksesteenweg 216, 8500 Kortrijk')).toEqual({ name: 'Kortrijk Xpo', address: 'Doorniksesteenweg 216', postalCode: '8500', city: 'Kortrijk' });
+  });
+  it('nom seul, adresse seule', () => {
+    expect(parsePlace('La Sucrerie')).toEqual({ name: 'La Sucrerie' });
+    expect(parsePlace('Rue Picard 3, 1000 Bruxelles')).toEqual({ address: 'Rue Picard 3', postalCode: '1000', city: 'Bruxelles' });
+  });
+});
