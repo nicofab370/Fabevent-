@@ -9,6 +9,8 @@
 .presta-km { display: flex; gap: 6px; align-items: stretch; }
 .presta-km input { flex: 1; min-width: 0; }
 .presta-km button { flex: none; }
+.presta-time { display: flex; gap: 4px; }
+.presta-time select { flex: 1; min-width: 0; padding-left: 6px; padding-right: 6px; }
 
 /* fiche contact : section repliable */
 .presta-details { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 10px 12px; background: var(--soft); }

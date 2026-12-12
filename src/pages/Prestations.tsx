@@ -261,8 +261,8 @@ function QuickAdd({ contacts, onClose }: { contacts: Contact[]; onClose: () => v
           <Field label="Au"><input type="date" required value={f.to} min={f.from} onChange={(e) => set('to', e.target.value)} /></Field>
         </div>
         <div className="presta-row2">
-          <Field label="Début"><input type="time" value={f.start} onChange={(e) => set('start', e.target.value)} /></Field>
-          <Field label="Fin"><input type="time" value={f.end} onChange={(e) => set('end', e.target.value)} /></Field>
+          <Field label="Début"><QuarterTime label="Début" required value={f.start} onChange={(v) => set('start', v || '')} /></Field>
+          <Field label="Fin"><QuarterTime label="Fin" required value={f.end} onChange={(v) => set('end', v || '')} /></Field>
         </div>
         <Field label="Lieu (adresse)"><input value={f.location} onChange={(e) => set('location', e.target.value)} placeholder="Rue, ville" /></Field>
         <button type="submit" className="presta-big">Ajouter la presta</button>
@@ -354,10 +354,27 @@ function Stepper({ value, onChange, min = 0, max = 9, label }: { value: number; 
   );
 }
 
+/** Heure au quart d'heure : deux listes (heure, minutes 00/15/30/45) au lieu de l'horloge du téléphone. */
+function QuarterTime({ value, onChange, label, required }: { value?: string; onChange: (v: string | undefined) => void; label: string; required?: boolean }) {
+  const [hh, mm] = (value || '').split(':');
+  const mins = ['00', '15', '30', '45'];
+  // une heure venue de l'agenda hors quart d'heure reste visible telle quelle
+  if (mm && !mins.includes(mm)) mins.push(mm);
+  return (
+    <div className="presta-time">
+      <select aria-label={label + ' (heure)'} value={hh || ''} required={required} onChange={(e) => onChange(e.target.value ? `${e.target.value}:${mm && mins.includes(mm) ? mm : '00'}` : undefined)}>
+        {!required && <option value="">--</option>}
+        {Array.from({ length: 24 }, (_, i) => String(i).padStart(2, '0')).map((x) => <option key={x} value={x}>{x} h</option>)}
+      </select>
+      <select aria-label={label + ' (minutes)'} value={mm || '00'} disabled={!hh} onChange={(e) => onChange(`${hh}:${e.target.value}`)}>
+        {mins.sort().map((x) => <option key={x} value={x}>{x}</option>)}
+      </select>
+    </div>
+  );
+}
+
 function DayCard({ d, onChange, onRemove, travel, meal, index, round }: { d: PrestaDay; onChange: (d: PrestaDay) => void; onRemove?: () => void; travel: boolean; meal: number; index: number; round: number }) {
   const h = prestaDayHours(d, round);
-  // pas des horloges : 15 min pour un client au quart d'heure, 1 h pour un client à l'heure
-  const step = (round || 1) * 60;
   const set = <K extends keyof PrestaDay>(k: K, v: PrestaDay[K]) => { const n = { ...d, [k]: v }; if (v === undefined) delete n[k]; onChange(n); };
   return (
     <div className="presta-day">
@@ -366,8 +383,8 @@ function DayCard({ d, onChange, onRemove, travel, meal, index, round }: { d: Pre
         {onRemove && <button type="button" className="ghost" onClick={onRemove} aria-label={`Retirer le jour ${index + 1}`}><Icon name="trash" /></button>}
       </div>
       <div className="presta-row3">
-        <Field label="Début"><input type="time" step={step} value={d.start || ''} onChange={(e) => set('start', e.target.value || undefined)} /></Field>
-        <Field label="Fin"><input type="time" step={step} value={d.end || ''} onChange={(e) => set('end', e.target.value || undefined)} /></Field>
+        <Field label="Début"><QuarterTime label="Début" value={d.start} onChange={(v) => set('start', v)} /></Field>
+        <Field label="Fin"><QuarterTime label="Fin" value={d.end} onChange={(v) => set('end', v)} /></Field>
         <Field label="Pause (min)"><OptNum value={d.breakMinutes} onChange={(n) => set('breakMinutes', n)} placeholder="0" /></Field>
       </div>
       <div className="presta-row2" style={{ alignItems: 'end' }}>
