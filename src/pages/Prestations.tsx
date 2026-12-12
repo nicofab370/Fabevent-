@@ -216,7 +216,7 @@ function QuickAdd({ contacts, onClose }: { contacts: Contact[]; onClose: () => v
   const nav = useNavigate();
   const today = isoDay(new Date());
   const [f, setF] = useState({ contactId: '', title: '', from: today, to: today, start: '08:00', end: '17:00', location: '' });
-  const [newClient, setNewClient] = useState(false);
+  const [newClient, setNewClient] = useState<false | 'new' | 'edit'>(false);
   const set = (k: keyof typeof f, v: string) => setF({ ...f, [k]: v, ...(k === 'from' && f.to < v ? { to: v } : {}) });
   const clients = clientsOf(contacts);
   const submit = async (e: React.FormEvent) => {
@@ -234,10 +234,11 @@ function QuickAdd({ contacts, onClose }: { contacts: Contact[]; onClose: () => v
     // presta déjà passée : directement au formulaire de fin
     if (status === 'a_completer') nav('/prestations/' + saved.id);
   };
+  const editing = newClient === 'edit' ? clients.find((c) => c.id === f.contactId) : undefined;
   if (newClient) {
     return (
-      <Modal title="Nouveau client" onClose={() => setNewClient(false)} wide>
-        <ContactForm initial={{ type: 'client', company: '' }} onDone={(c) => { setNewClient(false); if (c) setF({ ...f, contactId: c.id }); }} />
+      <Modal title={editing ? 'Modifier le client' : 'Nouveau client'} onClose={() => setNewClient(false)} wide>
+        <ContactForm initial={editing || { type: 'client', company: '' }} onDone={(c) => { setNewClient(false); if (c) setF({ ...f, contactId: c.id }); }} />
       </Modal>
     );
   }
@@ -250,7 +251,8 @@ function QuickAdd({ contacts, onClose }: { contacts: Contact[]; onClose: () => v
               <option value="">— Choisir —</option>
               {clients.map((c) => <option key={c.id} value={c.id}>{c.company}</option>)}
             </select>
-            <button type="button" className="secondary" onClick={() => setNewClient(true)} aria-label="Nouveau client" title="Nouveau client"><Icon name="plus" /></button>
+            {f.contactId && <button type="button" className="secondary" onClick={() => setNewClient('edit')} aria-label="Modifier le client" title="Modifier le client"><Icon name="edit" /></button>}
+            <button type="button" className="secondary" onClick={() => setNewClient('new')} aria-label="Nouveau client" title="Nouveau client"><Icon name="plus" /></button>
           </div>
         </Field>
         <Field label="Titre (facultatif)"><input value={f.title} onChange={(e) => set('title', e.target.value)} placeholder="Montage salon, régie concert…" /></Field>
@@ -392,7 +394,7 @@ function PrestaForm({ id }: { id: string }) {
   const [p, setP] = useState<Prestation | null>(null);
   const [kmMsg, setKmMsg] = useState('');
   const [busy, setBusy] = useState(false);
-  const [newClient, setNewClient] = useState(false);
+  const [newClient, setNewClient] = useState<false | 'new' | 'edit'>(false);
   const [focusExp, setFocusExp] = useState('');
   useEffect(() => { if (stored && (!p || p.id !== stored.id)) setP(withDays(stored)); }, [stored]); // eslint-disable-line react-hooks/exhaustive-deps
   // ouverte depuis un mail ou une notification sur un autre appareil : la presta peut arriver par la synchro
@@ -498,10 +500,11 @@ function PrestaForm({ id }: { id: string }) {
   };
 
   if (newClient) {
+    const editing = newClient === 'edit' ? clients.find((c) => c.id === p.contactId) : undefined;
     return (
       <div className="card">
-        <h2>Nouveau client</h2>
-        <ContactForm initial={{ type: 'client', company: '' }} onDone={(c) => { setNewClient(false); if (c) upd({ contactId: c.id }); }} />
+        <h2>{editing ? 'Modifier le client' : 'Nouveau client'}</h2>
+        <ContactForm initial={editing || { type: 'client', company: '' }} onDone={(c) => { setNewClient(false); if (c) upd({ contactId: c.id }); }} />
       </div>
     );
   }
@@ -518,7 +521,8 @@ function PrestaForm({ id }: { id: string }) {
               <option value="">— Choisir le client —</option>
               {clients.map((c) => <option key={c.id} value={c.id}>{c.company}</option>)}
             </select>
-            <button type="button" className="secondary" onClick={() => setNewClient(true)} aria-label="Nouveau client" title="Nouveau client"><Icon name="plus" /></button>
+            {p.contactId && <button type="button" className="secondary" onClick={() => setNewClient('edit')} aria-label="Modifier le client" title="Modifier le client"><Icon name="edit" /></button>}
+            <button type="button" className="secondary" onClick={() => setNewClient('new')} aria-label="Nouveau client" title="Nouveau client"><Icon name="plus" /></button>
           </div>
         </Field>
         <Field label="Lieu"><input value={p.location || ''} onChange={(e) => upd({ location: e.target.value || undefined, ...(p.kmManual ? {} : { oneWayKm: undefined }) })} placeholder="Adresse du lieu" /></Field>
