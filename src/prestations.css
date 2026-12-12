@@ -80,6 +80,8 @@
 .presta-recap table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
 .presta-recap td { padding: 6px 0; border-bottom: 1px solid var(--border); vertical-align: top; }
 .presta-recap td.n { text-align: right; white-space: nowrap; padding-left: 10px; }
+.presta-recap td.presta-recap-x { width: 36px; padding: 0 0 0 4px; text-align: right; }
+.presta-recap-x button { min-height: 32px; padding: 4px 6px; color: var(--muted); }
 .presta-recap tr.tot td { border-bottom: 0; font-weight: 600; }
 .presta-recap tr.grand td { font-size: 17px; font-weight: 700; border-top: 2px solid var(--text); }
 .presta-actions { position: sticky; bottom: 0; z-index: 5; display: grid; gap: 8px; background: var(--panel); border-top: 1px solid var(--border); padding: 10px 0 calc(10px + env(safe-area-inset-bottom)); margin-top: 8px; }

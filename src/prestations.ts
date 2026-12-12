@@ -50,6 +50,8 @@ export interface PrestaLine {
   tva: 21 | 0;
   /** jour concerné (AAAA-MM-JJ), si la ligne porte sur un jour */
   date?: string;
+  /** frais : identifiant du frais de la presta (pour le retirer depuis le récapitulatif) */
+  ref?: string;
 }
 
 export interface PrestaTotals {
@@ -222,7 +224,7 @@ export function prestaTotals(
   for (const e of presta.expenses || []) {
     if (!e.amount) continue;
     const base = PRESTA_EXPENSE_LABELS[e.type] || 'Frais';
-    lignes.push(line({ kind: 'frais', libellé: e.label ? `${base} : ${e.label}` : base, quantité: 1, unité: 'forfait', prixUnitaire: e.amount, tva: 0, date: e.date }));
+    lignes.push(line({ kind: 'frais', libellé: e.label ? `${base} : ${e.label}` : base, quantité: 1, unité: 'forfait', prixUnitaire: e.amount, tva: 0, date: e.date, ref: e.id }));
   }
 
   const sum = (f: (l: PrestaLine) => boolean) => round2(lignes.filter(f).reduce((a, l) => a + l.totalHT, 0));

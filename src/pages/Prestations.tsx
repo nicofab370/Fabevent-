@@ -9,7 +9,7 @@ import { Icon } from '../components/Icon';
 import { ContactForm } from './Contacts';
 import { db } from '../db';
 import { drivingRoute } from '../geo';
-import { effectiveRules, prestaDayHours, roundLabel, prestaPerKm, prestasToInvoice, prestaTotals, statusAfterEnd, travelDestination, PRESTA_VAT } from '../prestations';
+import { effectiveRules, prestaDayHours, roundLabel, prestaPerKm, prestasToInvoice, prestaTotals, statusAfterEnd, travelDestination, PRESTA_VAT, type PrestaLine } from '../prestations';
 import { createPrestaInvoice, EXTRA_VAT_RATES, prestaInvoiceLines, type ExtraInvoiceLine } from '../prestaInvoice';
 import type { ClientPrestaRules, Contact, PrestaDay, PrestaExpenseType, Prestation, PrestaStatus, Settings } from '../types';
 import { PRESTA_EXPENSE_LABELS, PRESTA_RATE_LABELS, PRESTA_STATUS_LABELS, PRESTA_TRAVEL_LABELS } from '../types';
@@ -442,6 +442,9 @@ function PrestaForm({ id }: { id: string }) {
   const clients = clientsOf(contacts);
   const contact = p.contactId ? contacts.find((c) => c.id === p.contactId) : undefined;
   const rules = effectiveRules(contact, p, settings);
+  // règles sans les changements propres à cette presta (client + paramètres généraux) : valeurs proposées en gris
+  const base = effectiveRules(contact, undefined, settings);
+  const hasRules = !!contact?.prestaRules || !!settings.presta?.defaultRules;
   const totals = prestaTotals(p, rules, settings);
   const dest = travelDestination(p, rules);
   const home = settings.presta?.homeAddress?.trim();
@@ -452,8 +455,15 @@ function PrestaForm({ id }: { id: string }) {
   /** surcharge d'une règle du client pour cette presta (supprimée si identique à celle du client ou vide) */
   const setRule = <K extends keyof ClientPrestaRules>(k: K, v: ClientPrestaRules[K]) => {
     const r: ClientPrestaRules = { ...p.rules, [k]: v };
-    if (v === undefined || v === contact?.prestaRules?.[k]) delete r[k];
+    if (v === undefined || v === base[k]) delete r[k];
     upd({ rules: Object.keys(r).length ? r : undefined });
+  };
+  /** Retirer une ligne calculée depuis le récapitulatif : déplacement d'un jour, forfait repas, frais. */
+  const removeLine = (l: PrestaLine): (() => void) | undefined => {
+    if (l.kind === 'trajet' && l.date) return () => upd({ days: days.map((d) => (d.date === l.date ? { ...d, trips: 0 } : d)) });
+    if (l.kind === 'repas') return () => setRule('mealAllowance', 0);
+    if (l.kind === 'frais' && l.ref) return () => upd({ expenses: (p.expenses || []).filter((x) => x.id !== l.ref) });
+    return undefined;
   };
   const setDay = (i: number, d: PrestaDay) => upd({ days: days.map((x, j) => (j === i ? d : x)) });
   const addDay = () => {
@@ -469,7 +479,7 @@ function PrestaForm({ id }: { id: string }) {
     try {
       const r = await drivingRoute(home, dest.address);
       if (p.companyVehicle) setRule('depotKm', r.km); else upd({ oneWayKm: r.km, kmManual: undefined });
-      setKmMsg(`${r.km} km aller${r.estimated ? ' (estimation)' : ''} · ${r.minutes} min`);
+      setKmMsg(`${r.km} km aller${r.estimated ? ' (estimation)' : ''} · ${r.minutes} min${r.approx ? ` · calculé vers « ${r.approx} » : vérifie les km` : ''}`);
     } catch (e) {
       setKmMsg('Calcul impossible : ' + (e as Error).message);
     }
@@ -573,17 +583,21 @@ function PrestaForm({ id }: { id: string }) {
         <h2>Tarif</h2>
         <ChoiceChips label="Mode de tarif" value={rules.rateMode} options={PRESTA_RATE_LABELS} onChange={(k) => setRule('rateMode', k)} />
         {rules.rateMode === 'forfait' && <>
-          <Field label="Forfait journée (€ HT)"><OptNum value={p.rules?.dayRate} onChange={(n) => setRule('dayRate', n)} placeholder={contact?.prestaRules?.dayRate != null ? fmtN(contact.prestaRules.dayRate) : 'à définir'} /></Field>
+          <Field label="Forfait journée (€ HT)"><OptNum value={p.rules?.dayRate} onChange={(n) => setRule('dayRate', n)} placeholder={base.dayRate != null ? fmtN(base.dayRate) : 'à définir'} /></Field>
           <span className="muted">{fmtN(rules.dayHours)} h comprises par jour{totals.heuresSup > 0 ? ` · ${fmtN(totals.heuresSup)} h sup.` : ''}</span>
         </>}
-        {rules.rateMode === 'horaire' && <Field label="Taux horaire (€ HT)"><OptNum value={p.rules?.hourlyRate} onChange={(n) => setRule('hourlyRate', n)} placeholder={contact?.prestaRules?.hourlyRate != null ? fmtN(contact.prestaRules.hourlyRate) : 'à définir'} /></Field>}
+        {rules.rateMode === 'horaire' && <Field label="Taux horaire (€ HT)"><OptNum value={p.rules?.hourlyRate} onChange={(n) => setRule('hourlyRate', n)} placeholder={base.hourlyRate != null ? fmtN(base.hourlyRate) : 'à définir'} /></Field>}
         {rules.rateMode === 'libre' && <Field label="Montant de la presta (€ HT)"><OptNum value={p.freeAmount} onChange={(n) => upd({ freeAmount: n })} placeholder="ex. 450" /></Field>}
-        {!contact?.prestaRules && p.contactId && <span className="muted">Ce client n'a pas encore de règles : complète sa fiche (Contacts › Mes prestations) pour ne plus rien saisir.</span>}
+        {!hasRules && p.contactId && <span className="muted">Aucune règle de tarif : remplis tes paramètres généraux (Paramètres › Mes prestations) ou la fiche de ce client pour ne plus rien saisir.</span>}
       </div>
 
       <div className="card presta-stack">
         <h2>Trajet</h2>
-        {!travelOn ? <span className="muted">{PRESTA_TRAVEL_LABELS.aucun} chez ce client.</span> : <>
+        {!travelOn ? (
+          p.rules?.travel === 'aucun' && base.travel !== 'aucun'
+            ? <span className="muted">Pas de déplacement facturé pour cette presta. <button type="button" className="link-btn" onClick={() => setRule('travel', undefined)}>Remettre le déplacement</button></span>
+            : <span className="muted">{PRESTA_TRAVEL_LABELS.aucun} chez ce client.</span>
+        ) : <>
           <label className="presta-check">
             <input type="checkbox" checked={!!p.companyVehicle} onChange={(e) => { upd({ companyVehicle: e.target.checked || undefined }); setKmMsg(''); }} />
             <span>J'ai conduit un véhicule de la boîte (trajet jusqu'au dépôt)</span>
@@ -598,6 +612,7 @@ function PrestaForm({ id }: { id: string }) {
           <span className="muted">
             {PRESTA_TRAVEL_LABELS[rules.travel]}{rules.travel === 'franchise' ? ` (${fmtN(rules.freeKm)} km)` : ''} · {fmtN(totals.km)} km facturés × {fmtN(prestaPerKm(rules, settings))} € = {money(totals.trajetHT)}
           </span>
+          <button type="button" className="secondary" onClick={() => setRule('travel', 'aucun')}><Icon name="trash" />Ne pas facturer de déplacement</button>
         </>}
       </div>
 
@@ -608,7 +623,8 @@ function PrestaForm({ id }: { id: string }) {
             <button key={t} type="button" className="secondary" onClick={() => addExpense(t)}><Icon name="plus" />{t === 'autre' ? 'Autre' : PRESTA_EXPENSE_LABELS[t]}</button>
           ))}
         </div>
-        {(rules.mealAllowance || 0) > 0 && <span className="muted">Le forfait repas du client ({money(rules.mealAllowance || 0)} / jour) est déjà compté : n'ajoute un repas que s'il est refacturé en plus.</span>}
+        {(rules.mealAllowance || 0) > 0 && <span className="muted">Le forfait repas du client ({money(rules.mealAllowance || 0)} / jour) est déjà compté : n'ajoute un repas que s'il est refacturé en plus. <button type="button" className="link-btn" onClick={() => setRule('mealAllowance', 0)}>Pas de forfait repas pour cette presta</button></span>}
+        {p.rules?.mealAllowance === 0 && (base.mealAllowance || 0) > 0 && <span className="muted">Forfait repas retiré pour cette presta. <button type="button" className="link-btn" onClick={() => setRule('mealAllowance', undefined)}>Le remettre</button></span>}
         {(p.expenses || []).map((e) => (
           <div key={e.id} className="presta-exp">
             <span className="lbl">{e.type === 'autre' ? 'Autre' : PRESTA_EXPENSE_LABELS[e.type]}</span>
@@ -626,10 +642,19 @@ function PrestaForm({ id }: { id: string }) {
         {!totals.lignes.length ? <p className="muted">Rien à facturer pour l'instant : choisis le client et son tarif.</p> : (
           <table>
             <tbody>
-              {totals.lignes.map((l, i) => <tr key={i}><td>{l.libellé}{l.tva === 0 ? <span className="muted"> · sans TVA</span> : ''}</td><td className="n">{money(l.totalHT)}</td></tr>)}
-              <tr className="tot"><td>Total HT</td><td className="n">{money(totals.totalHT)}</td></tr>
-              <tr className="tot"><td>TVA {PRESTA_VAT} % (sur {money(totals.baseHT)})</td><td className="n">{money(totals.tva)}</td></tr>
-              <tr className="grand"><td>Total TTC</td><td className="n">{money(totals.totalTTC)}</td></tr>
+              {totals.lignes.map((l, i) => {
+                const drop = removeLine(l);
+                return (
+                  <tr key={i}>
+                    <td>{l.libellé}{l.tva === 0 ? <span className="muted"> · sans TVA</span> : ''}</td>
+                    <td className="n">{money(l.totalHT)}</td>
+                    <td className="presta-recap-x">{drop && <button type="button" className="ghost" onClick={drop} aria-label={`Retirer : ${l.libellé}`} title="Retirer de la facture"><Icon name="x" /></button>}</td>
+                  </tr>
+                );
+              })}
+              <tr className="tot"><td>Total HT</td><td className="n">{money(totals.totalHT)}</td><td /></tr>
+              <tr className="tot"><td>TVA {PRESTA_VAT} % (sur {money(totals.baseHT)})</td><td className="n">{money(totals.tva)}</td><td /></tr>
+              <tr className="grand"><td>Total TTC</td><td className="n">{money(totals.totalTTC)}</td><td /></tr>
             </tbody>
           </table>
         )}

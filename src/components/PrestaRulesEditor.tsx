@@ -94,7 +94,7 @@ export function PrestaRulesEditor({ value, onChange, general }: { value?: Client
     try {
       const route = await drivingRoute(home, r.depotAddress);
       set('depotKm', route.km);
-      setCalc(`${route.km} km${route.estimated ? ' (estimation à vol d\'oiseau × 1,3)' : ''} · ${route.minutes} min`);
+      setCalc(`${route.km} km${route.estimated ? ' (estimation à vol d\'oiseau × 1,3)' : ''} · ${route.minutes} min${route.approx ? ` · calculé vers « ${route.approx} » : vérifie les km` : ''}`);
     } catch (e) {
       setCalc('Calcul impossible : ' + (e as Error).message);
     }
