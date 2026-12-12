@@ -8,7 +8,7 @@ import { ChoiceChips, OptNum } from '../components/PrestaRulesEditor';
 import { Icon } from '../components/Icon';
 import { ContactForm } from './Contacts';
 import { db } from '../db';
-import { drivingRoute, parsePlace, type PlaceInfo } from '../geo';
+import { drivingRoute, drivingRouteTo, googleMapsUrl, locate, parsePlace, placeText, searchPlaces, type PlaceHit, type PlaceInfo } from '../geo';
 import { effectiveRules, prestaDayHours, roundLabel, prestaPerKm, prestasToInvoice, prestaTotals, statusAfterEnd, travelDestination, PRESTA_VAT, knownPlaceAddress, pastKm, findPlace, type PrestaLine } from '../prestations';
 import { createPrestaInvoice, EXTRA_VAT_RATES, prestaInvoiceLines, type ExtraInvoiceLine } from '../prestaInvoice';
 import type { ClientPrestaRules, Contact, PrestaDay, PrestaExpenseType, Prestation, PrestaStatus, Settings } from '../types';
@@ -228,6 +228,55 @@ function ToInvoice({ prestas, contacts, settings }: { prestas: Prestation[]; con
   );
 }
 
+/**
+ * Lieu de la fenêtre « Nouvelle presta » : champ + loupe (recherche par nom, plus proche du domicile d'abord).
+ * Un lieu choisi remplit l'adresse complète et, s'il a un nom, s'ajoute à mes lieux.
+ */
+function QuickPlace({ value, onChange, contacts }: { value: string; onChange: (v: string) => void; contacts: Contact[] }) {
+  const settings = useSettings();
+  const [hits, setHits] = useState<PlaceHit[] | undefined>(undefined);
+  const [msg, setMsg] = useState('');
+  const find = async () => {
+    const q = value.trim();
+    if (q.length < 3) { setMsg('Tape au moins 3 lettres du nom ou de l\'adresse.'); return; }
+    setMsg('Recherche…'); setHits(undefined);
+    try {
+      const home = settings.presta?.homeAddress?.trim();
+      const list = await searchPlaces(q, home ? await locate(home) : undefined);
+      setHits(list); setMsg(list.length ? '' : 'Aucun lieu trouvé.');
+    } catch (e) { setMsg('Recherche impossible : ' + (e as Error).message); }
+  };
+  const pick = async (h: PlaceHit) => {
+    setHits(undefined);
+    onChange(placeText(h));
+    if (h.name && !findPlace(h.name, contacts)) {
+      await save(db.contacts, { type: 'lieu', company: h.name, address: h.address, postalCode: h.postalCode, city: h.city });
+      setMsg(`« ${h.name} » ajouté à tes lieux.`);
+    } else setMsg('');
+  };
+  return (
+    <>
+      <div className="presta-km">
+        <input value={value} list="presta-lieux-q" onChange={(e) => onChange(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void find(); } }} placeholder="Adresse ou nom du lieu" aria-label="Lieu" />
+        <button type="button" className="secondary" onClick={() => void find()} aria-label="Chercher le lieu" title="Chercher le lieu"><Icon name="search" /></button>
+      </div>
+      <datalist id="presta-lieux-q">{contacts.filter((c) => c.type === 'lieu' && c.company).map((c) => <option key={c.id} value={c.company} />)}</datalist>
+      {msg && <span className="muted" style={{ fontWeight: 400 }}>{msg}</span>}
+      {hits && (
+        <div className="presta-hits" role="listbox" aria-label="Lieux trouvés">
+          {hits.map((h, i) => (
+            <button key={i} type="button" role="option" aria-selected={false} className="presta-hit" onClick={() => void pick(h)}>
+              <Icon name="pin" />
+              <span><strong>{h.name || h.address || h.label}</strong><small>{[h.name ? h.address : '', [h.postalCode, h.city].filter(Boolean).join(' ')].filter(Boolean).join(', ')}</small></span>
+            </button>
+          ))}
+          <a className="presta-hit muted" href={googleMapsUrl(value)} target="_blank" rel="noreferrer"><Icon name="external" /><span>Pas dans la liste ? Chercher dans Google Maps, puis copie l'adresse ici</span></a>
+        </div>
+      )}
+    </>
+  );
+}
+
 function QuickAdd({ contacts, onClose }: { contacts: Contact[]; onClose: () => void }) {
   const nav = useNavigate();
   const today = isoDay(new Date());
@@ -280,7 +329,7 @@ function QuickAdd({ contacts, onClose }: { contacts: Contact[]; onClose: () => v
           <Field label="Début"><QuarterTime label="Début" required value={f.start} onChange={(v) => set('start', v || '')} /></Field>
           <Field label="Fin"><QuarterTime label="Fin" required value={f.end} onChange={(v) => set('end', v || '')} /></Field>
         </div>
-        <Field label="Lieu (adresse)"><input value={f.location} onChange={(e) => set('location', e.target.value)} placeholder="Rue, ville" /></Field>
+        <Field label="Lieu"><QuickPlace value={f.location} onChange={(v) => set('location', v)} contacts={contacts} /></Field>
         <button type="submit" className="presta-big">Ajouter la presta</button>
       </form>
     </Modal>
@@ -434,6 +483,9 @@ function PrestaForm({ id }: { id: string }) {
   const [newPlace, setNewPlace] = useState<PlaceInfo | null>(null);
   const [placeMsg, setPlaceMsg] = useState('');
   const [placeAt, setPlaceAt] = useState<'lieu' | 'trajet'>('lieu');
+  /** résultats de « Chercher » sous le champ Lieu (undefined = pas de recherche en cours) */
+  const [hits, setHits] = useState<PlaceHit[] | undefined>(undefined);
+  const [searching, setSearching] = useState('');
   useEffect(() => { if (stored && (!p || p.id !== stored.id)) setP(withDays(stored)); }, [stored]); // eslint-disable-line react-hooks/exhaustive-deps
   // ouverte depuis un mail ou une notification sur un autre appareil : la presta peut arriver par la synchro
   // quelques secondes après ; on attend avant d'afficher « introuvable »
@@ -482,6 +534,36 @@ function PrestaForm({ id }: { id: string }) {
     setNewPlace(null);
     setPlaceMsg(`« ${info.name.trim()} » ajouté à tes lieux.`);
     if (placeAt === 'trajet') setKmMsg((m) => `${m} · « ${info.name!.trim()} » ajouté à tes lieux`);
+  };
+  /** « Chercher » : lieux correspondant au texte saisi, les plus proches du domicile d'abord. */
+  const findPlaces = async () => {
+    const q = p.location?.trim();
+    if (!q || q.length < 3) { setSearching('Tape au moins 3 lettres du nom ou de l\'adresse.'); return; }
+    setSearching('Recherche…'); setHits(undefined); setNewPlace(null);
+    try {
+      const near = home ? await locate(home) : undefined;
+      const list = await searchPlaces(q, near);
+      setHits(list);
+      setSearching(list.length ? '' : 'Aucun lieu trouvé.');
+    } catch (e) {
+      setSearching('Recherche impossible : ' + (e as Error).message);
+    }
+  };
+  /** Lieu choisi dans la liste : lieu complet dans la presta, km calculés, ajouté à mes lieux s'il a un nom. */
+  const pickPlace = async (h: PlaceHit) => {
+    setHits(undefined); setSearching('');
+    const text = placeText(h);
+    upd({ location: text, kmManual: undefined, oneWayKm: undefined });
+    if (h.name && !findPlace(h.name, contacts)) await addPlace(h);
+    if (!home || p.companyVehicle) return;
+    setKmMsg('Calcul en cours…');
+    try {
+      const r = await drivingRouteTo(home, h);
+      upd({ location: text, kmManual: undefined, oneWayKm: r.km });
+      setKmMsg(`${r.km} km aller${r.estimated ? ' (estimation)' : ''} · ${r.minutes} min`);
+    } catch (e) {
+      setKmMsg('Calcul impossible : ' + (e as Error).message);
+    }
   };
   /** Retirer une ligne calculée depuis le récapitulatif : déplacement d'un jour, forfait repas, frais. */
   const removeLine = (l: PrestaLine): (() => void) | undefined => {
@@ -599,10 +681,27 @@ function PrestaForm({ id }: { id: string }) {
           </div>
         </Field>
         <Field label="Lieu">
+          <div className="presta-km">
           <input value={p.location || ''} list="presta-lieux" onChange={(e) => upd({ location: e.target.value || undefined, ...(p.kmManual ? {} : { oneWayKm: undefined }) })}
+            onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void findPlaces(); } }}
             onBlur={() => { if (p.oneWayKm == null) { const past = pastKm(p.location, allPrestas, p.id); if (past) { upd({ oneWayKm: past.km }); setKmMsg(`${past.km} km aller, repris de ta presta du ${new Date(past.start.slice(0, 10) + 'T12:00').toLocaleDateString('fr-BE')} au même lieu`); } } }}
             placeholder="Adresse ou nom du lieu (ex. La Sucrerie)" />
-          {p.location?.trim() && !findPlace(p.location, contacts) && !newPlace && (
+            <button type="button" className="secondary" onClick={() => void findPlaces()} aria-label="Chercher le lieu" title="Chercher le lieu"><Icon name="search" /></button>
+          </div>
+          {searching && <span className="muted" style={{ fontWeight: 400 }}>{searching}</span>}
+          {hits && (
+            <div className="presta-hits" role="listbox" aria-label="Lieux trouvés">
+              {hits.map((h, i) => (
+                <button key={i} type="button" role="option" aria-selected={false} className="presta-hit" onClick={() => void pickPlace(h)}>
+                  <Icon name="pin" />
+                  <span><strong>{h.name || h.address || h.label}</strong><small>{[h.name ? h.address : '', [h.postalCode, h.city].filter(Boolean).join(' ')].filter(Boolean).join(', ')}</small></span>
+                </button>
+              ))}
+              <a className="presta-hit muted" href={googleMapsUrl(p.location || '')} target="_blank" rel="noreferrer"><Icon name="external" /><span>Pas dans la liste ? Chercher dans Google Maps, puis copie l'adresse ici</span></a>
+              <button type="button" className="link-btn" style={{ alignSelf: 'flex-start' }} onClick={() => setHits(undefined)}>Fermer</button>
+            </div>
+          )}
+          {p.location?.trim() && !findPlace(p.location, contacts) && !newPlace && !hits && (
             <button type="button" className="link-btn" style={{ alignSelf: 'flex-start', marginTop: 4 }} onClick={() => void offerPlace(undefined, true)}>Lieu inconnu : l'ajouter à mes lieux</button>
           )}
           {placeMsg && <span className="muted" style={{ fontWeight: 400 }}>{placeMsg}</span>}
@@ -667,6 +766,7 @@ function PrestaForm({ id }: { id: string }) {
               <button type="button" className="secondary" onClick={() => void computeKm()}>Calculer</button>
             </div>
             {kmMsg && <span className="muted" style={{ fontWeight: 400 }}>{kmMsg}</span>}
+            {home && dest.address.trim() && <a className="muted" style={{ fontWeight: 400, fontSize: 13 }} href={googleMapsUrl(knownPlaceAddress(dest.address, contacts)?.address || dest.address, home)} target="_blank" rel="noreferrer"><Icon name="external" /> Vérifier l'itinéraire dans Google Maps</a>}
           </Field>
         {newPlace && placeAt === 'trajet' && (
           <div className="presta-day presta-stack">
