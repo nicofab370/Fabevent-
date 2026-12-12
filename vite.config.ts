@@ -7,7 +7,9 @@ export default defineConfig({
   plugins: [
     react(),
     VitePWA({
-      registerType: 'autoUpdate',
+      // « prompt » : une nouvelle version ne recharge plus l'appli d'office (saisie en cours perdue) ;
+      // une bannière propose « Mettre à jour », sinon elle s'installe à la prochaine ouverture
+      registerType: 'prompt',
       includeAssets: ['icon.svg'],
       manifest: {
         name: 'FabEvent',
