@@ -9,6 +9,8 @@
 .presta-km { display: flex; gap: 6px; align-items: stretch; }
 .presta-km input { flex: 1; min-width: 0; }
 .presta-km button { flex: none; }
+.presta-time { display: flex; gap: 4px; }
+.presta-time select { flex: 1; min-width: 0; padding-left: 6px; padding-right: 6px; }
 
 /* fiche contact : section repliable */
 .presta-details { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 10px 12px; background: var(--soft); }
@@ -28,6 +30,9 @@
 .presta-list { display: grid; gap: 8px; }
 .presta-item { display: flex; gap: 12px; align-items: center; width: 100%; text-align: left; background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 14px; box-shadow: var(--shadow-xs); font-weight: 400; }
 .presta-item:hover { background: var(--hover); border-color: color-mix(in srgb, var(--accent) 40%, var(--border)); }
+.presta-row-wrap { display: flex; gap: 4px; align-items: stretch; }
+.presta-row-wrap .presta-item { flex: 1; min-width: 0; }
+.presta-row-del { flex: none; width: 44px; padding: 0; color: var(--muted); }
 .presta-item.todo { border-left: 4px solid var(--warn-strong); }
 .presta-date { flex: none; width: 52px; text-align: center; line-height: 1.1; }
 .presta-date b { display: block; font-size: 22px; font-weight: 700; }

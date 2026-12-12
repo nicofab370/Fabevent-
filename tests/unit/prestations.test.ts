@@ -160,3 +160,15 @@ describe('statut et facturation', () => {
     expect(prestasToInvoice(list, contacts, '2026-12').map((x) => x.key)).toEqual(['c1|mois|2026-12']);
   });
 });
+
+describe('règles générales', () => {
+  it('servent de défaut, la fiche du client garde la main', () => {
+    const s = { presta: { perKm: 0.4, defaultRules: { rateMode: 'horaire' as const, hourlyRate: 50, roundMinutes: 15, travel: 'complet' as const, depotAddress: 'ignoré' } } };
+    const sansRegle = effectiveRules({ prestaRules: undefined }, undefined, s);
+    expect(sansRegle).toMatchObject({ rateMode: 'horaire', hourlyRate: 50, roundMinutes: 15, travel: 'complet' });
+    expect(sansRegle.depotAddress).toBeUndefined();
+    const arto = effectiveRules({ prestaRules: { travel: 'franchise', hourlyRate: 45 } }, undefined, s);
+    expect(arto).toMatchObject({ rateMode: 'horaire', hourlyRate: 45, roundMinutes: 15, travel: 'franchise' });
+    expect(effectiveRules({ prestaRules: { travel: 'franchise' } }, { rules: { hourlyRate: 60 } }, s).hourlyRate).toBe(60);
+  });
+});

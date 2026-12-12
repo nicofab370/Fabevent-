@@ -119,8 +119,17 @@ const defined = <T extends object>(o: T | undefined): Partial<T> =>
   Object.fromEntries(Object.entries(o || {}).filter(([, v]) => v !== undefined && v !== null && v !== '')) as Partial<T>;
 
 /** Règles effectives d'une presta : valeurs par défaut ← règles du client ← surcharges de la presta. */
-export function effectiveRules(contact: Pick<Contact, 'prestaRules'> | undefined, presta?: Pick<Prestation, 'rules'>): EffectivePrestaRules {
-  return { ...DEFAULT_PRESTA_RULES, ...defined(contact?.prestaRules), ...defined(presta?.rules) };
+export function effectiveRules(
+  contact: Pick<Contact, 'prestaRules'> | undefined, presta?: Pick<Prestation, 'rules'>, settings?: Pick<Settings, 'presta'>,
+): EffectivePrestaRules {
+  // valeurs par défaut < paramètres généraux (Mes prestations) < fiche du client < presta
+  return { ...DEFAULT_PRESTA_RULES, ...defined(generalRules(settings)), ...defined(contact?.prestaRules), ...defined(presta?.rules) };
+}
+
+/** Règles générales (Paramètres › Mes prestations), sans ce qui n'a de sens que pour un client (dépôt, mots d'agenda). */
+export function generalRules(settings?: Pick<Settings, 'presta'>): ClientPrestaRules {
+  const { depotAddress: _d, depotKm: _k, agendaKeywords: _a, ...rest } = settings?.presta?.defaultRules || {};
+  return rest;
 }
 
 /** Prix au km HT : celui du client (ou de la presta), sinon celui des réglages « Mes prestations », sinon 0. */
@@ -270,7 +279,7 @@ export interface PrestaInvoiceGroup {
  * client : une facture par presta, ou un récap par client et par mois (mois du début de la presta).
  * `month` (AAAA-MM) : seulement les prestas de ce mois. Tri : mois, puis client, puis début.
  */
-export function prestasToInvoice(prestas: Prestation[], contacts: Contact[], month?: string): PrestaInvoiceGroup[] {
+export function prestasToInvoice(prestas: Prestation[], contacts: Contact[], month?: string, settings?: Pick<Settings, 'presta'>): PrestaInvoiceGroup[] {
   const byId = new Map(contacts.map((c) => [c.id, c]));
   const groups = new Map<string, PrestaInvoiceGroup>();
   const list = prestas
@@ -278,7 +287,7 @@ export function prestasToInvoice(prestas: Prestation[], contacts: Contact[], mon
     .sort((a, b) => a.start.localeCompare(b.start));
   for (const p of list) {
     const contact = byId.get(p.contactId!);
-    const mode = effectiveRules(contact).billing;
+    const mode = effectiveRules(contact, undefined, settings).billing;
     const m = p.start.slice(0, 7);
     const key = mode === 'mois' ? `${p.contactId}|mois|${m}` : `${p.contactId}|presta|${p.id}`;
     const g = groups.get(key) ?? { key, contactId: p.contactId!, contact, mode, month: m, prestas: [] };

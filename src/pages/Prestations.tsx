@@ -41,7 +41,7 @@ const fmtN = (n: number) => String(Math.round(n * 100) / 100).replace('.', ',');
 const time = (s: string) => (/T\d{2}:\d{2}/.test(s) ? s.slice(11, 16) : undefined);
 
 /** Totaux d'une presta d'après les règles de son client. */
-const totalsOf = (p: Prestation, contact: Contact | undefined, settings: Settings) => prestaTotals(p, effectiveRules(contact, p), settings);
+const totalsOf = (p: Prestation, contact: Contact | undefined, settings: Settings) => prestaTotals(p, effectiveRules(contact, p, settings), settings);
 
 /** Une presta « planifiée » dont la fin est passée devient « à compléter » (enregistré). */
 function useAutoStatus(prestas: Prestation[] | undefined) {
@@ -67,6 +67,19 @@ const clientsOf = (contacts: Contact[]) => contacts.filter((c) => c.type !== 'li
 
 /* ---------------------------------------------------------------- liste */
 
+/**
+ * Supprime une presta après confirmation. Une presta venue de l'agenda n'est pas effacée mais marquée supprimée
+ * (status ignorée + removed) : sinon la prochaine lecture de l'agenda la recréerait. Renvoie false si annulé.
+ */
+export async function deletePresta(p: Prestation): Promise<boolean> {
+  const name = `« ${p.title || 'Prestation'} » du ${new Date(p.start.slice(0, 10) + 'T12:00').toLocaleDateString('fr-BE')}`;
+  const warn = p.status === 'facturee' ? '\n\nElle est déjà facturée : la facture, elle, n\'est pas supprimée.' : '';
+  if (!confirm(`Supprimer la presta ${name} ?${warn}`)) return false;
+  if (p.source === 'agenda' && p.agendaUid) await save(db.prestations, { ...p, status: 'ignoree', removed: true });
+  else await db.prestations.delete(p.id);
+  return true;
+}
+
 function PrestaRow({ p, contact, settings }: { p: Prestation; contact?: Contact; settings: Settings }) {
   const nav = useNavigate();
   const date = p.days?.length ? [...p.days].sort((a, b) => a.date.localeCompare(b.date))[0].date : p.start.slice(0, 10);
@@ -74,7 +87,8 @@ function PrestaRow({ p, contact, settings }: { p: Prestation; contact?: Contact;
   const billed = p.status === 'completee' || p.status === 'facturee';
   const d = new Date(`${date}T12:00`);
   return (
-    <button type="button" className={'presta-item' + (p.status === 'a_completer' ? ' todo' : '')} onClick={() => nav('/prestations/' + p.id)}>
+    <div className="presta-row-wrap">
+    <button type="button" className={'presta-item' + (p.status === 'a_completer' ? ' todo' : '')} onClick={() => nav('/prestations/' + p.id)} aria-label={`Modifier ${p.title || 'la prestation'}`}>
       <span className="presta-date"><b>{d.getDate()}</b><small>{d.toLocaleDateString('fr-BE', { month: 'short' })}</small></span>
       <span className="presta-main">
         <strong>{p.title || 'Prestation'}</strong>
@@ -86,8 +100,10 @@ function PrestaRow({ p, contact, settings }: { p: Prestation; contact?: Contact;
         {billed && contact ? money(totalsOf(p, contact, settings).totalTTC) : p.status === 'a_completer' ? <span className="avail ko">Compléter</span> : ''}
         {p.status === 'facturee' && <span className="badge">Facturée</span>}
       </span>
-      <Icon name="chevron-right" />
+      <Icon name="edit" />
     </button>
+    <button type="button" className="ghost presta-row-del" onClick={() => void deletePresta(p)} aria-label={`Supprimer ${p.title || 'la prestation'}`} title="Supprimer"><Icon name="trash" /></button>
+    </div>
   );
 }
 
@@ -216,7 +232,7 @@ function QuickAdd({ contacts, onClose }: { contacts: Contact[]; onClose: () => v
   const nav = useNavigate();
   const today = isoDay(new Date());
   const [f, setF] = useState({ contactId: '', title: '', from: today, to: today, start: '08:00', end: '17:00', location: '' });
-  const [newClient, setNewClient] = useState(false);
+  const [newClient, setNewClient] = useState<false | 'new' | 'edit'>(false);
   const set = (k: keyof typeof f, v: string) => setF({ ...f, [k]: v, ...(k === 'from' && f.to < v ? { to: v } : {}) });
   const clients = clientsOf(contacts);
   const submit = async (e: React.FormEvent) => {
@@ -234,10 +250,11 @@ function QuickAdd({ contacts, onClose }: { contacts: Contact[]; onClose: () => v
     // presta déjà passée : directement au formulaire de fin
     if (status === 'a_completer') nav('/prestations/' + saved.id);
   };
+  const editing = newClient === 'edit' ? clients.find((c) => c.id === f.contactId) : undefined;
   if (newClient) {
     return (
-      <Modal title="Nouveau client" onClose={() => setNewClient(false)} wide>
-        <ContactForm initial={{ type: 'client', company: '' }} onDone={(c) => { setNewClient(false); if (c) setF({ ...f, contactId: c.id }); }} />
+      <Modal title={editing ? 'Modifier le client' : 'Nouveau client'} onClose={() => setNewClient(false)} wide>
+        <ContactForm initial={editing || { type: 'client', company: '' }} onDone={(c) => { setNewClient(false); if (c) setF({ ...f, contactId: c.id }); }} />
       </Modal>
     );
   }
@@ -250,7 +267,8 @@ function QuickAdd({ contacts, onClose }: { contacts: Contact[]; onClose: () => v
               <option value="">— Choisir —</option>
               {clients.map((c) => <option key={c.id} value={c.id}>{c.company}</option>)}
             </select>
-            <button type="button" className="secondary" onClick={() => setNewClient(true)} aria-label="Nouveau client" title="Nouveau client"><Icon name="plus" /></button>
+            {f.contactId && <button type="button" className="secondary" onClick={() => setNewClient('edit')} aria-label="Modifier le client" title="Modifier le client"><Icon name="edit" /></button>}
+            <button type="button" className="secondary" onClick={() => setNewClient('new')} aria-label="Nouveau client" title="Nouveau client"><Icon name="plus" /></button>
           </div>
         </Field>
         <Field label="Titre (facultatif)"><input value={f.title} onChange={(e) => set('title', e.target.value)} placeholder="Montage salon, régie concert…" /></Field>
@@ -259,8 +277,8 @@ function QuickAdd({ contacts, onClose }: { contacts: Contact[]; onClose: () => v
           <Field label="Au"><input type="date" required value={f.to} min={f.from} onChange={(e) => set('to', e.target.value)} /></Field>
         </div>
         <div className="presta-row2">
-          <Field label="Début"><input type="time" value={f.start} onChange={(e) => set('start', e.target.value)} /></Field>
-          <Field label="Fin"><input type="time" value={f.end} onChange={(e) => set('end', e.target.value)} /></Field>
+          <Field label="Début"><QuarterTime label="Début" required value={f.start} onChange={(v) => set('start', v || '')} /></Field>
+          <Field label="Fin"><QuarterTime label="Fin" required value={f.end} onChange={(v) => set('end', v || '')} /></Field>
         </div>
         <Field label="Lieu (adresse)"><input value={f.location} onChange={(e) => set('location', e.target.value)} placeholder="Rue, ville" /></Field>
         <button type="submit" className="presta-big">Ajouter la presta</button>
@@ -298,7 +316,7 @@ function PrestaList() {
     })();
     return () => { alive = false; };
   }, [agendaUid]); // eslint-disable-line react-hooks/exhaustive-deps
-  const all = prestas || [];
+  const all = (prestas || []).filter((p) => !p.removed);
   const cMap = new Map(contacts.map((c) => [c.id, c]));
   const count = (s: PrestaStatus) => all.filter((p) => p.status === s).length;
   const asked = params.get('filtre') as Filter | null;
@@ -352,10 +370,27 @@ function Stepper({ value, onChange, min = 0, max = 9, label }: { value: number; 
   );
 }
 
+/** Heure au quart d'heure : deux listes (heure, minutes 00/15/30/45) au lieu de l'horloge du téléphone. */
+function QuarterTime({ value, onChange, label, required }: { value?: string; onChange: (v: string | undefined) => void; label: string; required?: boolean }) {
+  const [hh, mm] = (value || '').split(':');
+  const mins = ['00', '15', '30', '45'];
+  // une heure venue de l'agenda hors quart d'heure reste visible telle quelle
+  if (mm && !mins.includes(mm)) mins.push(mm);
+  return (
+    <div className="presta-time">
+      <select aria-label={label + ' (heure)'} value={hh || ''} required={required} onChange={(e) => onChange(e.target.value ? `${e.target.value}:${mm && mins.includes(mm) ? mm : '00'}` : undefined)}>
+        {!required && <option value="">--</option>}
+        {Array.from({ length: 24 }, (_, i) => String(i).padStart(2, '0')).map((x) => <option key={x} value={x}>{x} h</option>)}
+      </select>
+      <select aria-label={label + ' (minutes)'} value={mm || '00'} disabled={!hh} onChange={(e) => onChange(`${hh}:${e.target.value}`)}>
+        {mins.sort().map((x) => <option key={x} value={x}>{x}</option>)}
+      </select>
+    </div>
+  );
+}
+
 function DayCard({ d, onChange, onRemove, travel, meal, index, round }: { d: PrestaDay; onChange: (d: PrestaDay) => void; onRemove?: () => void; travel: boolean; meal: number; index: number; round: number }) {
   const h = prestaDayHours(d, round);
-  // pas des horloges : 15 min pour un client au quart d'heure, 1 h pour un client à l'heure
-  const step = (round || 1) * 60;
   const set = <K extends keyof PrestaDay>(k: K, v: PrestaDay[K]) => { const n = { ...d, [k]: v }; if (v === undefined) delete n[k]; onChange(n); };
   return (
     <div className="presta-day">
@@ -364,8 +399,8 @@ function DayCard({ d, onChange, onRemove, travel, meal, index, round }: { d: Pre
         {onRemove && <button type="button" className="ghost" onClick={onRemove} aria-label={`Retirer le jour ${index + 1}`}><Icon name="trash" /></button>}
       </div>
       <div className="presta-row3">
-        <Field label="Début"><input type="time" step={step} value={d.start || ''} onChange={(e) => set('start', e.target.value || undefined)} /></Field>
-        <Field label="Fin"><input type="time" step={step} value={d.end || ''} onChange={(e) => set('end', e.target.value || undefined)} /></Field>
+        <Field label="Début"><QuarterTime label="Début" value={d.start} onChange={(v) => set('start', v)} /></Field>
+        <Field label="Fin"><QuarterTime label="Fin" value={d.end} onChange={(v) => set('end', v)} /></Field>
         <Field label="Pause (min)"><OptNum value={d.breakMinutes} onChange={(n) => set('breakMinutes', n)} placeholder="0" /></Field>
       </div>
       <div className="presta-row2" style={{ alignItems: 'end' }}>
@@ -392,7 +427,7 @@ function PrestaForm({ id }: { id: string }) {
   const [p, setP] = useState<Prestation | null>(null);
   const [kmMsg, setKmMsg] = useState('');
   const [busy, setBusy] = useState(false);
-  const [newClient, setNewClient] = useState(false);
+  const [newClient, setNewClient] = useState<false | 'new' | 'edit'>(false);
   const [focusExp, setFocusExp] = useState('');
   useEffect(() => { if (stored && (!p || p.id !== stored.id)) setP(withDays(stored)); }, [stored]); // eslint-disable-line react-hooks/exhaustive-deps
   // ouverte depuis un mail ou une notification sur un autre appareil : la presta peut arriver par la synchro
@@ -406,7 +441,7 @@ function PrestaForm({ id }: { id: string }) {
 
   const clients = clientsOf(contacts);
   const contact = p.contactId ? contacts.find((c) => c.id === p.contactId) : undefined;
-  const rules = effectiveRules(contact, p);
+  const rules = effectiveRules(contact, p, settings);
   const totals = prestaTotals(p, rules, settings);
   const dest = travelDestination(p, rules);
   const home = settings.presta?.homeAddress?.trim();
@@ -492,16 +527,15 @@ function PrestaForm({ id }: { id: string }) {
     nav('/prestations');
   };
   const remove = async () => {
-    if (!confirm('Supprimer définitivement cette presta ?')) return;
-    await db.prestations.delete(p.id);
-    nav('/prestations');
+    if (await deletePresta(p)) nav('/prestations');
   };
 
   if (newClient) {
+    const editing = newClient === 'edit' ? clients.find((c) => c.id === p.contactId) : undefined;
     return (
       <div className="card">
-        <h2>Nouveau client</h2>
-        <ContactForm initial={{ type: 'client', company: '' }} onDone={(c) => { setNewClient(false); if (c) upd({ contactId: c.id }); }} />
+        <h2>{editing ? 'Modifier le client' : 'Nouveau client'}</h2>
+        <ContactForm initial={editing || { type: 'client', company: '' }} onDone={(c) => { setNewClient(false); if (c) upd({ contactId: c.id }); }} />
       </div>
     );
   }
@@ -518,7 +552,8 @@ function PrestaForm({ id }: { id: string }) {
               <option value="">— Choisir le client —</option>
               {clients.map((c) => <option key={c.id} value={c.id}>{c.company}</option>)}
             </select>
-            <button type="button" className="secondary" onClick={() => setNewClient(true)} aria-label="Nouveau client" title="Nouveau client"><Icon name="plus" /></button>
+            {p.contactId && <button type="button" className="secondary" onClick={() => setNewClient('edit')} aria-label="Modifier le client" title="Modifier le client"><Icon name="edit" /></button>}
+            <button type="button" className="secondary" onClick={() => setNewClient('new')} aria-label="Nouveau client" title="Nouveau client"><Icon name="plus" /></button>
           </div>
         </Field>
         <Field label="Lieu"><input value={p.location || ''} onChange={(e) => upd({ location: e.target.value || undefined, ...(p.kmManual ? {} : { oneWayKm: undefined }) })} placeholder="Adresse du lieu" /></Field>
@@ -616,7 +651,7 @@ function PrestaForm({ id }: { id: string }) {
         <div className="row">
           {!invoiced && p.status !== 'completee' && <button type="button" className="secondary" disabled={busy} onClick={() => void later()}>Plus tard</button>}
           {!invoiced && p.status !== 'ignoree' && <button type="button" className="secondary" disabled={busy} onClick={() => void ignore()}>Ignorer</button>}
-          {!invoiced && p.source !== 'agenda' && <button type="button" className="danger" disabled={busy} onClick={() => void remove()}>Supprimer</button>}
+          <button type="button" className="danger" disabled={busy} onClick={() => void remove()}>Supprimer</button>
         </div>
       </div>
     </div>
@@ -641,7 +676,7 @@ export function PrestaDashCard() {
   const all = (prestas || []).filter((p) => p.status !== 'ignoree' && p.status !== 'a_trier');
   if (!all.length) return null;
   const todo = all.filter((p) => p.status === 'a_completer').sort((a, b) => b.start.localeCompare(a.start));
-  const groups = prestasToInvoice(all, contacts);
+  const groups = prestasToInvoice(all, contacts, undefined, settings);
   const due = groups.reduce((a, g) => a + prestaInvoiceLines(g.prestas, g.contact, settings).totalTTC, 0);
   const nDue = groups.reduce((a, g) => a + g.prestas.length, 0);
   const cMap = new Map(contacts.map((c) => [c.id, c]));

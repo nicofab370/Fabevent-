@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { PrestaSettings, Settings } from '../types';
 import PushToggle from './PushToggle';
-import { ChoiceChips, OptNum } from './PrestaRulesEditor';
+import { ChoiceChips, OptNum, PrestaRulesEditor } from './PrestaRulesEditor';
 import { Field } from './ui';
 
 /** Paramètres › Mes prestations (dans le formulaire des paramètres : enregistré par son bouton « Enregistrer »). */
@@ -17,14 +17,20 @@ export function PrestaSettingsForm({ s, setS }: { s: Settings; setS: (s: Setting
     <>
       <h2>Mes prestations (technicien freelance)</h2>
       <p className="muted" style={{ marginTop: 0 }}>
-        Quand je travaille comme technicien pour d'autres sociétés : point de départ des trajets, prix au km par défaut
-        (si le client n'en a pas) et rappels « presta à compléter ». Les tarifs se règlent dans la fiche de chaque client.
+        Quand je travaille comme technicien pour d'autres sociétés : point de départ des trajets, règles générales
+        (tarif, arrondi, trajet, repas, facturation) et rappels « presta à compléter ». Un client qui fonctionne autrement
+        se règle dans sa fiche (Mes prestations) : seul ce qui y est rempli remplace les règles générales.
       </p>
       <div className="form">
         <Field label="Adresse de mon domicile (départ des trajets)" full>
           <input value={p.homeAddress || ''} onChange={(e) => set('homeAddress', e.target.value || undefined)} placeholder="Rue, n°, code postal, ville" autoComplete="street-address" />
         </Field>
-        <Field label="Prix au km par défaut (€ HT)"><OptNum value={p.perKm} onChange={(n) => set('perKm', n)} placeholder="ex. 0,42" /></Field>
+        <div className="field full"><h3 style={{ margin: '8px 0 0' }}>Règles générales (tous les clients)</h3></div>
+        <Field label="Prix au km (€ HT)"><OptNum value={p.perKm} onChange={(n) => set('perKm', n)} placeholder="ex. 0,42" /></Field>
+        <div className="field full">
+          <PrestaRulesEditor general value={p.defaultRules} onChange={(v) => set('defaultRules', v)} />
+        </div>
+        <div className="field full"><h3 style={{ margin: '8px 0 0' }}>Rappels et agenda</h3></div>
         <Field label="E-mail pour les rappels">
           <input type="email" value={p.reminderEmail || ''} onChange={(e) => set('reminderEmail', e.target.value || undefined)} placeholder={s.company.email || 'moi@exemple.be'} />
         </Field>

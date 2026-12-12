@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ClientPrestaRules, PrestaBilling, PrestaRateMode, PrestaTravelMode } from '../types';
 import { PRESTA_BILLING_LABELS, PRESTA_RATE_LABELS, PRESTA_TRAVEL_LABELS } from '../types';
-import { DEFAULT_DAY_HOURS, DEFAULT_FREE_KM } from '../prestations';
+import { DEFAULT_DAY_HOURS, DEFAULT_FREE_KM, generalRules } from '../prestations';
 import { drivingRoute } from '../geo';
 import { Field, useSettings } from './ui';
 import '../prestations.css';
@@ -54,22 +54,37 @@ export function PrestaRulesSection({ value, onChange }: { value?: ClientPrestaRu
   );
 }
 
+const num = (n?: number) => (n != null ? String(n).replace('.', ',') : undefined);
+
 /**
- * Règles de mes prestations chez un client (Contact.prestaRules) : tarif, trajet, dépôt, forfait repas, facturation.
- * Monté dans la fiche contact, section repliable « Mes prestations ».
+ * Règles de mes prestations : tarif, arrondi, trajet, dépôt, forfait repas, facturation.
+ * - chez un client (Contact.prestaRules, fiche contact, section « Mes prestations ») : un champ laissé vide reprend
+ *   les paramètres généraux, montrés en indication ;
+ * - `general` : les paramètres généraux eux-mêmes (Paramètres › Mes prestations), sans dépôt ni mots d'agenda.
  */
-export function PrestaRulesEditor({ value, onChange }: { value?: ClientPrestaRules; onChange: (v: ClientPrestaRules | undefined) => void }) {
+export function PrestaRulesEditor({ value, onChange, general }: { value?: ClientPrestaRules; onChange: (v: ClientPrestaRules | undefined) => void; general?: boolean }) {
   const settings = useSettings();
   const r = value || {};
+  const g: ClientPrestaRules = general ? {} : generalRules(settings);
+  /** « · général » à côté d'un choix que le client ne fixe pas lui-même */
+  const tag = (k: keyof ClientPrestaRules) => (!general && r[k] === undefined ? <span className="muted" style={{ fontWeight: 400 }}> · paramètres généraux</span> : null);
+  const own = (['rateMode', 'dayRate', 'dayHours', 'overtimeRate', 'hourlyRate', 'roundMinutes', 'travel', 'freeKm', 'perKm', 'mealAllowance', 'billing'] as const).filter((k) => r[k] !== undefined);
+  const resetToGeneral = () => {
+    const keep: ClientPrestaRules = {};
+    for (const k of ['depotAddress', 'depotKm', 'agendaKeywords'] as const) if (r[k] !== undefined) (keep as Record<string, unknown>)[k] = r[k];
+    onChange(Object.keys(keep).length ? keep : undefined);
+  };
   const [calc, setCalc] = useState('');
   const set = <K extends keyof ClientPrestaRules>(k: K, v: ClientPrestaRules[K]) => {
     const n: ClientPrestaRules = { ...r, [k]: v };
     if (v === undefined || v === '') delete n[k];
     onChange(Object.keys(n).length ? n : undefined);
   };
-  const rate: PrestaRateMode = r.rateMode || 'forfait';
-  const travel: PrestaTravelMode = r.travel || 'aucun';
-  const freeKm = r.freeKm ?? DEFAULT_FREE_KM;
+  const rate: PrestaRateMode = r.rateMode || g.rateMode || 'forfait';
+  const travel: PrestaTravelMode = r.travel || g.travel || 'aucun';
+  const freeKm = r.freeKm ?? g.freeKm ?? DEFAULT_FREE_KM;
+  const dayRate = r.dayRate ?? g.dayRate;
+  const dayHours = r.dayHours ?? g.dayHours ?? DEFAULT_DAY_HOURS;
   const home = settings.presta?.homeAddress?.trim();
 
   const compute = async () => {
@@ -87,25 +102,32 @@ export function PrestaRulesEditor({ value, onChange }: { value?: ClientPrestaRul
 
   return (
     <div className="form presta-rules">
-      <Field label="Mode de tarif" full>
+      {!general && (
+        <div className="field full muted" style={{ fontWeight: 400 }}>
+          Ce que tu laisses vide ici reprend tes paramètres généraux (Paramètres › Mes prestations), montrés en gris.
+          Ne remplis que ce qui change pour ce client.
+          {own.length > 0 && <> <button type="button" className="link-btn" onClick={resetToGeneral}>Tout remettre aux paramètres généraux</button></>}
+        </div>
+      )}
+      <Field label={<>Mode de tarif{tag('rateMode')}</>} full>
         <ChoiceChips label="Mode de tarif" value={rate} options={PRESTA_RATE_LABELS} onChange={(k) => set('rateMode', k)} />
       </Field>
       {rate === 'forfait' && <>
-        <Field label="Forfait journée (€ HT)"><OptNum value={r.dayRate} onChange={(n) => set('dayRate', n)} placeholder="ex. 300" /></Field>
-        <Field label="Heures comprises dans le forfait"><OptNum value={r.dayHours} onChange={(n) => set('dayHours', n)} placeholder={String(DEFAULT_DAY_HOURS)} /></Field>
-        <Field label="Taux des heures sup. (€ HT / h)"><OptNum value={r.overtimeRate} onChange={(n) => set('overtimeRate', n)} placeholder={r.dayRate ? `${String(Math.round(r.dayRate / (r.dayHours || DEFAULT_DAY_HOURS) * 100) / 100).replace('.', ',')} (forfait ÷ heures)` : 'ex. 40'} /></Field>
+        <Field label="Forfait journée (€ HT)"><OptNum value={r.dayRate} onChange={(n) => set('dayRate', n)} placeholder={num(g.dayRate) || 'ex. 300'} /></Field>
+        <Field label="Heures comprises dans le forfait"><OptNum value={r.dayHours} onChange={(n) => set('dayHours', n)} placeholder={num(g.dayHours) || String(DEFAULT_DAY_HOURS)} /></Field>
+        <Field label="Taux des heures sup. (€ HT / h)"><OptNum value={r.overtimeRate} onChange={(n) => set('overtimeRate', n)} placeholder={num(g.overtimeRate) || (dayRate ? `${num(Math.round(dayRate / dayHours * 100) / 100)} (forfait ÷ heures)` : 'ex. 40')} /></Field>
       </>}
-      {rate === 'horaire' && <Field label="Taux horaire (€ HT / h)"><OptNum value={r.hourlyRate} onChange={(n) => set('hourlyRate', n)} placeholder="ex. 40" /></Field>}
+      {rate === 'horaire' && <Field label="Taux horaire (€ HT / h)"><OptNum value={r.hourlyRate} onChange={(n) => set('hourlyRate', n)} placeholder={num(g.hourlyRate) || 'ex. 40'} /></Field>}
       {rate !== 'libre' && (
-        <Field label="Heures prestées arrondies" full>
-          <ChoiceChips label="Arrondi des heures" value={String(r.roundMinutes ?? 60) as '15' | '30' | '60' | '0'}
+        <Field label={<>Heures prestées arrondies{tag('roundMinutes')}</>} full>
+          <ChoiceChips label="Arrondi des heures" value={String(r.roundMinutes ?? g.roundMinutes ?? 60) as '15' | '30' | '60' | '0'}
             options={{ 15: 'Au quart d\'heure', 30: 'À la demi-heure', 60: 'À l\'heure', 0: 'Exact' } as Record<'15' | '30' | '60' | '0', string>}
             onChange={(k) => set('roundMinutes', Number(k))} />
         </Field>
       )}
       {rate === 'libre' && <p className="muted field full" style={{ margin: 0 }}>Le montant se saisit à chaque presta, dans le formulaire de fin de presta.</p>}
 
-      <Field label="Trajet" full>
+      <Field label={<>Trajet{tag('travel')}</>} full>
         <ChoiceChips label="Trajet" value={travel} options={{ aucun: 'Aucun', complet: '100 % aller-retour', franchise: 'Franchise' } as Record<PrestaTravelMode, string>} onChange={(k) => set('travel', k)} />
         <span className="muted" style={{ fontWeight: 400 }}>
           {travel === 'aucun' && PRESTA_TRAVEL_LABELS.aucun + '.'}
@@ -113,11 +135,12 @@ export function PrestaRulesEditor({ value, onChange }: { value?: ClientPrestaRul
           {travel === 'franchise' && `Km facturés par jour : (aller − ${freeKm}) × 2 ; rien si l'aller fait moins de ${freeKm} km.`}
         </span>
       </Field>
-      {travel === 'franchise' && <Field label="Franchise (km sur l'aller)"><OptNum value={r.freeKm} onChange={(n) => set('freeKm', n)} placeholder={String(DEFAULT_FREE_KM)} /></Field>}
-      {travel !== 'aucun' && <Field label={`Prix au km (€ HT${settings.presta?.perKm != null ? `, défaut ${String(settings.presta.perKm).replace('.', ',')}` : ''})`}>
+      {travel === 'franchise' && <Field label="Franchise (km sur l'aller)"><OptNum value={r.freeKm} onChange={(n) => set('freeKm', n)} placeholder={num(g.freeKm) || String(DEFAULT_FREE_KM)} /></Field>}
+      {travel !== 'aucun' && !general && <Field label={`Prix au km (€ HT${settings.presta?.perKm != null ? `, défaut ${String(settings.presta.perKm).replace('.', ',')}` : ''})`}>
         <OptNum value={r.perKm} onChange={(n) => set('perKm', n)} placeholder={settings.presta?.perKm != null ? String(settings.presta.perKm).replace('.', ',') : 'ex. 0,42'} />
       </Field>}
 
+      {!general && <>
       <Field label="Adresse du dépôt (quand je conduis un véhicule de la boîte)" full>
         <input value={r.depotAddress || ''} onChange={(e) => set('depotAddress', e.target.value || undefined)} placeholder="Rue, n°, code postal, ville" />
       </Field>
@@ -133,9 +156,10 @@ export function PrestaRulesEditor({ value, onChange }: { value?: ClientPrestaRul
         <input value={r.agendaKeywords || ''} onChange={(e) => set('agendaKeywords', e.target.value || undefined)} placeholder="ex. Forest National, AB, Lotto Arena" />
         <span className="muted" style={{ fontWeight: 400 }}>Séparés par des virgules. Un événement de ton agenda dont le titre ou le lieu contient un de ces mots (ou le nom du client) est relié à ce client.</span>
       </Field>
-      <Field label="Forfait repas par jour (€, refacturé tel quel)"><OptNum value={r.mealAllowance} onChange={(n) => set('mealAllowance', n)} placeholder="aucun" /></Field>
-      <Field label="Facturation" full>
-        <ChoiceChips label="Facturation" value={(r.billing || 'presta') as PrestaBilling} options={PRESTA_BILLING_LABELS} onChange={(k) => set('billing', k)} />
+      </>}
+      <Field label="Forfait repas par jour (€, refacturé tel quel)"><OptNum value={r.mealAllowance} onChange={(n) => set('mealAllowance', n)} placeholder={num(g.mealAllowance) || 'aucun'} /></Field>
+      <Field label={<>Facturation{tag('billing')}</>} full>
+        <ChoiceChips label="Facturation" value={(r.billing || g.billing || 'presta') as PrestaBilling} options={PRESTA_BILLING_LABELS} onChange={(k) => set('billing', k)} />
       </Field>
     </div>
   );

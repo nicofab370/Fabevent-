@@ -1569,6 +1569,8 @@ export interface Prestation extends Base {
   agendaUid?: string;
   /** dernière modification de l'événement d'agenda connue (DTSTAMP / LAST-MODIFIED) */
   agendaStamp?: string;
+  /** supprimée par moi alors qu'elle vient de l'agenda : gardée (invisible) pour que la lecture de l'agenda ne la recrée pas */
+  removed?: boolean;
   /** job créé automatiquement depuis l'agenda (mode « tout est un job »), pas encore confirmé ni modifié par moi :
    *  suit l'agenda (supprimé s'il disparaît) ; effacé dès que j'enregistre le formulaire ou que je le garde */
   agendaAuto?: boolean;
@@ -1605,6 +1607,9 @@ export interface PrestaSettings {
   homeAddress?: string;
   /** prix au km HT par défaut (si le client n'en a pas) */
   perKm?: number;
+  /** règles générales de mes prestas (tarif, arrondi, trajet, repas, facturation) : valent pour tout client
+   *  qui n'a pas sa propre valeur dans Contact.prestaRules */
+  defaultRules?: ClientPrestaRules;
   /** adresse secrète iCal (ICS) de Google Agenda : à ne jamais afficher en clair ni partager */
   agendaUrl?: string;
   /** dernière lecture réussie de l'agenda (ISO) */
