@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { eventDays, guessClient, planAgendaSync } from '../../src/agendaSync';
+import { eventDays, guessClient, isDoubtful, looksPersonal, planAgendaSync } from '../../src/agendaSync';
 import type { AgendaEvent } from '../../src/ics';
 import type { Contact, Prestation } from '../../src/types';
 
@@ -83,5 +83,64 @@ describe('guessClient', () => {
     expect(guessClient('Liège Expo montage', contacts)).toBeUndefined();
     expect(guessClient('Fabrication', contacts)).toBeUndefined();
     expect(guessClient('AB montage', contacts)).toBeUndefined();
+  });
+});
+
+describe('mode « tout est un job »', () => {
+  const at = new Date('2026-12-10T12:00');
+  const arto: Contact = { id: 'arto', createdAt: t, updatedAt: t, type: 'client', company: 'Arto', prestaRules: { agendaKeywords: 'Forest National, Lotto Arena' } };
+  const sono: Contact = { id: 'sono', createdAt: t, updatedAt: t, type: 'client', company: 'Sono Plus SRL' };
+  const contacts = [arto, sono];
+  const run = (base: Prestation[], events: AgendaEvent[], history: Prestation[] = base) => {
+    const plan = planAgendaSync(base, events, win, t, { mode: 'jobs', contacts, history, at });
+    const byId = new Map(base.map((p) => [p.id, p]));
+    for (const p of plan.put) byId.set(p.id, p);
+    for (const id of plan.remove) byId.delete(id);
+    return { plan, base: [...byId.values()] };
+  };
+
+  it('chaque événement devient un job relié au client deviné, planifié ou à compléter s\'il est fini', () => {
+    const r = run([], [
+      ev('e1', { title: 'Concert', location: 'Forest National, Bruxelles', start: '2026-12-12T08:00', end: '2026-12-12T23:00' }),
+      ev('e2', { title: 'Sono Plus – salon', start: '2026-12-05T08:00', end: '2026-12-05T18:00' }),
+      ev('e3', { title: 'Dentiste', location: '', start: '2026-12-15T10:00', end: '2026-12-15T11:00' }),
+    ]);
+    const get = (uid: string) => r.base.find((p) => p.agendaUid === uid)!;
+    expect(get('e1')).toMatchObject({ contactId: 'arto', status: 'planifiee', agendaAuto: true });
+    expect(get('e2')).toMatchObject({ contactId: 'sono', status: 'a_completer', agendaAuto: true });
+    expect(get('e3')).toMatchObject({ contactId: undefined, status: 'planifiee' });
+    // proposés à la suppression : sans client ou perso
+    expect(r.base.filter(isDoubtful).map((p) => p.agendaUid)).toEqual(['e3']);
+    expect(looksPersonal('Anniv de maman')).toBe(true);
+    expect(looksPersonal('Montage Forest National')).toBe(false);
+  });
+
+  it('un job automatique qui disparaît de l\'agenda est retiré ; confirmé par moi, il reste', () => {
+    const a = run([], [ev('e1', { title: 'Arto' }), ev('e2', { title: 'Arto' })]);
+    const kept = a.base.map((p) => (p.agendaUid === 'e2' ? { ...p, agendaAuto: undefined } : p));
+    const b = run(kept, []);
+    expect(b.base.map((p) => p.agendaUid)).toEqual(['e2']);
+  });
+
+  it('les événements encore « à trier » deviennent des jobs ; un client reconnu plus tard est relié', () => {
+    const old = planAgendaSync([], [ev('e1', { title: 'Lotto Arena' }), ev('e2', { title: 'Inconnu SA' })], win, t).put;
+    expect(old.every((p) => p.status === 'a_trier')).toBe(true);
+    const r = run(old, [ev('e1', { title: 'Lotto Arena' }), ev('e2', { title: 'Inconnu SA' })]);
+    expect(r.base.find((p) => p.agendaUid === 'e1')).toMatchObject({ contactId: 'arto', agendaAuto: true });
+    const e2 = r.base.find((p) => p.agendaUid === 'e2')!;
+    expect(e2.contactId).toBeUndefined();
+    const inconnu: Contact = { id: 'inc', createdAt: t, updatedAt: t, type: 'client', company: 'Inconnu' };
+    const plan = planAgendaSync(r.base, [ev('e2', { title: 'Inconnu SA' })], win, t, { mode: 'jobs', contacts: [...contacts, inconnu], at });
+    expect(plan.put.find((p) => p.agendaUid === 'e2')?.contactId).toBe('inc');
+  });
+
+  it('apprentissage : même lieu ou même titre qu\'un job déjà relié à un client', () => {
+    const past = { id: 'h1', createdAt: t, updatedAt: t, title: 'Montage scène', location: 'Palais 12, Heysel', contactId: 'sono', status: 'facturee', start: '2026-11-01T08:00', end: '2026-11-01T18:00', days: [], source: 'manuel' } as Prestation;
+    expect(guessClient('Démontage', contacts, 'Palais 12, Heysel', [past])?.id).toBe('sono');
+    expect(guessClient('Montage scène', contacts, '', [past])?.id).toBe('sono');
+    // le nom ou un mot-clé dans le titre passe avant l'historique
+    expect(guessClient('Arto démontage', contacts, 'Palais 12, Heysel', [past])?.id).toBe('arto');
+    // un job ignoré n'apprend rien
+    expect(guessClient('Montage scène', contacts, '', [{ ...past, status: 'ignoree' }])).toBeUndefined();
   });
 });

@@ -1,7 +1,7 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { guessClient, syncAgenda } from '../agendaSync';
+import { guessClient, isDoubtful, looksPersonal, syncAgenda } from '../agendaSync';
 import { db, getSettings } from '../db';
 import { statusAfterEnd } from '../prestations';
 import type { Contact, Prestation } from '../types';
@@ -12,7 +12,9 @@ import { useSettings } from './ui';
 /*
  * « Dans ton agenda : N événements à trier » (Mes prestations) : les événements importés de l'agenda du propriétaire
  * (src/agendaSync.ts), à classer un par un : presta chez tel client (→ planifiée, ou à compléter si elle est finie),
- * ou perso (→ ignorée, ne réapparaît plus). Lit l'agenda au montage si la dernière lecture date de plus de 30 minutes.
+ * ou perso (→ ignorée, ne réapparaît plus). Mode « tout est un job » (défaut) : seuls les jobs automatiques douteux
+ * (sans client reconnu ou au titre perso) sont proposés : Garder ou Supprimer.
+ * Lit l'agenda au montage si la dernière lecture date de plus de 30 minutes.
  */
 
 const STALE_MS = 30 * 60 * 1000;
@@ -37,7 +39,11 @@ function ago(iso?: string): string {
 
 export default function AgendaInbox() {
   const s = useSettings();
-  const toSort = useLiveQuery(() => db.prestations.where('status').equals('a_trier').toArray(), []);
+  const jobsMode = (s.presta?.agendaMode || 'jobs') === 'jobs';
+  // à trier (mode « je trie ») + jobs automatiques douteux (mode « tout est un job ») ; toutes les prestas servent
+  // aussi d'historique pour deviner le client (même lieu, même titre)
+  const allPrestas = useLiveQuery(() => db.prestations.toArray(), []);
+  const toSort = useMemo(() => allPrestas?.filter((p) => p.status === 'a_trier' || isDoubtful(p)), [allPrestas]);
   const contacts = useLiveQuery(() => db.contacts.toArray(), []);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -101,7 +107,7 @@ export default function AgendaInbox() {
   if (!list.length) {
     return (
       <div className="actions muted" style={{ fontSize: 13, margin: '0 0 12px' }}>
-        <span><Icon name="calendar" /> Agenda : rien à trier · {ago(s.presta?.agendaSyncedAt)}</span>
+        <span><Icon name="calendar" /> Agenda : {jobsMode ? 'tes jobs sont à jour' : 'rien à trier'} · {ago(s.presta?.agendaSyncedAt)}</span>
         {refreshBtn}
         {error && <span className="avail ko">{error}</span>}
         {info && !error && <span>{info}</span>}
@@ -114,14 +120,32 @@ export default function AgendaInbox() {
     setError('');
     await patch(db.prestations, p.id, { contactId, status: statusAfterEnd({ ...p, status: 'planifiee' }) });
   };
-  const ignore = (p: Prestation) => patch(db.prestations, p.id, { status: 'ignoree' });
+  const ignore = (p: Prestation) => patch(db.prestations, p.id, { status: 'ignoree', agendaAuto: undefined });
+  /** garder ce job (avec le client choisi, s'il y en a un) : il ne sera plus proposé à la suppression */
+  const keep = async (p: Prestation, contactId: string) => {
+    setError('');
+    if (p.status === 'a_trier') return classify(p, contactId);
+    await patch(db.prestations, p.id, { contactId: contactId || p.contactId, agendaAuto: undefined });
+  };
+  const removeAll = async () => {
+    if (!confirm(`Supprimer ces ${list.length} événements de tes jobs ? Ils ne reviendront pas (même s'ils restent dans ton agenda).`)) return;
+    for (const p of list) await ignore(p);
+  };
+  const history = allPrestas || [];
 
   return (
     <div className="card">
       <h2 style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-        <Icon name="calendar" /> Dans ton agenda : {list.length} événement{list.length > 1 ? 's' : ''} à trier
+        <Icon name="calendar" /> {jobsMode ? `À vérifier : ${list.length} job${list.length > 1 ? 's' : ''} de ton agenda` : `Dans ton agenda : ${list.length} événement${list.length > 1 ? 's' : ''} à trier`}
         <span style={{ marginLeft: 'auto' }}>{refreshBtn}</span>
       </h2>
+      {jobsMode && (
+        <p style={{ fontSize: 13, margin: '0 0 6px' }}>
+          Tous tes événements sont devenus des jobs. Ceux-ci n'ont pas de client reconnu ou ressemblent à un rendez-vous perso :
+          supprime ceux qui ne sont pas des jobs, garde les autres.
+          {list.length > 1 && <> <button type="button" className="ghost small" onClick={() => void removeAll()}><Icon name="trash" />Tout supprimer</button></>}
+        </p>
+      )}
       <p className="muted" style={{ fontSize: 13, marginTop: 0 }}>
         {ago(s.presta?.agendaSyncedAt)}{!hasUrl && <> · <Link to="/parametres?rubrique=presta">régler l’agenda</Link></>}
       </p>
@@ -129,22 +153,26 @@ export default function AgendaInbox() {
       {info && !error && <p className="muted" role="status">{info}</p>}
       <div style={{ display: 'grid', gap: 10 }}>
         {list.map((p) => {
-          const guess = guessClient(p.title, companies as Contact[], p.location || '');
-          const value = chosen[p.id] ?? guess?.id ?? '';
+          const guess = p.contactId ? undefined : guessClient(p.title, companies as Contact[], p.location || '', history);
+          const value = chosen[p.id] ?? p.contactId ?? guess?.id ?? '';
+          const why = p.status === 'a_trier' ? '' : looksPersonal(p.title) ? 'ressemble à un rendez-vous perso' : 'client pas reconnu';
           return (
             <div key={p.id} style={{ border: '1px solid var(--border)', borderRadius: 'var(--radius)', padding: 12, display: 'grid', gap: 8 }}>
               <div>
                 <div className="muted" style={{ fontSize: 13 }}>{when(p)}</div>
                 <strong style={{ overflowWrap: 'anywhere' }}>{p.title}</strong>
                 {p.location && <div className="muted" style={{ fontSize: 13, overflowWrap: 'anywhere' }}><Icon name="pin" /> {p.location}</div>}
+                {why && <div className="muted" style={{ fontSize: 12 }}>{why}</div>}
               </div>
               <div className="actions">
                 <select aria-label={`Client de « ${p.title} »`} value={value} onChange={(e) => setChosen({ ...chosen, [p.id]: e.target.value })} style={{ flex: '1 1 180px', minWidth: 0 }}>
                   <option value="">Client…</option>
                   {companies.map((c) => <option key={c.id} value={c.id}>{c.company}{guess?.id === c.id ? ' (suggéré)' : ''}</option>)}
                 </select>
-                <button type="button" className="small" disabled={!value} onClick={() => classify(p, value)}><Icon name="check" />C’est une presta</button>
-                <button type="button" className="ghost small" onClick={() => ignore(p)}>Perso, ignorer</button>
+                {p.status === 'a_trier'
+                  ? <button type="button" className="small" disabled={!value} onClick={() => classify(p, value)}><Icon name="check" />C’est une presta</button>
+                  : <button type="button" className="small" onClick={() => void keep(p, value)}><Icon name="check" />Garder</button>}
+                <button type="button" className="ghost small" onClick={() => ignore(p)}><Icon name="trash" />{p.status === 'a_trier' ? 'Perso, ignorer' : 'Supprimer'}</button>
               </div>
             </div>
           );

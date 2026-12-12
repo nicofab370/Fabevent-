@@ -129,6 +129,10 @@ export function PrestaRulesEditor({ value, onChange }: { value?: ClientPrestaRul
         {calc && <span className="muted" style={{ fontWeight: 400 }}>{calc}</span>}
       </Field>
 
+      <Field label="Mots dans l'agenda" full>
+        <input value={r.agendaKeywords || ''} onChange={(e) => set('agendaKeywords', e.target.value || undefined)} placeholder="ex. Forest National, AB, Lotto Arena" />
+        <span className="muted" style={{ fontWeight: 400 }}>Séparés par des virgules. Un événement de ton agenda dont le titre ou le lieu contient un de ces mots (ou le nom du client) est relié à ce client.</span>
+      </Field>
       <Field label="Forfait repas par jour (€, refacturé tel quel)"><OptNum value={r.mealAllowance} onChange={(n) => set('mealAllowance', n)} placeholder="aucun" /></Field>
       <Field label="Facturation" full>
         <ChoiceChips label="Facturation" value={(r.billing || 'presta') as PrestaBilling} options={PRESTA_BILLING_LABELS} onChange={(k) => set('billing', k)} />

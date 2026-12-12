@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { PrestaSettings, Settings } from '../types';
 import PushToggle from './PushToggle';
-import { OptNum } from './PrestaRulesEditor';
+import { ChoiceChips, OptNum } from './PrestaRulesEditor';
 import { Field } from './ui';
 
 /** Paramètres › Mes prestations (dans le formulaire des paramètres : enregistré par son bouton « Enregistrer »). */
@@ -40,6 +40,15 @@ export function PrestaSettingsForm({ s, setS }: { s: Settings; setS: (s: Setting
             Google Agenda (sur ordinateur) : ⚙ Paramètres → ton agenda → « Intégrer l'agenda » → « Adresse secrète au format iCal ».
             Garde ce lien pour toi : il donne accès à ton agenda.
             {p.agendaSyncedAt ? ` Dernière lecture : ${new Date(p.agendaSyncedAt).toLocaleString('fr-BE')}.` : ''}
+          </span>
+        </Field>
+        <Field label="Événements de l'agenda" full>
+          <ChoiceChips label="Événements de l'agenda" value={p.agendaMode || 'jobs'}
+            options={{ jobs: 'Tout est un job, je supprime le reste', trier: 'Je trie chaque événement' }}
+            onChange={(k) => set('agendaMode', k === 'jobs' ? undefined : k)} />
+          <span className="muted" style={{ fontWeight: 400 }}>
+            Le client est reconnu tout seul quand le titre ou le lieu contient son nom, un de ses « mots dans l'agenda »
+            (fiche du client → Mes prestations), ou le même lieu / le même titre qu'un job déjà relié à ce client.
           </span>
         </Field>
         <div className="field full">

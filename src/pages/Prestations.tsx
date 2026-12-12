@@ -458,7 +458,8 @@ function PrestaForm({ id }: { id: string }) {
   const persist = async (status: PrestaStatus) => {
     const n = normalized();
     const done = status === 'completee';
-    return save(db.prestations, { ...n, status, completedAt: done ? new Date().toISOString() : n.completedAt });
+    // enregistré par moi : ce n'est plus un job automatique de l'agenda (il ne suit plus l'agenda, n'est plus « à vérifier »)
+    return save(db.prestations, { ...n, status, agendaAuto: undefined, completedAt: done ? new Date().toISOString() : n.completedAt });
   };
   const check = () => {
     if (!p.contactId) { alert('Choisis le client.'); return false; }
