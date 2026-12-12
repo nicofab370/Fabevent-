@@ -228,6 +228,55 @@ function ToInvoice({ prestas, contacts, settings }: { prestas: Prestation[]; con
   );
 }
 
+/**
+ * Lieu de la fenêtre « Nouvelle presta » : champ + loupe (recherche par nom, plus proche du domicile d'abord).
+ * Un lieu choisi remplit l'adresse complète et, s'il a un nom, s'ajoute à mes lieux.
+ */
+function QuickPlace({ value, onChange, contacts }: { value: string; onChange: (v: string) => void; contacts: Contact[] }) {
+  const settings = useSettings();
+  const [hits, setHits] = useState<PlaceHit[] | undefined>(undefined);
+  const [msg, setMsg] = useState('');
+  const find = async () => {
+    const q = value.trim();
+    if (q.length < 3) { setMsg('Tape au moins 3 lettres du nom ou de l\'adresse.'); return; }
+    setMsg('Recherche…'); setHits(undefined);
+    try {
+      const home = settings.presta?.homeAddress?.trim();
+      const list = await searchPlaces(q, home ? await locate(home) : undefined);
+      setHits(list); setMsg(list.length ? '' : 'Aucun lieu trouvé.');
+    } catch (e) { setMsg('Recherche impossible : ' + (e as Error).message); }
+  };
+  const pick = async (h: PlaceHit) => {
+    setHits(undefined);
+    onChange(placeText(h));
+    if (h.name && !findPlace(h.name, contacts)) {
+      await save(db.contacts, { type: 'lieu', company: h.name, address: h.address, postalCode: h.postalCode, city: h.city });
+      setMsg(`« ${h.name} » ajouté à tes lieux.`);
+    } else setMsg('');
+  };
+  return (
+    <>
+      <div className="presta-km">
+        <input value={value} list="presta-lieux-q" onChange={(e) => onChange(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void find(); } }} placeholder="Adresse ou nom du lieu" aria-label="Lieu" />
+        <button type="button" className="secondary" onClick={() => void find()} aria-label="Chercher le lieu" title="Chercher le lieu"><Icon name="search" /></button>
+      </div>
+      <datalist id="presta-lieux-q">{contacts.filter((c) => c.type === 'lieu' && c.company).map((c) => <option key={c.id} value={c.company} />)}</datalist>
+      {msg && <span className="muted" style={{ fontWeight: 400 }}>{msg}</span>}
+      {hits && (
+        <div className="presta-hits" role="listbox" aria-label="Lieux trouvés">
+          {hits.map((h, i) => (
+            <button key={i} type="button" role="option" aria-selected={false} className="presta-hit" onClick={() => void pick(h)}>
+              <Icon name="pin" />
+              <span><strong>{h.name || h.address || h.label}</strong><small>{[h.name ? h.address : '', [h.postalCode, h.city].filter(Boolean).join(' ')].filter(Boolean).join(', ')}</small></span>
+            </button>
+          ))}
+          <a className="presta-hit muted" href={googleMapsUrl(value)} target="_blank" rel="noreferrer"><Icon name="external" /><span>Pas dans la liste ? Chercher dans Google Maps, puis copie l'adresse ici</span></a>
+        </div>
+      )}
+    </>
+  );
+}
+
 function QuickAdd({ contacts, onClose }: { contacts: Contact[]; onClose: () => void }) {
   const nav = useNavigate();
   const today = isoDay(new Date());
@@ -280,7 +329,7 @@ function QuickAdd({ contacts, onClose }: { contacts: Contact[]; onClose: () => v
           <Field label="Début"><QuarterTime label="Début" required value={f.start} onChange={(v) => set('start', v || '')} /></Field>
           <Field label="Fin"><QuarterTime label="Fin" required value={f.end} onChange={(v) => set('end', v || '')} /></Field>
         </div>
-        <Field label="Lieu (adresse)"><input value={f.location} onChange={(e) => set('location', e.target.value)} placeholder="Rue, ville" /></Field>
+        <Field label="Lieu"><QuickPlace value={f.location} onChange={(v) => set('location', v)} contacts={contacts} /></Field>
         <button type="submit" className="presta-big">Ajouter la presta</button>
       </form>
     </Modal>
