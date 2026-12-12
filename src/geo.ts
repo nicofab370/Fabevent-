@@ -97,6 +97,77 @@ function haversineKm(a: { lat: number; lon: number }, b: { lat: number; lon: num
 }
 
 /** `approx` : adresse réellement trouvée quand l'adresse saisie a dû être simplifiée (ex. « 1000 Bruxelles ») */
+/** Un résultat de recherche de lieu (à choisir dans une liste). */
+export interface PlaceHit extends PlaceInfo { lat: number; lon: number; label: string; kind?: string }
+
+type PhotonFeature = { geometry: { coordinates: [number, number] }; properties: { name?: string; street?: string; housenumber?: string; postcode?: string; city?: string; town?: string; village?: string; district?: string; country?: string; osm_value?: string; type?: string } };
+
+/** Texte complet d'un lieu : « La Sucrerie, Chaussée de la Sucrerie 1, 1300 Wavre ». */
+export function placeText(p: PlaceInfo): string {
+  return [p.name, p.address, [p.postalCode, p.city].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+}
+
+/**
+ * Recherche de lieux par nom ou adresse, tolérante aux fautes (Photon, données OpenStreetMap), classée par
+ * proximité de `near` (le domicile) ; repli sur Nominatim. Jusqu'à 6 résultats, sans doublons.
+ */
+export async function searchPlaces(q: string, near?: Point): Promise<PlaceHit[]> {
+  const query = q.replace(/\s+/g, ' ').trim();
+  if (query.length < 3) return [];
+  let hits: PlaceHit[] = [];
+  try {
+    const bias = near ? `&lat=${near.lat}&lon=${near.lon}&location_bias_scale=0.3` : '';
+    const r = await fetch(`https://photon.komoot.io/api/?q=${encodeURIComponent(query)}&limit=10&lang=fr${bias}`);
+    if (r.ok) {
+      const j = (await r.json()) as { features?: PhotonFeature[] };
+      hits = (j.features || []).filter((f) => !f.properties.country || ['Belgium', 'Belgique', 'België', 'France', 'Luxembourg', 'Nederland', 'Pays-Bas', 'Deutschland', 'Allemagne'].includes(f.properties.country)).map((f) => {
+        const p = f.properties;
+        const address = p.street ? [p.street, p.housenumber].filter(Boolean).join(' ') : undefined;
+        const name = p.name && p.name !== address && p.name !== p.street ? p.name : undefined;
+        const info: PlaceInfo = { name, address, postalCode: p.postcode, city: p.city || p.town || p.village || p.district };
+        return { ...info, lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0], label: placeText(info) || query, kind: p.osm_value };
+      });
+    }
+  } catch { /* Photon injoignable : Nominatim ci-dessous */ }
+  if (!hits.length) {
+    const extra = near ? `&viewbox=${near.lon - 1.5},${near.lat + 1},${near.lon + 1.5},${near.lat - 1}` : '';
+    const r = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=8&countrycodes=be,fr,lu,nl,de&addressdetails=1&namedetails=1${extra}&q=${encodeURIComponent(query)}`, { headers: { 'Accept-Language': 'fr' } });
+    if (!r.ok) throw new Error('service de cartographie indisponible');
+    const j = (await r.json()) as { lat: string; lon: string; display_name?: string; name?: string; address?: NomAddr; type?: string }[];
+    hits = j.map((x) => { const info: PlaceInfo = { name: x.name || undefined, ...fromNominatim(x.address) }; if (info.name === info.address) delete info.name; return { ...info, lat: parseFloat(x.lat), lon: parseFloat(x.lon), label: placeText(info) || x.display_name || query, kind: x.type }; });
+  }
+  if (near) hits.sort((a, b) => haversineKm(near, a) - haversineKm(near, b));
+  const seen = new Set<string>();
+  return hits.filter((h) => { const k = h.label.toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, 6);
+}
+
+/** Coordonnées du domicile (ou d'une adresse), pour classer les résultats par proximité. */
+export async function locate(address: string): Promise<Point | undefined> {
+  try { const p = await geocode(address); return { lat: p.lat, lon: p.lon }; } catch { return undefined; }
+}
+
+/** Distance et durée en voiture entre deux points connus (lieu choisi dans une liste). */
+export async function drivingRouteTo(from: string, to: Point): Promise<Route> {
+  if (!navigator.onLine) throw new Error('pas de connexion internet : saisis les km à la main');
+  const a = await geocode(from);
+  try {
+    const r = await fetch(`https://router.project-osrm.org/route/v1/driving/${a.lon},${a.lat};${to.lon},${to.lat}?overview=false`);
+    const j = (await r.json()) as { code: string; routes?: { distance: number; duration: number }[] };
+    if (j.code !== 'Ok' || !j.routes?.length) throw new Error('itinéraire introuvable');
+    return { km: Math.round(j.routes[0].distance / 1000), minutes: Math.round(j.routes[0].duration / 60), estimated: false };
+  } catch {
+    const km = Math.round(haversineKm(a, to) * 1.3);
+    return { km, minutes: Math.round(km / 70 * 60), estimated: true };
+  }
+}
+
+/** Liens Google Maps (sans clé) : voir le lieu, ou l'itinéraire depuis le domicile pour vérifier les km. */
+export function googleMapsUrl(place: string, from?: string): string {
+  return from
+    ? `https://www.google.com/maps/dir/?api=1&travelmode=driving&origin=${encodeURIComponent(from)}&destination=${encodeURIComponent(place)}`
+    : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(place)}`;
+}
+
 export interface Route { km: number; minutes: number; estimated: boolean; approx?: string; to?: PlaceInfo }
 
 /** Distance et durée en voiture ; repli sur une estimation (vol d'oiseau × 1,3) si l'itinéraire échoue. */

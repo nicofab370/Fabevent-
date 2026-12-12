@@ -116,3 +116,12 @@
   .presta-extra input:first-child { grid-column: 1 / -1; }
 }
 .presta-actions.presta-actions-static { position: static; box-shadow: none; margin-top: 12px; }
+
+/* résultats de la recherche de lieu */
+.presta-hits { display: grid; gap: 6px; margin-top: 6px; }
+.presta-hit { display: flex; gap: 10px; align-items: flex-start; width: 100%; text-align: left; background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 10px 12px; font-weight: 400; text-decoration: none; min-width: 0; }
+.presta-hit:hover { background: var(--hover); }
+.presta-hit > svg { flex: none; margin-top: 2px; color: var(--accent); }
+.presta-hit > span { min-width: 0; overflow-wrap: anywhere; }
+.presta-hit strong { display: block; }
+.presta-hit small { display: block; color: var(--muted); font-size: 12.5px; }
