@@ -92,8 +92,8 @@ export default function AgendaInbox() {
 
   if (!hasUrl && !list.length) {
     return (
-      <p className="muted" style={{ fontSize: 13, margin: '0 0 12px' }}>
-        <Icon name="calendar" /> Relie ton agenda (Outlook, Google…) pour retrouver tes jobs ici : <Link to="/parametres?rubrique=presta">Paramètres → Mes prestations</Link>.
+      <p className="muted" style={{ display: 'block', fontSize: 13, margin: '0 0 12px' }}>
+        <Icon name="calendar" /> <span>Relie ton agenda (Outlook, Google…) pour retrouver tes jobs ici : <Link to="/parametres?rubrique=presta">Paramètres → Mes prestations</Link>.</span>
       </p>
     );
   }

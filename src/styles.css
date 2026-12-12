@@ -174,7 +174,8 @@ input[type="checkbox"]:focus, input[type="radio"]:focus { box-shadow: none; }
 .field { display: flex; flex-direction: column; gap: 5px; font-size: 12px; color: var(--muted); }
 .field.full { grid-column: 1 / -1; }
 .field > span { font-weight: 600; color: color-mix(in srgb, var(--text) 75%, var(--muted)); }
-.check-row { display: flex; gap: 8px; align-items: center; font-size: 13px; color: var(--text); }
+.check-row { display: flex; gap: 8px; align-items: center; font-size: 13px; color: var(--text); flex-wrap: wrap; min-width: 0; }
+.check-row select { min-width: 0; max-width: 100%; }
 .form-actions { grid-column: 1 / -1; display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
 /* bouton Enregistrer toujours visible : la barre d'actions d'un formulaire de page reste collée en bas de l'écran */
 form > .form-actions:last-child { position: sticky; bottom: 0; z-index: 4; background: var(--panel); padding: 10px 0; border-top: 1px solid var(--border); }
@@ -338,7 +339,7 @@ tr.missing td { background: color-mix(in srgb, var(--danger) 10%, transparent); 
 .kv.kv-stack { grid-template-columns: minmax(0, 1fr); gap: 0; font-size: 14px; }
 .kv.kv-stack dt { font-size: 12px; margin-top: 8px; }
 .kv.kv-stack dt:first-child { margin-top: 0; }
-@media screen and (max-width: 800px) { .project-tabs { flex-wrap: nowrap; overflow-x: auto; } .project-tabs button { white-space: nowrap; } }
+@media screen and (max-width: 800px) { .project-tabs button { white-space: nowrap; } }
 
 /* dépôt : nom, lettre, rue, CP, ville, « principal », supprimer — une ligne sur ordinateur */
 .depot-row { display: grid; grid-template-columns: minmax(0, 1.2fr) 64px minmax(0, 2fr) 80px minmax(0, 1.2fr) 64px 36px; align-items: center; gap: 6px; margin-bottom: 6px; max-width: 1000px; }
@@ -512,7 +513,9 @@ button, a, input, select, textarea, label { touch-action: manipulation; }
   .table-wrap table.list { display: table; }
   .main, .card, .sub, .sub-body, .modal { min-width: 0; max-width: 100%; }
   .page-head, .toolbar, .actions, .sub-head { flex-wrap: wrap; }
-  .tabs { overflow-x: auto; flex-wrap: nowrap; scrollbar-width: none; }
+  /* onglets : à la ligne plutôt qu'un défilement vers la droite */
+  .tabs { flex-wrap: wrap; overflow: visible; }
+  .tabs button { padding-left: 10px; padding-right: 10px; }
   .doc-wrap { overflow-x: auto; }
   img, video, canvas, svg { max-width: 100%; }
   .tpl-layout { grid-template-columns: minmax(0, 1fr); }
@@ -833,8 +836,8 @@ tr.post-open td:first-child { box-shadow: inset 4px 0 0 var(--warn-strong); }
 .open-tabs button.otab-x:hover { color: var(--danger); }
 .open-tabs button.otab-all { flex: none; background: none; border: 0; color: var(--muted); font-size: .8rem; padding: 4px 8px; white-space: nowrap; box-shadow: none; }
 @media screen and (max-width: 820px) {
-  .open-tabs { margin: -4px 0 12px; }
-  .otab { flex: 0 0 170px; }
+  .open-tabs { margin: -4px 0 12px; flex-wrap: wrap; overflow: visible; }
+  .otab { flex: 1 1 140px; min-width: 0; }
 }
 
 /* Annuler */
@@ -1717,3 +1720,19 @@ tr.line-added > td { animation: line-added 2s ease-out; }
 .room-order ol { margin: 4px 0 8px; padding-left: 22px; }
 .room-order li { display: list-item; }
 .room-order li > span { display: inline-block; min-width: 220px; }
+
+/* Téléphone : pas de défilement vers la droite */
+@media screen and (max-width: 640px) {
+  /* événements du planning : sur deux lignes plutôt que coupés */
+  .cal .ev { white-space: normal; overflow-wrap: anywhere; }
+  /* aperçu des documents : le tableau tient dans la largeur (texte plus petit, désignation à la ligne) */
+  .doc table { display: table; width: 100%; max-width: 100%; overflow: visible; table-layout: auto; }
+  .doc th, .doc td { padding-left: 3px !important; padding-right: 3px !important; font-size: 10px; overflow-wrap: anywhere; }
+}
+@media screen and (max-width: 640px) {
+  /* titres et sous-titres en entier, sur plusieurs lignes */
+  .presta-main strong, .presta-main .muted { white-space: normal; overflow-wrap: anywhere; }
+  .otab-open span { white-space: normal; overflow-wrap: anywhere; line-height: 1.2; }
+  .blk-main .muted { white-space: normal !important; overflow: visible !important; }
+  textarea.code { white-space: pre-wrap; overflow-wrap: anywhere; }
+}
