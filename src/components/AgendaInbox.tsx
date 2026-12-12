@@ -47,7 +47,15 @@ export default function AgendaInbox() {
   const companies = useMemo(() => (contacts || [])
     .filter((c) => c.type !== 'lieu' && c.company?.trim())
     .sort((a, b) => fold(a.company).localeCompare(fold(b.company))), [contacts]);
-  const list = useMemo(() => [...(toSort || [])].sort((a, b) => a.start.localeCompare(b.start)), [toSort]);
+  // les jobs déjà passés d'abord, du plus récent au plus ancien, puis ceux à venir, du plus proche au plus lointain
+  const list = useMemo(() => {
+    const now = new Date();
+    const nowS = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}T${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+    const all = toSort || [];
+    const past = all.filter((p) => p.start <= nowS).sort((a, b) => b.start.localeCompare(a.start));
+    const future = all.filter((p) => p.start > nowS).sort((a, b) => a.start.localeCompare(b.start));
+    return [...past, ...future];
+  }, [toSort]);
 
   const refresh = async (quiet = false) => {
     setBusy(true); setError(''); if (!quiet) setInfo('');

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { billedTravelKm, effectiveRules, prestaDayHours, prestasToInvoice, prestaTotals, statusAfterEnd, travelDestination } from '../../src/prestations';
+import { roundHours, billedTravelKm, effectiveRules, prestaDayHours, prestasToInvoice, prestaTotals, statusAfterEnd, travelDestination } from '../../src/prestations';
 import type { ClientPrestaRules, Contact, PrestaDay, Prestation } from '../../src/types';
 
 /* Mes prestations : heures, tarifs, trajet (franchise, dépôt), frais TTC, forfait repas, regroupement mensuel. */
@@ -39,10 +39,27 @@ describe('tarifs', () => {
 
   it('taux horaire × heures', () => {
     const p = presta({ days: [day('2026-12-12', { hours: 6.5 })] });
-    const r = prestaTotals(p, effectiveRules(client('c1', 'A', { rateMode: 'horaire', hourlyRate: 45 }), p), settings);
+    const r = prestaTotals(p, effectiveRules(client('c1', 'A', { rateMode: 'horaire', hourlyRate: 45, roundMinutes: 0 }), p), settings);
     expect(r.lignes).toHaveLength(1);
     expect(r.lignes[0]).toMatchObject({ quantité: 6.5, unité: 'h', totalHT: 292.5, tva: 21 });
     expect(r.totalTTC).toBe(353.93);
+  });
+
+  it('arrondi des heures : à l\'heure par défaut, au quart d\'heure si le client le veut', () => {
+    // 8 h 00 → 17 h 50 = 9 h 50
+    const p = presta({ days: [day('2026-12-12', { start: '08:00', end: '17:50' })] });
+    const hourly = (round?: number) => prestaTotals(p, effectiveRules(client('c1', 'A', { rateMode: 'horaire', hourlyRate: 40, ...(round != null ? { roundMinutes: round } : {}) }), p), settings);
+    expect(hourly().heures).toBe(10); // défaut : à l'heure
+    expect(hourly(15).heures).toBe(9.75); // Arto : au quart d'heure
+    expect(hourly(30).heures).toBe(10);
+    expect(hourly(0).heures).toBe(9.83);
+    // forfait 8 h au quart d'heure : 1,75 h sup. ; à l'heure : 2 h sup.
+    const forfait = (round: number) => prestaTotals(p, effectiveRules(client('c1', 'A', { rateMode: 'forfait', dayRate: 300, dayHours: 8, overtimeRate: 40, roundMinutes: round }), p), settings).heuresSup;
+    expect(forfait(15)).toBe(1.75);
+    expect(forfait(60)).toBe(2);
+    expect(roundHours(9.1, 15)).toBe(9);
+    expect(roundHours(9.13, 15)).toBe(9.25);
+    expect(roundHours(9.5, 60)).toBe(10);
   });
 
   it('montant libre (surcharge de la presta)', () => {

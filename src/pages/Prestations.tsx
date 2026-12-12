@@ -9,7 +9,7 @@ import { Icon } from '../components/Icon';
 import { ContactForm } from './Contacts';
 import { db } from '../db';
 import { drivingRoute } from '../geo';
-import { effectiveRules, prestaDayHours, prestaPerKm, prestasToInvoice, prestaTotals, statusAfterEnd, travelDestination, PRESTA_VAT } from '../prestations';
+import { effectiveRules, prestaDayHours, roundLabel, prestaPerKm, prestasToInvoice, prestaTotals, statusAfterEnd, travelDestination, PRESTA_VAT } from '../prestations';
 import { createPrestaInvoice, EXTRA_VAT_RATES, prestaInvoiceLines, type ExtraInvoiceLine } from '../prestaInvoice';
 import type { ClientPrestaRules, Contact, PrestaDay, PrestaExpenseType, Prestation, PrestaStatus, Settings } from '../types';
 import { PRESTA_EXPENSE_LABELS, PRESTA_RATE_LABELS, PRESTA_STATUS_LABELS, PRESTA_TRAVEL_LABELS } from '../types';
@@ -303,8 +303,8 @@ function PrestaList() {
   const count = (s: PrestaStatus) => all.filter((p) => p.status === s).length;
   const asked = params.get('filtre') as Filter | null;
   const filter: Filter = asked && FILTERS.some(([k]) => k === asked) ? asked : count('a_completer') ? 'a_completer' : 'planifiee';
-  const upcoming = filter === 'a_completer' || filter === 'planifiee';
-  const list = all.filter((p) => p.status === filter).sort((a, b) => (upcoming ? a.start.localeCompare(b.start) : b.start.localeCompare(a.start)));
+  // planifiées : la prochaine d'abord ; tout le reste (à compléter, complétées…) : la plus récente d'abord
+  const list = all.filter((p) => p.status === filter).sort((a, b) => (filter === 'planifiee' ? a.start.localeCompare(b.start) : b.start.localeCompare(a.start)));
   const todo = count('a_completer');
   return (
     <>
@@ -312,7 +312,6 @@ function PrestaList() {
         <button type="button" onClick={() => setAdding(true)}><Icon name="plus" />Presta</button>
       </PageHead>
       {agendaUid && agendaMsg && <p className="info">{agendaMsg}</p>}
-      <AgendaInbox />
       {todo > 0 && filter !== 'a_completer' && (
         <button type="button" className="info presta-item todo" style={{ marginBottom: 12 }} onClick={() => setParams({ filtre: 'a_completer' })}>
           <Icon name="warning" /><span className="presta-main"><strong>{todo} presta{todo > 1 ? 's' : ''} à compléter</strong><span className="muted" style={{ display: 'block' }}>Heures, trajet et frais : 1 minute chacune.</span></span><Icon name="chevron-right" />
@@ -333,6 +332,8 @@ function PrestaList() {
       ) : (
         <div className="presta-list">{list.map((p) => <PrestaRow key={p.id} p={p} contact={p.contactId ? cMap.get(p.contactId) : undefined} settings={settings} />)}</div>
       )}
+      {/* d'abord mes prestas récentes (ci-dessus), puis les jobs de l'agenda à trier, puis ce qui reste à facturer */}
+      <div style={{ marginTop: 16 }}><AgendaInbox /></div>
       <div style={{ marginTop: 16 }}><ToInvoice prestas={all} contacts={contacts} settings={settings} /></div>
       {adding && <QuickAdd contacts={contacts} onClose={() => setAdding(false)} />}
     </>
@@ -351,8 +352,10 @@ function Stepper({ value, onChange, min = 0, max = 9, label }: { value: number; 
   );
 }
 
-function DayCard({ d, onChange, onRemove, travel, meal, index }: { d: PrestaDay; onChange: (d: PrestaDay) => void; onRemove?: () => void; travel: boolean; meal: number; index: number }) {
-  const h = prestaDayHours(d);
+function DayCard({ d, onChange, onRemove, travel, meal, index, round }: { d: PrestaDay; onChange: (d: PrestaDay) => void; onRemove?: () => void; travel: boolean; meal: number; index: number; round: number }) {
+  const h = prestaDayHours(d, round);
+  // pas des horloges : 15 min pour un client au quart d'heure, 1 h pour un client à l'heure
+  const step = (round || 1) * 60;
   const set = <K extends keyof PrestaDay>(k: K, v: PrestaDay[K]) => { const n = { ...d, [k]: v }; if (v === undefined) delete n[k]; onChange(n); };
   return (
     <div className="presta-day">
@@ -361,8 +364,8 @@ function DayCard({ d, onChange, onRemove, travel, meal, index }: { d: PrestaDay;
         {onRemove && <button type="button" className="ghost" onClick={onRemove} aria-label={`Retirer le jour ${index + 1}`}><Icon name="trash" /></button>}
       </div>
       <div className="presta-row3">
-        <Field label="Début"><input type="time" value={d.start || ''} onChange={(e) => set('start', e.target.value || undefined)} /></Field>
-        <Field label="Fin"><input type="time" value={d.end || ''} onChange={(e) => set('end', e.target.value || undefined)} /></Field>
+        <Field label="Début"><input type="time" step={step} value={d.start || ''} onChange={(e) => set('start', e.target.value || undefined)} /></Field>
+        <Field label="Fin"><input type="time" step={step} value={d.end || ''} onChange={(e) => set('end', e.target.value || undefined)} /></Field>
         <Field label="Pause (min)"><OptNum value={d.breakMinutes} onChange={(n) => set('breakMinutes', n)} placeholder="0" /></Field>
       </div>
       <div className="presta-row2" style={{ alignItems: 'end' }}>
@@ -370,7 +373,7 @@ function DayCard({ d, onChange, onRemove, travel, meal, index }: { d: PrestaDay;
         {travel && <Field label="Allers-retours"><Stepper label="Allers-retours" value={d.trips ?? 1} onChange={(n) => set('trips', n === 1 ? undefined : n)} /></Field>}
       </div>
       <div className="presta-day-sum">
-        = <strong>{fmtN(h)} h</strong> prestées{d.hours != null ? ' (saisies)' : ''}
+        = <strong>{fmtN(h)} h</strong> prestées{d.hours != null ? ' (saisies)' : ''}{round ? <span className="muted"> · arrondi {roundLabel(round)}</span> : null}
         {meal > 0 && (
           <label className="check-row" style={{ marginTop: 6 }}>
             <input type="checkbox" checked={d.meal !== false} onChange={(e) => set('meal', e.target.checked ? undefined : false)} /> Forfait repas ce jour ({money(meal)})
@@ -524,7 +527,7 @@ function PrestaForm({ id }: { id: string }) {
       <div className="card presta-stack">
         <h2>{days.length > 1 ? `${days.length} jours` : 'Horaires'}</h2>
         {days.map((d, i) => (
-          <DayCard key={d.id} d={d} index={i} travel={travelOn} meal={rules.mealAllowance || 0}
+          <DayCard key={d.id} d={d} index={i} travel={travelOn} meal={rules.mealAllowance || 0} round={rules.roundMinutes ?? 60}
             onChange={(x) => setDay(i, x)} onRemove={days.length > 1 ? () => upd({ days: days.filter((_, j) => j !== i) }) : undefined} />
         ))}
         <button type="button" className="secondary" onClick={addDay}><Icon name="plus" />Ajouter un jour</button>
@@ -636,7 +639,7 @@ export function PrestaDashCard() {
   useAutoStatus(prestas);
   const all = (prestas || []).filter((p) => p.status !== 'ignoree' && p.status !== 'a_trier');
   if (!all.length) return null;
-  const todo = all.filter((p) => p.status === 'a_completer').sort((a, b) => a.start.localeCompare(b.start));
+  const todo = all.filter((p) => p.status === 'a_completer').sort((a, b) => b.start.localeCompare(a.start));
   const groups = prestasToInvoice(all, contacts);
   const due = groups.reduce((a, g) => a + prestaInvoiceLines(g.prestas, g.contact, settings).totalTTC, 0);
   const nDue = groups.reduce((a, g) => a + g.prestas.length, 0);

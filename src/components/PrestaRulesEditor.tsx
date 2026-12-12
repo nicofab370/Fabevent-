@@ -96,6 +96,13 @@ export function PrestaRulesEditor({ value, onChange }: { value?: ClientPrestaRul
         <Field label="Taux des heures sup. (€ HT / h)"><OptNum value={r.overtimeRate} onChange={(n) => set('overtimeRate', n)} placeholder={r.dayRate ? `${String(Math.round(r.dayRate / (r.dayHours || DEFAULT_DAY_HOURS) * 100) / 100).replace('.', ',')} (forfait ÷ heures)` : 'ex. 40'} /></Field>
       </>}
       {rate === 'horaire' && <Field label="Taux horaire (€ HT / h)"><OptNum value={r.hourlyRate} onChange={(n) => set('hourlyRate', n)} placeholder="ex. 40" /></Field>}
+      {rate !== 'libre' && (
+        <Field label="Heures prestées arrondies" full>
+          <ChoiceChips label="Arrondi des heures" value={String(r.roundMinutes ?? 60) as '15' | '30' | '60' | '0'}
+            options={{ 15: 'Au quart d\'heure', 30: 'À la demi-heure', 60: 'À l\'heure', 0: 'Exact' } as Record<'15' | '30' | '60' | '0', string>}
+            onChange={(k) => set('roundMinutes', Number(k))} />
+        </Field>
+      )}
       {rate === 'libre' && <p className="muted field full" style={{ margin: 0 }}>Le montant se saisit à chaque presta, dans le formulaire de fin de presta.</p>}
 
       <Field label="Trajet" full>

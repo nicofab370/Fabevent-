@@ -34,7 +34,7 @@ export type EffectivePrestaRules = ClientPrestaRules & {
 };
 
 export const DEFAULT_PRESTA_RULES: EffectivePrestaRules = {
-  rateMode: 'forfait', travel: 'aucun', freeKm: DEFAULT_FREE_KM, dayHours: DEFAULT_DAY_HOURS, billing: 'presta',
+  rateMode: 'forfait', travel: 'aucun', freeKm: DEFAULT_FREE_KM, dayHours: DEFAULT_DAY_HOURS, billing: 'presta', roundMinutes: 60,
 };
 
 /** Ligne de facture d'une presta (montants HT ; frais : montant TTC avec tva 0). */
@@ -82,12 +82,24 @@ const hm = (s: string | undefined): number | null => {
  * Heures prestées d'une journée : `hours` si saisi, sinon fin − début − pause (une fin avant le début = le lendemain).
  * Arrondi à 2 décimales, jamais négatif.
  */
-export function prestaDayHours(day: Pick<PrestaDay, 'hours' | 'start' | 'end' | 'breakMinutes'>): number {
-  if (day.hours != null && Number.isFinite(day.hours)) return round2(Math.max(0, day.hours));
+export function prestaDayHours(day: Pick<PrestaDay, 'hours' | 'start' | 'end' | 'breakMinutes'>, roundMinutes = 0): number {
+  if (day.hours != null && Number.isFinite(day.hours)) return roundHours(Math.max(0, day.hours), roundMinutes);
   const a = hm(day.start), b = hm(day.end);
   if (a == null || b == null) return 0;
   const span = b > a ? b - a : b < a ? b + 1440 - a : 0;
-  return round2(Math.max(0, span - (day.breakMinutes || 0)) / 60);
+  return roundHours(Math.max(0, span - (day.breakMinutes || 0)) / 60, roundMinutes);
+}
+
+/** Arrondi des heures prestées au pas du client (minutes), au plus proche : 15 → 9 h 50 = 9,75 h ; 60 → 9 h 50 = 10 h. 0 = exact. */
+export function roundHours(hours: number, roundMinutes = 0): number {
+  if (!roundMinutes || roundMinutes <= 0) return round2(hours);
+  const step = roundMinutes / 60;
+  return round2(Math.round(round2(hours) / step + 1e-9) * step);
+}
+
+/** Libellé de l'arrondi : « au quart d'heure », « à l'heure »… */
+export function roundLabel(roundMinutes = 0): string {
+  return roundMinutes === 15 ? 'au quart d\'heure' : roundMinutes === 30 ? 'à la demi-heure' : roundMinutes === 60 ? 'à l\'heure' : roundMinutes ? `à ${roundMinutes} min` : 'exact';
 }
 
 /**
@@ -152,7 +164,7 @@ export function prestaTotals(
 ): PrestaTotals {
   const lignes: PrestaLine[] = [];
   const days = [...(presta.days || [])].sort((a, b) => a.date.localeCompare(b.date));
-  const hoursOf = days.map(prestaDayHours);
+  const hoursOf = days.map((d) => prestaDayHours(d, rules.roundMinutes));
   const heures = round2(hoursOf.reduce((a, h) => a + h, 0));
   let heuresSup = 0;
 

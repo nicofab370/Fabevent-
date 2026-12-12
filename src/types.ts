@@ -1501,6 +1501,8 @@ export interface ClientPrestaRules {
   overtimeRate?: number;
   /** taux horaire HT (mode « horaire ») */
   hourlyRate?: number;
+  /** arrondi des heures prestées, en minutes : 15 = au quart d'heure, 30, 60 = à l'heure (défaut), 0 = exact */
+  roundMinutes?: number;
   /** trajet (défaut : aucun), seuil de la franchise en km (défaut 50), prix au km HT (défaut : réglages) */
   travel?: PrestaTravelMode;
   freeKm?: number;
