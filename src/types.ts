@@ -1605,6 +1605,9 @@ export interface PrestaSettings {
   homeAddress?: string;
   /** prix au km HT par défaut (si le client n'en a pas) */
   perKm?: number;
+  /** règles générales de mes prestas (tarif, arrondi, trajet, repas, facturation) : valent pour tout client
+   *  qui n'a pas sa propre valeur dans Contact.prestaRules */
+  defaultRules?: ClientPrestaRules;
   /** adresse secrète iCal (ICS) de Google Agenda : à ne jamais afficher en clair ni partager */
   agendaUrl?: string;
   /** dernière lecture réussie de l'agenda (ISO) */

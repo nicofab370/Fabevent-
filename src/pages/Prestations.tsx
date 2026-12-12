@@ -41,7 +41,7 @@ const fmtN = (n: number) => String(Math.round(n * 100) / 100).replace('.', ',');
 const time = (s: string) => (/T\d{2}:\d{2}/.test(s) ? s.slice(11, 16) : undefined);
 
 /** Totaux d'une presta d'après les règles de son client. */
-const totalsOf = (p: Prestation, contact: Contact | undefined, settings: Settings) => prestaTotals(p, effectiveRules(contact, p), settings);
+const totalsOf = (p: Prestation, contact: Contact | undefined, settings: Settings) => prestaTotals(p, effectiveRules(contact, p, settings), settings);
 
 /** Une presta « planifiée » dont la fin est passée devient « à compléter » (enregistré). */
 function useAutoStatus(prestas: Prestation[] | undefined) {
@@ -425,7 +425,7 @@ function PrestaForm({ id }: { id: string }) {
 
   const clients = clientsOf(contacts);
   const contact = p.contactId ? contacts.find((c) => c.id === p.contactId) : undefined;
-  const rules = effectiveRules(contact, p);
+  const rules = effectiveRules(contact, p, settings);
   const totals = prestaTotals(p, rules, settings);
   const dest = travelDestination(p, rules);
   const home = settings.presta?.homeAddress?.trim();
@@ -662,7 +662,7 @@ export function PrestaDashCard() {
   const all = (prestas || []).filter((p) => p.status !== 'ignoree' && p.status !== 'a_trier');
   if (!all.length) return null;
   const todo = all.filter((p) => p.status === 'a_completer').sort((a, b) => b.start.localeCompare(a.start));
-  const groups = prestasToInvoice(all, contacts);
+  const groups = prestasToInvoice(all, contacts, undefined, settings);
   const due = groups.reduce((a, g) => a + prestaInvoiceLines(g.prestas, g.contact, settings).totalTTC, 0);
   const nDue = groups.reduce((a, g) => a + g.prestas.length, 0);
   const cMap = new Map(contacts.map((c) => [c.id, c]));

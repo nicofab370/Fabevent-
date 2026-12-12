@@ -32,7 +32,7 @@ export function prestaInvoiceLines(prestas: Prestation[], contact: Pick<Contact,
   const many = sorted.length > 1;
   const lignes: PrestaInvoiceLine[] = [];
   for (const p of sorted) {
-    const t = prestaTotals(p, effectiveRules(contact, p), settings);
+    const t = prestaTotals(p, effectiveRules(contact, p, settings), settings);
     for (const l of t.lignes) {
       const prefix = many ? `${p.title || 'Prestation'} (${dateFr(p.start.slice(0, 10))}) — ` : '';
       lignes.push({ ...l, libellé: prefix + l.libellé, prestaId: p.id });
