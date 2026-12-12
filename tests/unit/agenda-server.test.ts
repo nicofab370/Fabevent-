@@ -62,3 +62,34 @@ echo fe_agenda_url('https://outlook.office365.com/owa/calendar/x/reachcalendar.i
       'https://p42-caldav.icloud.com/published/2/abc', 'https://outlook.office365.com/owa/calendar/x/reachcalendar.ics']);
   });
 });
+
+/** Fuseaux à la Outlook : nom inconnu décrit par VTIMEZONE, « (UTC+01:00) … », tzone://Microsoft/Utc, X-WR-TIMEZONE */
+const OUTLOOK = [
+  'BEGIN:VCALENDAR', 'VERSION:2.0', 'X-WR-TIMEZONE:UTC',
+  'BEGIN:VTIMEZONE', 'TZID:Customized Time Zone', 'BEGIN:STANDARD', 'DTSTART:16010101T000000', 'TZOFFSETFROM:+0000', 'TZOFFSETTO:+0000', 'END:STANDARD', 'END:VTIMEZONE',
+  'BEGIN:VTIMEZONE', 'TZID:Customized Time Zone 1', 'BEGIN:STANDARD', 'DTSTART:16011028T030000', 'TZOFFSETFROM:+0200', 'TZOFFSETTO:+0100', 'END:STANDARD',
+  'BEGIN:DAYLIGHT', 'DTSTART:16010325T020000', 'TZOFFSETFROM:+0100', 'TZOFFSETTO:+0200', 'END:DAYLIGHT', 'END:VTIMEZONE',
+  'BEGIN:VEVENT', 'UID:o1', 'DTSTART;TZID=Customized Time Zone:20261212T070000', 'DTEND;TZID=Customized Time Zone:20261212T160000', 'SUMMARY:UTC perso', 'END:VEVENT',
+  'BEGIN:VEVENT', 'UID:o2', 'DTSTART;TZID=Customized Time Zone 1:20260710T080000', 'DTEND;TZID=Customized Time Zone 1:20260710T170000', 'SUMMARY:Bruxelles perso', 'END:VEVENT',
+  'BEGIN:VEVENT', 'UID:o3', 'DTSTART;TZID="(UTC+01:00) Bruxelles, Copenhague, Madrid, Paris":20260710T080000', 'DTEND;TZID="(UTC+01:00) Bruxelles, Copenhague, Madrid, Paris":20260710T170000', 'SUMMARY:nom long', 'END:VEVENT',
+  'BEGIN:VEVENT', 'UID:o4', 'DTSTART;TZID=tzone://Microsoft/Utc:20260710T060000', 'DTEND;TZID=tzone://Microsoft/Utc:20260710T150000', 'SUMMARY:tzone', 'END:VEVENT',
+  'BEGIN:VEVENT', 'UID:o5', 'DTSTART:20260710T060000', 'DTEND:20260710T150000', 'SUMMARY:flottant (X-WR-TIMEZONE UTC)', 'END:VEVENT',
+  'END:VCALENDAR',
+].join('\r\n');
+
+describe('fuseaux Outlook', () => {
+  const at = (uid: string, evs: { uid: string; start: string; end: string }[]) => { const e = evs.find((x) => x.uid === uid)!; return `${e.start} ${e.end}`; };
+  it('navigateur : heures de Bruxelles justes', () => {
+    const evs = parseIcs(OUTLOOK);
+    expect(at('o1', evs)).toBe('2026-12-12T08:00 2026-12-12T17:00');
+    expect(at('o2', evs)).toBe('2026-07-10T08:00 2026-07-10T17:00');
+    expect(at('o3', evs)).toBe('2026-07-10T08:00 2026-07-10T17:00');
+    expect(at('o4', evs)).toBe('2026-07-10T08:00 2026-07-10T17:00');
+    expect(at('o5', evs)).toBe('2026-07-10T08:00 2026-07-10T17:00');
+  });
+  it.skipIf(!hasPhp)('serveur : même résultat', () => {
+    const f = join(dir, 'outlook.ics');
+    writeFileSync(f, OUTLOOK);
+    expect(JSON.parse(php(`echo json_encode(fe_ics_parse(file_get_contents(${JSON.stringify(f)})), JSON_UNESCAPED_UNICODE);`))).toEqual(parseIcs(OUTLOOK));
+  });
+});
