@@ -5,12 +5,25 @@
 import type { Settings, Vehicle, VehicleAssignment } from './types';
 import { daysBetween, round2 } from './utils';
 
-async function geocodeOnce(q: string): Promise<{ lat: number; lon: number } | null> {
-  const r = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(q)}`, { headers: { 'Accept-Language': 'fr' } });
+type Point = { lat: number; lon: number };
+
+/**
+ * Une recherche Nominatim. `near` : simple nom de lieu (« La Sucrerie ») — on cherche en Belgique et pays voisins
+ * et on garde le résultat le plus proche de ce point (le domicile), avec son adresse complète.
+ */
+async function geocodeOnce(q: string, near?: Point): Promise<(Point & { label?: string }) | null> {
+  const extra = near ? '&limit=8&countrycodes=be,fr,lu,nl,de&addressdetails=0' : '&limit=1';
+  const r = await fetch(`https://nominatim.openstreetmap.org/search?format=json${extra}&q=${encodeURIComponent(q)}`, { headers: { 'Accept-Language': 'fr' } });
   if (!r.ok) throw new Error('service de cartographie indisponible');
-  const j = (await r.json()) as { lat: string; lon: string }[];
-  return j.length ? { lat: parseFloat(j[0].lat), lon: parseFloat(j[0].lon) } : null;
+  const j = (await r.json()) as { lat: string; lon: string; display_name?: string }[];
+  if (!j.length) return null;
+  const pts = j.map((x) => ({ lat: parseFloat(x.lat), lon: parseFloat(x.lon), label: x.display_name }));
+  if (!near) return pts[0];
+  return pts.sort((a, b) => haversineKm(near, a) - haversineKm(near, b))[0];
 }
+
+/** Texte sans numéro ni code postal : un nom de lieu plutôt qu'une adresse. */
+export const isPlaceName = (s: string) => !/\d/.test(s);
 
 const STREET = /\b(rue|avenue|av\.|chauss[ée]e|boulevard|bd|place|quai|chemin|route|all[ée]e|square|drève|impasse|clos|sentier|parvis|galerie|esplanade|rempart)\b|[A-Za-zÀ-ÿ-]*(straat|laan|steenweg|plein|weg|lei|dreef|kaai|markt)\b/i;
 
@@ -32,12 +45,13 @@ export function addressVariants(address: string): string[] {
   return out;
 }
 
-async function geocode(address: string): Promise<{ lat: number; lon: number; matched: string }> {
+async function geocode(address: string, near?: Point): Promise<{ lat: number; lon: number; matched: string }> {
   const variants = addressVariants(address);
   for (let i = 0; i < variants.length; i++) {
     if (i) await new Promise((r) => setTimeout(r, 1100)); // 1 requête/seconde maximum (règles Nominatim)
-    const p = await geocodeOnce(variants[i]);
-    if (p) return { ...p, matched: variants[i] };
+    const place = near && isPlaceName(variants[i]);
+    const p = await geocodeOnce(variants[i], place ? near : undefined);
+    if (p) return { lat: p.lat, lon: p.lon, matched: place && p.label ? p.label : variants[i] };
   }
   throw new Error(`adresse introuvable : « ${address} »`);
 }
@@ -57,7 +71,7 @@ export async function drivingRoute(from: string, to: string): Promise<Route> {
   if (!navigator.onLine) throw new Error('pas de connexion internet : saisis les km à la main');
   const a = await geocode(from);
   await new Promise((r) => setTimeout(r, 1100)); // 1 requête/seconde maximum (règles Nominatim)
-  const b = await geocode(to);
+  const b = await geocode(to, a);
   try {
     const r = await fetch(`https://router.project-osrm.org/route/v1/driving/${a.lon},${a.lat};${b.lon},${b.lat}?overview=false`);
     const j = (await r.json()) as { code: string; routes?: { distance: number; duration: number }[] };

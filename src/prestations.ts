@@ -300,3 +300,34 @@ export function prestasToInvoice(prestas: Prestation[], contacts: Contact[], mon
     || (a.contact?.company || '').localeCompare(b.contact?.company || '', 'fr')
     || a.prestas[0].start.localeCompare(b.prestas[0].start));
 }
+
+/* ---------------------------------------------------------------- lieux connus */
+
+const normPlace = (s: string | undefined) => (s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+
+/**
+ * Adresse complète d'un lieu donné par son seul nom (« La Sucrerie ») : un contact de type lieu (Lieux) dont le nom
+ * correspond, ou est contenu dans le texte saisi. Renvoie undefined si aucun lieu connu n'a d'adresse.
+ */
+export function knownPlaceAddress(location: string | undefined, contacts: Pick<Contact, 'type' | 'company' | 'address' | 'postalCode' | 'city'>[]): { name: string; address: string } | undefined {
+  const loc = normPlace(location);
+  if (loc.length < 3) return undefined;
+  let best: { name: string; address: string; len: number } | undefined;
+  for (const c of contacts) {
+    if (c.type !== 'lieu' || !c.address?.trim()) continue;
+    const name = normPlace(c.company);
+    if (name.length < 3 || !(loc === name || ` ${loc} `.includes(` ${name} `))) continue;
+    if (!best || name.length > best.len) best = { name: c.company || '', address: [c.address, [c.postalCode, c.city].filter(Boolean).join(' ')].filter(Boolean).join(', '), len: name.length };
+  }
+  return best && { name: best.name, address: best.address };
+}
+
+/** Km aller déjà connus pour ce lieu : la presta la plus récente au même lieu (hors véhicule de la boîte). */
+export function pastKm(location: string | undefined, prestas: Pick<Prestation, 'id' | 'location' | 'oneWayKm' | 'companyVehicle' | 'start'>[], exceptId?: string): { km: number; start: string } | undefined {
+  const loc = normPlace(location);
+  if (!loc) return undefined;
+  const hit = prestas
+    .filter((x) => x.id !== exceptId && !x.companyVehicle && x.oneWayKm != null && x.oneWayKm > 0 && normPlace(x.location) === loc)
+    .sort((a, b) => b.start.localeCompare(a.start))[0];
+  return hit && { km: hit.oneWayKm!, start: hit.start };
+}

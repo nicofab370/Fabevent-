@@ -9,7 +9,7 @@ import { Icon } from '../components/Icon';
 import { ContactForm } from './Contacts';
 import { db } from '../db';
 import { drivingRoute } from '../geo';
-import { effectiveRules, prestaDayHours, roundLabel, prestaPerKm, prestasToInvoice, prestaTotals, statusAfterEnd, travelDestination, PRESTA_VAT, type PrestaLine } from '../prestations';
+import { effectiveRules, prestaDayHours, roundLabel, prestaPerKm, prestasToInvoice, prestaTotals, statusAfterEnd, travelDestination, PRESTA_VAT, knownPlaceAddress, pastKm, type PrestaLine } from '../prestations';
 import { createPrestaInvoice, EXTRA_VAT_RATES, prestaInvoiceLines, type ExtraInvoiceLine } from '../prestaInvoice';
 import type { ClientPrestaRules, Contact, PrestaDay, PrestaExpenseType, Prestation, PrestaStatus, Settings } from '../types';
 import { PRESTA_EXPENSE_LABELS, PRESTA_RATE_LABELS, PRESTA_STATUS_LABELS, PRESTA_TRAVEL_LABELS } from '../types';
@@ -424,6 +424,7 @@ function PrestaForm({ id }: { id: string }) {
   const settings = useSettings();
   const stored = useLiveQuery(async () => (await db.prestations.get(id)) ?? null, [id]);
   const contacts = useLiveQuery(() => db.contacts.toArray(), []) || [];
+  const allPrestas = useLiveQuery(() => db.prestations.toArray(), []) || [];
   const [p, setP] = useState<Prestation | null>(null);
   const [kmMsg, setKmMsg] = useState('');
   const [busy, setBusy] = useState(false);
@@ -475,9 +476,12 @@ function PrestaForm({ id }: { id: string }) {
   const computeKm = async () => {
     if (!home) return setKmMsg('Renseigne ton adresse de domicile dans Paramètres › Mes prestations.');
     if (!dest.address.trim()) return setKmMsg(p.companyVehicle ? 'Adresse du dépôt inconnue : renseigne-la dans la fiche du client.' : 'Renseigne d\'abord le lieu.');
+    // simple nom de lieu (« La Sucrerie ») : l'adresse d'un lieu connu (Lieux), sinon la recherche par nom
+    const known = p.companyVehicle ? undefined : knownPlaceAddress(dest.address, contacts);
     setKmMsg('Calcul en cours…');
     try {
-      const r = await drivingRoute(home, dest.address);
+      const r = await drivingRoute(home, known?.address || dest.address);
+      if (known) r.approx = `${known.name} : ${known.address}`;
       if (p.companyVehicle) setRule('depotKm', r.km); else upd({ oneWayKm: r.km, kmManual: undefined });
       setKmMsg(`${r.km} km aller${r.estimated ? ' (estimation)' : ''} · ${r.minutes} min${r.approx ? ` · calculé vers « ${r.approx} » : vérifie les km` : ''}`);
     } catch (e) {
@@ -566,7 +570,14 @@ function PrestaForm({ id }: { id: string }) {
             <button type="button" className="secondary" onClick={() => setNewClient('new')} aria-label="Nouveau client" title="Nouveau client"><Icon name="plus" /></button>
           </div>
         </Field>
-        <Field label="Lieu"><input value={p.location || ''} onChange={(e) => upd({ location: e.target.value || undefined, ...(p.kmManual ? {} : { oneWayKm: undefined }) })} placeholder="Adresse du lieu" /></Field>
+        <Field label="Lieu">
+          <input value={p.location || ''} list="presta-lieux" onChange={(e) => upd({ location: e.target.value || undefined, ...(p.kmManual ? {} : { oneWayKm: undefined }) })}
+            onBlur={() => { if (p.oneWayKm == null) { const past = pastKm(p.location, allPrestas, p.id); if (past) { upd({ oneWayKm: past.km }); setKmMsg(`${past.km} km aller, repris de ta presta du ${new Date(past.start.slice(0, 10) + 'T12:00').toLocaleDateString('fr-BE')} au même lieu`); } } }}
+            placeholder="Adresse ou nom du lieu (ex. La Sucrerie)" />
+          <datalist id="presta-lieux">
+            {[...new Set([...contacts.filter((c) => c.type === 'lieu' && c.company).map((c) => c.company!), ...allPrestas.map((x) => x.location || '').filter(Boolean)])].slice(0, 200).map((v) => <option key={v} value={v} />)}
+          </datalist>
+        </Field>
         <Field label="Titre"><input value={p.title} onChange={(e) => upd({ title: e.target.value })} /></Field>
       </div>
 
