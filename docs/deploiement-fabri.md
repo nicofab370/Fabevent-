@@ -39,6 +39,7 @@ Le dossier `fabevent/` peut être déposé seul sur n'importe quel hébergement 
    /fabevent/api/_specs.php    (bibliothèque des fiches techniques — ne s'ouvre pas dans un navigateur)
    /fabevent/api/agenda.php    (Mes prestations : lecture de ton Google Agenda, adresse secrète iCal ; aucun réglage serveur)
    /fabevent/api/_agenda.php   (bibliothèque de lecture des agendas .ics — ne s'ouvre pas dans un navigateur ; utilise _specs.php)
+   /fabevent/api/_bce.php      (Banque-Carrefour des Entreprises : fiches clients et fournisseurs belges, utilisée par lookup.php — ne s'ouvre pas dans un navigateur)
    /fabevent/api/push.php      (Mes prestations : notifications sur tes appareils — clé VAPID, envoi de test)
    /fabevent/api/prestations-cron.php (Mes prestations : rappels de fin de presta par mail + push — tâche planifiée, voir plus bas)
    /fabevent/api/_webpush.php  (bibliothèque Web Push sans dépendance — ne s'ouvre pas dans un navigateur)
