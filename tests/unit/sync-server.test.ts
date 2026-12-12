@@ -16,7 +16,7 @@ const root = `http://127.0.0.1:${port}`;
 let php: ChildProcess;
 let fakeRentman: ChildProcess;
 /** faux Rentman (API v3) pour api/rentman.php : jeton « bon-jeton » */
-const rmPort = port + 400;
+const rmPort = testPort(7700, 300); // plage à part : jamais le port d’un autre serveur de test lancé en même temps
 const FAKE_RENTMAN = `<?php
 $p = parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH);
 if ($p === '/files/1.pdf') { header('Content-Type: application/pdf'); echo '%PDF-test'; exit; }

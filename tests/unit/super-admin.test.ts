@@ -10,7 +10,7 @@ import { testPort } from './port';
  * le serveur n'a aucune base, crée les bases, et personne d'autre ne peut prendre le serveur une fois les bases supprimées.
  */
 const hasPhp = spawnSync('php', ['-v']).status === 0;
-const port = testPort(6000, 300);
+const port = testPort(8400, 300); // plage à part (securite.test.ts utilise 6000-6299)
 const root = `http://127.0.0.1:${port}`;
 let php: ChildProcess;
 
