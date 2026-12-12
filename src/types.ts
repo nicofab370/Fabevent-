@@ -1569,6 +1569,8 @@ export interface Prestation extends Base {
   agendaUid?: string;
   /** dernière modification de l'événement d'agenda connue (DTSTAMP / LAST-MODIFIED) */
   agendaStamp?: string;
+  /** supprimée par moi alors qu'elle vient de l'agenda : gardée (invisible) pour que la lecture de l'agenda ne la recrée pas */
+  removed?: boolean;
   /** job créé automatiquement depuis l'agenda (mode « tout est un job »), pas encore confirmé ni modifié par moi :
    *  suit l'agenda (supprimé s'il disparaît) ; effacé dès que j'enregistre le formulaire ou que je le garde */
   agendaAuto?: boolean;

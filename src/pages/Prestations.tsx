@@ -67,6 +67,19 @@ const clientsOf = (contacts: Contact[]) => contacts.filter((c) => c.type !== 'li
 
 /* ---------------------------------------------------------------- liste */
 
+/**
+ * Supprime une presta après confirmation. Une presta venue de l'agenda n'est pas effacée mais marquée supprimée
+ * (status ignorée + removed) : sinon la prochaine lecture de l'agenda la recréerait. Renvoie false si annulé.
+ */
+export async function deletePresta(p: Prestation): Promise<boolean> {
+  const name = `« ${p.title || 'Prestation'} » du ${new Date(p.start.slice(0, 10) + 'T12:00').toLocaleDateString('fr-BE')}`;
+  const warn = p.status === 'facturee' ? '\n\nElle est déjà facturée : la facture, elle, n\'est pas supprimée.' : '';
+  if (!confirm(`Supprimer la presta ${name} ?${warn}`)) return false;
+  if (p.source === 'agenda' && p.agendaUid) await save(db.prestations, { ...p, status: 'ignoree', removed: true });
+  else await db.prestations.delete(p.id);
+  return true;
+}
+
 function PrestaRow({ p, contact, settings }: { p: Prestation; contact?: Contact; settings: Settings }) {
   const nav = useNavigate();
   const date = p.days?.length ? [...p.days].sort((a, b) => a.date.localeCompare(b.date))[0].date : p.start.slice(0, 10);
@@ -74,7 +87,8 @@ function PrestaRow({ p, contact, settings }: { p: Prestation; contact?: Contact;
   const billed = p.status === 'completee' || p.status === 'facturee';
   const d = new Date(`${date}T12:00`);
   return (
-    <button type="button" className={'presta-item' + (p.status === 'a_completer' ? ' todo' : '')} onClick={() => nav('/prestations/' + p.id)}>
+    <div className="presta-row-wrap">
+    <button type="button" className={'presta-item' + (p.status === 'a_completer' ? ' todo' : '')} onClick={() => nav('/prestations/' + p.id)} aria-label={`Modifier ${p.title || 'la prestation'}`}>
       <span className="presta-date"><b>{d.getDate()}</b><small>{d.toLocaleDateString('fr-BE', { month: 'short' })}</small></span>
       <span className="presta-main">
         <strong>{p.title || 'Prestation'}</strong>
@@ -86,8 +100,10 @@ function PrestaRow({ p, contact, settings }: { p: Prestation; contact?: Contact;
         {billed && contact ? money(totalsOf(p, contact, settings).totalTTC) : p.status === 'a_completer' ? <span className="avail ko">Compléter</span> : ''}
         {p.status === 'facturee' && <span className="badge">Facturée</span>}
       </span>
-      <Icon name="chevron-right" />
+      <Icon name="edit" />
     </button>
+    <button type="button" className="ghost presta-row-del" onClick={() => void deletePresta(p)} aria-label={`Supprimer ${p.title || 'la prestation'}`} title="Supprimer"><Icon name="trash" /></button>
+    </div>
   );
 }
 
@@ -300,7 +316,7 @@ function PrestaList() {
     })();
     return () => { alive = false; };
   }, [agendaUid]); // eslint-disable-line react-hooks/exhaustive-deps
-  const all = prestas || [];
+  const all = (prestas || []).filter((p) => !p.removed);
   const cMap = new Map(contacts.map((c) => [c.id, c]));
   const count = (s: PrestaStatus) => all.filter((p) => p.status === s).length;
   const asked = params.get('filtre') as Filter | null;
@@ -511,9 +527,7 @@ function PrestaForm({ id }: { id: string }) {
     nav('/prestations');
   };
   const remove = async () => {
-    if (!confirm('Supprimer définitivement cette presta ?')) return;
-    await db.prestations.delete(p.id);
-    nav('/prestations');
+    if (await deletePresta(p)) nav('/prestations');
   };
 
   if (newClient) {
@@ -637,7 +651,7 @@ function PrestaForm({ id }: { id: string }) {
         <div className="row">
           {!invoiced && p.status !== 'completee' && <button type="button" className="secondary" disabled={busy} onClick={() => void later()}>Plus tard</button>}
           {!invoiced && p.status !== 'ignoree' && <button type="button" className="secondary" disabled={busy} onClick={() => void ignore()}>Ignorer</button>}
-          {!invoiced && p.source !== 'agenda' && <button type="button" className="danger" disabled={busy} onClick={() => void remove()}>Supprimer</button>}
+          <button type="button" className="danger" disabled={busy} onClick={() => void remove()}>Supprimer</button>
         </div>
       </div>
     </div>
