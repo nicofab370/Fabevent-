@@ -7,9 +7,9 @@ import { Empty, Field, Modal, PageHead, useSettings } from '../components/ui';
 import { ChoiceChips, OptNum } from '../components/PrestaRulesEditor';
 import { Icon } from '../components/Icon';
 import { ContactForm } from './Contacts';
-import { db } from '../db';
+import { db, getSettings } from '../db';
 import { drivingRoute, drivingRouteTo, googleMapsUrl, locate, parsePlace, placeText, searchPlaces, type PlaceHit, type PlaceInfo } from '../geo';
-import { effectiveRules, prestaDayHours, roundLabel, prestaPerKm, prestasToInvoice, prestaTotals, statusAfterEnd, travelDestination, PRESTA_VAT, knownPlaceAddress, pastKm, findPlace, type PrestaLine } from '../prestations';
+import { effectiveRules, prestaDayHours, roundLabel, prestaPerKm, prestasToInvoice, prestaTotals, statusAfterEnd, travelDestination, PRESTA_VAT, knownPlaceAddress, pastKm, findPlace, freezeRules, type PrestaLine } from '../prestations';
 import { createPrestaInvoice, EXTRA_VAT_RATES, prestaInvoiceLines, type ExtraInvoiceLine } from '../prestaInvoice';
 import type { ClientPrestaRules, Contact, PrestaDay, PrestaExpenseType, Prestation, PrestaStatus, Settings } from '../types';
 import { PRESTA_EXPENSE_LABELS, PRESTA_RATE_LABELS, PRESTA_STATUS_LABELS, PRESTA_TRAVEL_LABELS } from '../types';
@@ -45,6 +45,17 @@ const totalsOf = (p: Prestation, contact: Contact | undefined, settings: Setting
 
 /** Une presta « planifiée » dont la fin est passée devient « à compléter » (enregistré). */
 function useAutoStatus(prestas: Prestation[] | undefined) {
+  // prestas validées avant que les tarifs soient figés : figées une fois, avec les tarifs actuels
+  useEffect(() => {
+    const old = (prestas || []).filter((p) => (p.status === 'completee' || p.status === 'facturee') && !p.frozen);
+    if (!old.length) return;
+    void (async () => {
+      const [contacts, settings] = await Promise.all([db.contacts.toArray(), getSettings()]);
+      const byId = new Map(contacts.map((c) => [c.id, c]));
+      const at = new Date().toISOString();
+      for (const p of old) await db.prestations.update(p.id, { frozen: freezeRules(p.contactId ? byId.get(p.contactId) : undefined, settings, at), updatedAt: at });
+    })();
+  }, [prestas]);
   useEffect(() => {
     if (!prestas) return;
     const now = new Date();
@@ -500,7 +511,7 @@ function PrestaForm({ id }: { id: string }) {
   const contact = p.contactId ? contacts.find((c) => c.id === p.contactId) : undefined;
   const rules = effectiveRules(contact, p, settings);
   // règles sans les changements propres à cette presta (client + paramètres généraux) : valeurs proposées en gris
-  const base = effectiveRules(contact, undefined, settings);
+  const base = effectiveRules(contact, { rules: undefined, frozen: p.frozen }, settings);
   const hasRules = !!contact?.prestaRules || !!settings.presta?.defaultRules;
   const totals = prestaTotals(p, rules, settings);
   const dest = travelDestination(p, rules);
@@ -617,8 +628,11 @@ function PrestaForm({ id }: { id: string }) {
     const t = parsePlace(n.location);
     if (t.name && t.address && t.postalCode && !findPlace(n.location, contacts)) await addPlace(t);
     const done = status === 'completee';
+    // validée : les tarifs du moment sont figés (les changements faits ensuite dans les paramètres ou la fiche
+    // du client ne changent plus son prix) ; déjà figée : on garde ceux de la première validation
+    const frozen = (done || status === 'facturee') ? (n.frozen ?? freezeRules(contact, settings)) : n.frozen;
     // enregistré par moi : ce n'est plus un job automatique de l'agenda (il ne suit plus l'agenda, n'est plus « à vérifier »)
-    return save(db.prestations, { ...n, status, agendaAuto: undefined, completedAt: done ? new Date().toISOString() : n.completedAt });
+    return save(db.prestations, { ...n, status, frozen, agendaAuto: undefined, completedAt: done ? new Date().toISOString() : n.completedAt });
   };
   const check = () => {
     if (!p.contactId) { alert('Choisis le client.'); return false; }
@@ -672,7 +686,7 @@ function PrestaForm({ id }: { id: string }) {
       <div className="card presta-stack">
         <Field label="Client">
           <div className="presta-km">
-            <select value={p.contactId || ''} onChange={(e) => upd({ contactId: e.target.value || undefined })} aria-label="Client">
+            <select value={p.contactId || ''} onChange={(e) => { const id = e.target.value || undefined; upd({ contactId: id, ...(p.frozen ? { frozen: freezeRules(contacts.find((c) => c.id === id), settings) } : {}) }); }} aria-label="Client">
               <option value="">— Choisir le client —</option>
               {clients.map((c) => <option key={c.id} value={c.id}>{c.company}</option>)}
             </select>
@@ -739,6 +753,12 @@ function PrestaForm({ id }: { id: string }) {
 
       <div className="card presta-stack">
         <h2>Tarif</h2>
+        {p.frozen && (
+          <span className="muted">
+            Tarifs figés à la validation ({new Date(p.frozen.at).toLocaleDateString('fr-BE')}) : les changements dans tes paramètres ou la fiche du client ne changent pas cette presta.{' '}
+            <button type="button" className="link-btn" onClick={() => upd({ frozen: freezeRules(contact, settings) })}>Reprendre les tarifs actuels</button>
+          </span>
+        )}
         <ChoiceChips label="Mode de tarif" value={rules.rateMode} options={PRESTA_RATE_LABELS} onChange={(k) => setRule('rateMode', k)} />
         {rules.rateMode === 'forfait' && <>
           <Field label="Forfait journée (€ HT)"><OptNum value={p.rules?.dayRate} onChange={(n) => setRule('dayRate', n)} placeholder={base.dayRate != null ? fmtN(base.dayRate) : 'à définir'} /></Field>

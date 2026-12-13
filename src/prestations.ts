@@ -122,10 +122,25 @@ const defined = <T extends object>(o: T | undefined): Partial<T> =>
 
 /** Règles effectives d'une presta : valeurs par défaut ← règles du client ← surcharges de la presta. */
 export function effectiveRules(
-  contact: Pick<Contact, 'prestaRules'> | undefined, presta?: Pick<Prestation, 'rules'>, settings?: Pick<Settings, 'presta'>,
+  contact: Pick<Contact, 'prestaRules'> | undefined, presta?: Pick<Prestation, 'rules'> & Partial<Pick<Prestation, 'frozen'>>, settings?: Pick<Settings, 'presta'>,
 ): EffectivePrestaRules {
+  // presta validée : ses tarifs figés (plus les changements faits ensuite sur la presta elle-même)
+  if (presta?.frozen) {
+    const { at: _at, ...frozen } = presta.frozen;
+    return { ...DEFAULT_PRESTA_RULES, ...defined(frozen), ...defined(presta.rules) };
+  }
   // valeurs par défaut < paramètres généraux (Mes prestations) < fiche du client < presta
   return { ...DEFAULT_PRESTA_RULES, ...defined(generalRules(settings)), ...defined(contact?.prestaRules), ...defined(presta?.rules) };
+}
+
+/**
+ * Tarifs à figer à la validation : règles du client et paramètres généraux de maintenant, prix au km compris
+ * (les surcharges propres à la presta restent dans presta.rules). Sans le dépôt ni les mots d'agenda.
+ */
+export function freezeRules(contact: Pick<Contact, 'prestaRules'> | undefined, settings?: Pick<Settings, 'presta'>, at = new Date().toISOString()): ClientPrestaRules & { at: string } {
+  const r = effectiveRules(contact, undefined, settings);
+  const { agendaKeywords: _k, ...keep } = r;
+  return { ...defined(keep), perKm: prestaPerKm(r, settings), at };
 }
 
 /** Règles générales (Paramètres › Mes prestations), sans ce qui n'a de sens que pour un client (dépôt, mots d'agenda). */

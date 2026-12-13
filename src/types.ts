@@ -1576,6 +1576,9 @@ export interface Prestation extends Base {
   agendaAuto?: boolean;
   /** surcharges des règles du client pour cette presta */
   rules?: ClientPrestaRules;
+  /** tarifs figés à la validation (règles du client + paramètres généraux + prix au km de ce moment) : les changements
+   *  faits ensuite dans les paramètres ou la fiche du client ne changent plus le prix de cette presta */
+  frozen?: ClientPrestaRules & { at: string };
   /** montant libre HT de la presta (mode « libre ») */
   freeAmount?: number;
   /** j'ai conduit un véhicule de la boîte : trajet domicile → dépôt du client */
