@@ -43,7 +43,7 @@ export default function AgendaInbox() {
   // à trier (mode « je trie ») + jobs automatiques douteux (mode « tout est un job ») ; toutes les prestas servent
   // aussi d'historique pour deviner le client (même lieu, même titre)
   const allPrestas = useLiveQuery(() => db.prestations.toArray(), []);
-  const toSort = useMemo(() => allPrestas?.filter((p) => p.status === 'a_trier' || isDoubtful(p)), [allPrestas]);
+  const toSort = useMemo(() => allPrestas?.filter((p) => !p.removed && (p.status === 'a_trier' || isDoubtful(p))), [allPrestas]);
   const contacts = useLiveQuery(() => db.contacts.toArray(), []);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');

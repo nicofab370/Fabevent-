@@ -174,3 +174,10 @@
 .presta-group-actions { display: flex; flex-wrap: wrap; gap: 6px; flex: 0 1 auto !important; }
 .presta-group-actions button { flex: 1 1 auto; }
 .badge.presta-tosend { background: var(--warn-soft); color: var(--warn); }
+
+/* historique des versions (serveur) */
+.versions { margin-top: 12px; min-width: 0; }
+.versions-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.versions-list li { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--panel); }
+.versions-main { display: grid; gap: 2px; flex: 1 1 200px; min-width: 0; font-size: 13px; }
+.versions-main span { overflow-wrap: anywhere; }

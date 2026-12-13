@@ -115,6 +115,39 @@ function user_push(string $id, $d, ?array $old, array $U, bool $admin) {
 if ($SUB && !in_array($action, ['gen', 'ping', 'push', 'pull'], true)) out(403, ['error' => 'role']);
 
 if ($action === 'gen') out(200, ['gen' => $GEN]);
+// sauvegarde complète du jour (une fois par jour, au premier passage)
+if ($action === 'pull' || $action === 'push') fe_daily_backup();
+
+/*
+ * Historique d'un enregistrement (administrateur) : ses versions précédentes, la plus récente d'abord.
+ *   GET ?action=versions&ws=…&t=prestations&id=…   → {current, versions: [{vid, at, u, who, kind, data}]}
+ *   GET ?action=deleted&ws=…&t=prestations          → enregistrements supprimés : leur dernière version connue
+ */
+if (($action === 'versions' || $action === 'deleted') && !$ADMIN) out(403, ['error' => 'role']);
+if ($action === 'versions') {
+    $t = (string)($_GET['t'] ?? ''); $id = (string)($_GET['id'] ?? '');
+    if (!in_array($t, TABLES, true) || $id === '' || strlen($id) > 100) out(400, ['error' => 'bad_request']);
+    $key = fe_key($WSR);
+    $q = $db->prepare('SELECT data, u, who FROM changes WHERE space = ? AND tbl = ? AND id = ?');
+    $q->execute([$key, $t, $id]);
+    $cur = $q->fetch(PDO::FETCH_ASSOC) ?: null;
+    $q = $db->prepare('SELECT vid, data, u, who, at, kind FROM versions WHERE space = ? AND tbl = ? AND id = ? ORDER BY vid DESC LIMIT 60');
+    $q->execute([$key, $t, $id]);
+    $list = [];
+    foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $r) $list[] = ['vid' => (int)$r['vid'], 'at' => $r['at'], 'u' => $r['u'], 'who' => $r['who'], 'kind' => $r['kind'], 'data' => json_decode((string)$r['data'], true)];
+    out(200, ['current' => $cur ? ['u' => $cur['u'], 'who' => $cur['who'], 'data' => $cur['data'] !== null ? json_decode((string)$cur['data'], true) : null] : null, 'versions' => $list]);
+}
+if ($action === 'deleted') {
+    $t = (string)($_GET['t'] ?? '');
+    if (!in_array($t, TABLES, true) || $t === 'files') out(400, ['error' => 'bad_request']);
+    $key = fe_key($WSR);
+    $q = $db->prepare("SELECT c.id, c.u AS deletedAt, c.who, v.data FROM changes c JOIN versions v ON v.vid = (SELECT MAX(vid) FROM versions WHERE space = c.space AND tbl = c.tbl AND id = c.id AND kind = 'avant')
+        WHERE c.space = ? AND c.tbl = ? AND c.data IS NULL ORDER BY c.u DESC LIMIT 100");
+    $q->execute([$key, $t]);
+    $list = [];
+    foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $r) $list[] = ['id' => $r['id'], 'deletedAt' => $r['deletedAt'], 'who' => $r['who'], 'data' => json_decode((string)$r['data'], true)];
+    out(200, ['deleted' => $list]);
+}
 if ($action === 'ping') out(200, ['ok' => true, 'user' => (string)($U['email'] ?? ''), 'ws' => (string)$U['ws']]);
 
 function body(): array {
@@ -144,8 +177,16 @@ if ($action === 'push' && $_SERVER['REQUEST_METHOD'] === 'POST') {
             $prev = $get->fetch(PDO::FETCH_ASSOC);
             $old = $prev ? $prev['u'] : false;
             // la version la plus récente l'emporte
-            if ($old !== false && strcmp((string)$old, $u) > 0) { $skipped++; continue; }
             $d = array_key_exists('d', $c) ? $c['d'] : null;
+            $who = (string)($U['email'] ?? '');
+            // version plus ancienne que celle du serveur : pas appliquée, mais gardée dans l'historique
+            if ($old !== false && strcmp((string)$old, $u) > 0) { if ($ADMIN) fe_keep_refused($db, $key, $t, $id, $d, $u, $who); $skipped++; continue; }
+            // presta remplie (complétée, facturée) : une version « pas encore remplie » (copie en retard d'un appareil) ne
+            // la remplace jamais — le formulaire ne permet pas de revenir en arrière, seul un retard peut l'envoyer
+            if ($t === 'prestations' && $prev && $prev['data'] !== null && is_array($d)) {
+                $was = json_decode((string)$prev['data'], true);
+                if (is_array($was) && in_array($was['status'] ?? '', ['completee', 'facturee'], true) && in_array($d['status'] ?? '', ['a_trier', 'planifiee', 'a_completer'], true)) { fe_keep_refused($db, $key, $t, $id, $d, $u, $who); $skipped++; continue; }
+            }
             // ce que chaque rôle peut écrire : le sous-traitant ne modifie que sa propre fiche ; le magasinier ni les
             // documents (factures…), ni les coûts, ni l'équipe, ni les réglages de la société (IBAN, gabarits, mails…)
             if (!$ADMIN && ($t !== 'users' && (($U['role'] ?? '') !== 'warehouse' || in_array($t, ADMIN_ONLY, true)))) { $skipped++; continue; }

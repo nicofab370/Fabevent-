@@ -191,9 +191,15 @@ async function checkGeneration(): Promise<boolean> {
   return true;
 }
 
+const DONE = ['completee', 'facturee'];
+const EARLY = ['a_trier', 'planifiee', 'a_completer'];
+/** version reçue qui ferait revenir en arrière une presta remplie */
+export const stillDone = (local: { status?: string }, remote: { status?: string }) => DONE.includes(local.status || '') && EARLY.includes(remote.status || '');
+
 async function pull() {
   let more = true;
   let n = 0;
+  const keepLocal: string[] = [];
   while (more) {
     const since = get(K.seq()) || '0';
     const j = await call('pull', undefined, { ws: ws(), since });
@@ -227,6 +233,13 @@ async function pull() {
             n++;
             continue;
           }
+          // presta remplie (validée ou facturée) ici, version « pas encore remplie » reçue (copie en retard) : la mienne est
+          // gardée et renvoyée — une presta validée ne redevient jamais « à compléter » toute seule
+          if (c.t === 'prestations' && c.d && local && stillDone(local as { status?: string }, c.d as { status?: string })) {
+            await db.table(c.t).put({ ...local, updatedAt: new Date().toISOString() });
+            keepLocal.push(c.id);
+            continue;
+          }
           // modification locale plus récente, pas encore envoyée : elle l'emporte
           if (p[`${c.t}|${c.id}`] && local && stamp(local) > c.u) continue;
           if (c.d) await db.table(c.t).put(decode(c.t, c.d));
@@ -238,6 +251,7 @@ async function pull() {
     set(K.seq(), String(j.seq ?? since));
     more = !!j.more;
   }
+  for (const id of keepLocal) note('prestations', id);
   return n;
 }
 
@@ -307,4 +321,43 @@ export function startSync() {
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') schedule(300); });
   setInterval(() => schedule(0), 20000);
   schedule(300);
+}
+
+/* ---------- historique des versions (serveur) : rien n'est jamais perdu ---------- */
+
+export interface RecordVersion<T> {
+  vid: number;
+  /** remplacée (ou refusée) le… */
+  at: string;
+  /** date de modification de cette version */
+  u: string;
+  who?: string;
+  /** 'avant' : version remplacée ou supprimée ; 'refusee' : envoyée par un appareil, pas appliquée (plus ancienne) */
+  kind: 'avant' | 'refusee';
+  data: T;
+}
+
+/** Versions précédentes d'un enregistrement, gardées par le serveur (la plus récente d'abord). */
+export async function recordVersions<T>(table: string, id: string): Promise<{ current: { data: T | null; u: string } | null; versions: RecordVersion<T>[] }> {
+  if (!syncEnabled()) throw new Error('L’historique des versions est gardé par le serveur FabEvent : active la synchronisation.');
+  return call('versions', undefined, { t: table, id });
+}
+
+/** Enregistrements supprimés d'une table, avec leur dernière version (récupérables). */
+export async function deletedRecords<T>(table: string): Promise<{ id: string; deletedAt: string; who?: string; data: T }[]> {
+  if (!syncEnabled()) throw new Error('Les éléments supprimés sont gardés par le serveur FabEvent : active la synchronisation.');
+  return (await call('deleted', undefined, { t: table })).deleted || [];
+}
+
+/**
+ * Changement AUTOMATIQUE (pas une action de l'utilisateur) : écrit sur cet appareil seulement, jamais envoyé au
+ * serveur. Seul ce que j'enregistre moi-même (bouton Enregistrer, Ignorer, Supprimer, facture…) part au serveur :
+ * une copie en retard ne peut donc rien écraser par elle-même. Chaque appareil refait ces changements de son côté
+ * (statut après la fin du job, lecture de l'agenda), et la version du serveur les remplace dès qu'elle arrive.
+ */
+export function localOnly<T>(tables: string[], fn: () => Promise<T>): Promise<T> {
+  return db.transaction('rw', tables.map((t) => db.table(t)), async (tx) => {
+    (tx as unknown as { __remote: boolean }).__remote = true;
+    return fn();
+  });
 }

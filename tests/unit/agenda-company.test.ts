@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { groupCompanyEvents, isUnavailability, jobKey, phaseOf, planAgendaSync, type AgendaSyncOptions, type CompanyFeed } from '../../src/agendaSync';
+import { AUTO_STAMP, groupCompanyEvents, isUnavailability, jobKey, phaseOf, planAgendaSync, type AgendaSyncOptions, type CompanyFeed } from '../../src/agendaSync';
 import type { AgendaEvent } from '../../src/ics';
 import type { Contact, Prestation } from '../../src/types';
+import { stillDone } from '../../src/sync';
 
 /* Agendas des sociétés : intitulé et horaires exacts, étapes regroupées, indisponibilités ignorées, jamais de doublon. */
 
@@ -18,7 +19,8 @@ function run(base: Prestation[], own: AgendaEvent[], o: AgendaSyncOptions) {
   const byId = new Map(base.map((p) => [p.id, p]));
   for (const p of plan.put) byId.set(p.id, p);
   for (const id of plan.remove) byId.delete(id);
-  return { plan, base: [...byId.values()] };
+  // retirées = masquées (removed), pas effacées : la vue ne montre que les visibles
+  return { plan, base: [...byId.values()].filter((p) => !p.removed), all: [...byId.values()] };
 }
 const feed = (events: AgendaEvent[]): CompanyFeed => ({ id: 'f1', contactId: 'sono', events });
 const days = (p: Prestation) => p.days.map((d) => [d.date, d.start, d.end, d.label]);
@@ -110,5 +112,28 @@ describe('agendas des sociétés', () => {
     expect(run(r.base, [], opts([], { ownRead: true })).base).toHaveLength(1);
     // lu, et le job a disparu : retiré (pas encore confirmé)
     expect(run(r.base, [], opts([feed([])])).base).toHaveLength(0);
+  });
+
+  it('lecture de l’agenda sur une copie en retard : jamais plus récente que la presta remplie ailleurs', () => {
+    // nouvelle presta : date de modification très ancienne (la version remplie ailleurs, même id, l'emporte)
+    const n = planAgendaSync([], [ev('e1')], win, t, opts([])).put[0];
+    expect(n.updatedAt).toBe(AUTO_STAMP);
+    // presta existante mise à jour ou masquée par l'agenda : sa date de modification ne change pas
+    const old: Prestation = { ...n, updatedAt: '2026-05-05T00:00:00.000Z', agendaStamp: 'vieux' };
+    const moved = planAgendaSync([old], [ev('e1', { start: '2026-12-13T08:00', end: '2026-12-13T18:00', stamp: 's2' })], win, t, opts([])).put[0];
+    expect(moved.start).toBe('2026-12-13T08:00');
+    expect(moved.updatedAt).toBe('2026-05-05T00:00:00.000Z');
+    const gone = planAgendaSync([old], [], win, t, opts([])).put[0];
+    expect(gone).toMatchObject({ removed: true, agendaGone: true, updatedAt: '2026-05-05T00:00:00.000Z' });
+    // l'événement revient : la presta aussi
+    const back = planAgendaSync([gone], [ev('e1')], win, t, opts([])).put[0];
+    expect(back.removed).toBeUndefined();
+  });
+
+  it('synchro : une version « pas encore remplie » reçue ne remplace pas une presta remplie', () => {
+    expect(stillDone({ status: 'completee' }, { status: 'a_completer' })).toBe(true);
+    expect(stillDone({ status: 'facturee' }, { status: 'planifiee' })).toBe(true);
+    expect(stillDone({ status: 'facturee' }, { status: 'completee' })).toBe(false);
+    expect(stillDone({ status: 'a_completer' }, { status: 'completee' })).toBe(false);
   });
 });

@@ -1580,6 +1580,8 @@ export interface Prestation extends Base {
   agendaCoStamp?: string;
   /** supprimée par moi alors qu'elle vient de l'agenda : gardée (invisible) pour que la lecture de l'agenda ne la recrée pas */
   removed?: boolean;
+  /** masquée par la lecture de l'agenda (événement disparu, ou doublon) : réapparaît si l'événement revient */
+  agendaGone?: boolean;
   /** job créé automatiquement depuis l'agenda (mode « tout est un job »), pas encore confirmé ni modifié par moi :
    *  suit l'agenda (supprimé s'il disparaît) ; effacé dès que j'enregistre le formulaire ou que je le garde */
   agendaAuto?: boolean;

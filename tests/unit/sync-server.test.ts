@@ -1,6 +1,6 @@
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { createHash, createHmac } from 'node:crypto';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -112,6 +112,31 @@ describe.skipIf(!hasPhp)('serveur FabEvent autonome (auth.php + sync.php)', () =
     const p = await nico.sync('pull', undefined, '&ws=principal&since=0');
     expect(p.json.changes.filter((c: { t: string }) => c.t !== 'users')).toEqual([{ t: 'contacts', id: 'c1', d: null, u: '2026-11-21T10:00:00Z' }]);
   });
+  it('presta remplie : une copie en retard (« à compléter », même plus récente) ne la remet jamais en arrière', async () => {
+    const pr = (status: string, u: string, extra = {}) => ({ t: 'prestations', id: 'pr-r', d: { id: 'pr-r', title: 'Job', status, updatedAt: u, ...extra }, u });
+    await nico.sync('push', { ws: 'principal', changes: [pr('completee', '2026-12-10T10:00:00Z', { completedAt: '2026-12-10T10:00:00Z' })] });
+    await collegue.sync('push', { ws: 'principal', changes: [pr('a_completer', '2026-12-11T10:00:00Z')] });
+    const p = await nico.sync('pull', undefined, '&ws=principal&since=0');
+    expect(p.json.changes.find((c: { id: string }) => c.id === 'pr-r').d.status).toBe('completee');
+    // facturée : idem ; une suppression volontaire, elle, passe
+    await nico.sync('push', { ws: 'principal', changes: [pr('facturee', '2026-12-12T10:00:00Z')] });
+    await collegue.sync('push', { ws: 'principal', changes: [pr('planifiee', '2026-12-13T10:00:00Z')] });
+    expect((await nico.sync('pull', undefined, '&ws=principal&since=0')).json.changes.find((c: { id: string }) => c.id === 'pr-r').d.status).toBe('facturee');
+    await nico.sync('push', { ws: 'principal', changes: [{ t: 'prestations', id: 'pr-r', d: null, u: '2026-12-14T10:00:00Z' }] });
+    expect((await nico.sync('pull', undefined, '&ws=principal&since=0')).json.changes.find((c: { id: string }) => c.id === 'pr-r').d).toBeNull();
+    // rien n'est perdu : chaque version remplacée, et chaque version refusée, est dans l'historique
+    const h = await nico.sync('versions', undefined, '&ws=principal&t=prestations&id=pr-r');
+    expect(h.status).toBe(200);
+    expect(h.json.current.data).toBeNull();
+    const seen = h.json.versions.map((v: { kind: string; data: { status: string } }) => `${v.kind}:${v.data.status}`);
+    expect(seen).toEqual(['avant:facturee', 'refusee:planifiee', 'avant:completee', 'refusee:a_completer']);
+    // la presta supprimée se retrouve, avec sa dernière version
+    const del = await nico.sync('deleted', undefined, '&ws=principal&t=prestations');
+    expect(del.json.deleted.find((x: { id: string }) => x.id === 'pr-r').data.status).toBe('facturee');
+    // sauvegarde complète du jour
+    expect(existsSync(join(data, 'sauvegardes', `fabevent-${new Date().toISOString().slice(0, 10)}.sqlite`))).toBe(true);
+  });
+
   it('numéros de facture sans doublon entre appareils', async () => {
     const a = await nico.sync('next', { ws: 'principal', key: 'F-2026', min: 4 });
     const b = await collegue.sync('next', { ws: 'principal', key: 'F-2026', min: 4 });
