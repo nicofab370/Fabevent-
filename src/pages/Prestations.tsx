@@ -7,6 +7,8 @@ import { Empty, Field, Modal, PageHead, useSettings } from '../components/ui';
 import { ChoiceChips, OptNum } from '../components/PrestaRulesEditor';
 import { Icon } from '../components/Icon';
 import { PrestaCalendar } from '../components/PrestaCalendar';
+import { VersionHistory } from '../components/VersionHistory';
+import { deletedRecords, syncEnabled } from '../sync';
 import { ContactForm } from './Contacts';
 import { db, getSettings } from '../db';
 import { drivingRoute, drivingRouteTo, googleMapsUrl, locate, parsePlace, placeText, searchPlaces, type PlaceHit, type PlaceInfo } from '../geo';
@@ -89,6 +91,56 @@ function withDays(p: Prestation): Prestation {
 }
 
 const clientsOf = (contacts: Contact[]) => contacts.filter((c) => c.type !== 'lieu').sort((a, b) => (a.company || '').localeCompare(b.company || '', 'fr'));
+
+/** Résumé d'une version de presta (historique, corbeille) : statut, date, horaires, frais. */
+function describePresta(v: Prestation): string {
+  const days = [...(v.days || [])].sort((a, b) => a.date.localeCompare(b.date));
+  const hours = days.map((d) => (d.hours ? `${d.hours} h` : d.start ? `${d.start}${d.end ? `–${d.end}` : ''}` : '')).filter(Boolean);
+  return [PRESTA_STATUS_LABELS[v.status] || v.status, v.title, days.length ? dayShort(days[0].date) + (days.length > 1 ? ` (+${days.length - 1} j)` : '') : '',
+    hours.length ? hours.join(', ') : '', v.expenses?.length ? `${v.expenses.length} frais` : ''].filter(Boolean).join(' · ');
+}
+
+/** Prestas supprimées (gardées par le serveur) : récupérables. */
+function DeletedPrestas() {
+  const [list, setList] = useState<{ id: string; deletedAt: string; data: Prestation }[] | null>(null);
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  if (!syncEnabled()) return null;
+  const load = async () => {
+    setBusy(true); setErr('');
+    try {
+      // effacées (gardées par le serveur) + masquées ici (supprimées alors qu'elles venaient de l'agenda, ou retirées par lui)
+      const hidden = (await db.prestations.toArray()).filter((x) => x.removed).map((x) => ({ id: x.id, deletedAt: x.updatedAt, data: x }));
+      const gone = await deletedRecords<Prestation>('prestations');
+      setList([...gone, ...hidden].sort((a, b) => b.deletedAt.localeCompare(a.deletedAt)));
+    } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
+  };
+  return (
+    <div className="versions">
+      {list === null ? <button type="button" className="ghost small" disabled={busy} onClick={() => void load()}><Icon name="trash" />{busy ? 'Chargement…' : 'Prestas supprimées (récupérer)'}</button>
+        : !list.length ? <p className="muted" style={{ fontSize: 13 }}>Aucune presta supprimée.</p> : (
+          <>
+            <h3 style={{ margin: '0 0 6px' }}>Prestas supprimées</h3>
+            <ul className="versions-list">
+              {list.map((x) => (
+                <li key={x.id}>
+                  <div className="versions-main"><strong>{x.data.title || 'Prestation'}</strong><span className="muted">{describePresta(x.data)} · supprimée le {new Date(x.deletedAt).toLocaleDateString('fr-BE')}</span></div>
+                  <button type="button" className="secondary small" onClick={async () => {
+                    const back: Prestation = { ...x.data, id: x.id, removed: undefined, agendaGone: undefined };
+                    // supprimée depuis l'agenda : elle avait été rangée dans « ignorées » ; elle revient comme presta
+                    if (back.status === 'ignoree') back.status = statusAfterEnd({ ...back, status: 'planifiee' });
+                    await save(db.prestations, back);
+                    setList(list.filter((y) => y.id !== x.id));
+                  }}>Récupérer</button>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+      {err && <p className="error">{err}</p>}
+    </div>
+  );
+}
 
 /* ---------------------------------------------------------------- liste */
 
@@ -478,6 +530,7 @@ function PrestaList() {
       <div style={{ marginTop: 16 }}><AgendaInbox /></div>
       <div style={{ marginTop: 16 }}><ToInvoice prestas={all} contacts={contacts} settings={settings} /></div>
       <ToSend prestas={all} docs={docs} contacts={contacts} />
+      <DeletedPrestas />
       {adding && <QuickAdd contacts={contacts} onClose={() => setAdding(false)} />}
     </>
   );
@@ -939,6 +992,8 @@ function PrestaForm({ id }: { id: string }) {
           {!invoiced && p.status !== 'ignoree' && <button type="button" className="secondary" disabled={busy} onClick={() => void ignore()}>Ignorer</button>}
           <button type="button" className="danger" disabled={busy} onClick={() => void remove()}>Supprimer</button>
         </div>
+        {syncEnabled() && <VersionHistory<Prestation> table="prestations" id={p.id} describe={describePresta}
+          onRestore={async (v) => { const saved = await save(db.prestations, { ...v, id: p.id }); setP(withDays(saved)); }} />}
       </div>
     </div>
   );

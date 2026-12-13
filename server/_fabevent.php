@@ -118,8 +118,66 @@ function fe_db(): PDO {
     $db->exec('CREATE TABLE IF NOT EXISTS accounts (email TEXT PRIMARY KEY, name TEXT, salt TEXT, pass TEXT, totp TEXT, totp_on INTEGER NOT NULL DEFAULT 0, created TEXT NOT NULL)');
     $db->exec('CREATE TABLE IF NOT EXISTS bases (ws TEXT PRIMARY KEY, name TEXT, created TEXT NOT NULL, by TEXT)');
     $db->exec('CREATE TABLE IF NOT EXISTS deleted_bases (ws TEXT PRIMARY KEY, at TEXT NOT NULL, by TEXT)');
+    fe_versions_schema($db);
     @chmod($file, 0600);
     return $db;
+}
+
+/**
+ * Historique des versions : RIEN n'est jamais perdu.
+ * Chaque fois qu'un enregistrement est remplacé ou supprimé (par n'importe quel script : synchro, boîte mail, page
+ * publique, MCP…), sa version précédente est copiée dans « versions » par un déclencheur SQLite. Une version envoyée
+ * par un appareil mais refusée (plus ancienne, ou qui ferait revenir une presta remplie en arrière) y est gardée aussi
+ * (kind « refusee »). 50 versions par enregistrement (3 pour les fichiers joints, lourds).
+ */
+function fe_versions_schema(PDO $db): void {
+    $db->exec('CREATE TABLE IF NOT EXISTS versions (vid INTEGER PRIMARY KEY AUTOINCREMENT, space TEXT NOT NULL, tbl TEXT NOT NULL, id TEXT NOT NULL,
+        data TEXT, u TEXT, who TEXT, at TEXT NOT NULL, kind TEXT NOT NULL)');
+    $db->exec('CREATE INDEX IF NOT EXISTS versions_rec ON versions(space, tbl, id, vid)');
+    $db->exec("CREATE TRIGGER IF NOT EXISTS changes_keep_version BEFORE INSERT ON changes BEGIN
+        INSERT INTO versions (space, tbl, id, data, u, who, at, kind)
+            SELECT space, tbl, id, data, u, who, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), 'avant' FROM changes
+            WHERE space = NEW.space AND tbl = NEW.tbl AND id = NEW.id AND data IS NOT NULL AND data IS NOT NEW.data;
+    END");
+    $db->exec("CREATE TRIGGER IF NOT EXISTS versions_prune AFTER INSERT ON versions BEGIN
+        DELETE FROM versions WHERE space = NEW.space AND tbl = NEW.tbl AND id = NEW.id AND vid NOT IN
+            (SELECT vid FROM versions WHERE space = NEW.space AND tbl = NEW.tbl AND id = NEW.id ORDER BY vid DESC
+             LIMIT (CASE WHEN NEW.tbl = 'files' THEN 3 ELSE 50 END));
+    END");
+}
+
+/** Version envoyée par un appareil mais pas appliquée : gardée quand même (récupérable dans l'historique). */
+function fe_keep_refused(PDO $db, string $space, string $tbl, string $id, $data, string $u, string $who): void {
+    if ($tbl === 'files' || $data === null) return;
+    $db->prepare("INSERT INTO versions (space, tbl, id, data, u, who, at, kind) VALUES (?, ?, ?, ?, ?, ?, ?, 'refusee')")
+        ->execute([$space, $tbl, $id, json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), $u, $who, gmdate('Y-m-d\TH:i:s') . '.000Z']);
+}
+
+/**
+ * Sauvegarde complète du serveur, une fois par jour (au premier passage de la journée) : copie cohérente de la base
+ * (VACUUM INTO) dans <dossier des données>/sauvegardes/fabevent-AAAA-MM-JJ.sqlite ; les 30 dernières sont gardées.
+ * Ne bloque jamais l'appel en cours : la moindre erreur est ignorée.
+ */
+function fe_daily_backup(): void {
+    try {
+        $dir = data_dir() . '/sauvegardes';
+        $file = $dir . '/fabevent-' . gmdate('Y-m-d') . '.sqlite';
+        if (is_file($file)) return;
+        if (!is_dir($dir)) @mkdir($dir, 0700, true);
+        if (function_exists('fe_protect')) fe_protect($dir);
+        $lock = @fopen($dir . '/.verrou', 'c');
+        if (!$lock || !flock($lock, LOCK_EX | LOCK_NB)) return;
+        if (!is_file($file)) {
+            $tmp = $file . '.tmp';
+            @unlink($tmp);
+            fe_db()->exec('VACUUM INTO ' . fe_db()->quote($tmp));
+            if (is_file($tmp)) { @chmod($tmp, 0600); @rename($tmp, $file); }
+        }
+        $all = glob($dir . '/fabevent-*.sqlite') ?: [];
+        sort($all);
+        foreach (array_slice($all, 0, max(0, count($all) - 30)) as $old) @unlink($old);
+        flock($lock, LOCK_UN); fclose($lock);
+    } catch (Throwable $e) { /* sauvegarde ratée : réessayée au prochain appel */ }
 }
 
 function fe_ws($v): ?string {

@@ -322,3 +322,29 @@ export function startSync() {
   setInterval(() => schedule(0), 20000);
   schedule(300);
 }
+
+/* ---------- historique des versions (serveur) : rien n'est jamais perdu ---------- */
+
+export interface RecordVersion<T> {
+  vid: number;
+  /** remplacée (ou refusée) le… */
+  at: string;
+  /** date de modification de cette version */
+  u: string;
+  who?: string;
+  /** 'avant' : version remplacée ou supprimée ; 'refusee' : envoyée par un appareil, pas appliquée (plus ancienne) */
+  kind: 'avant' | 'refusee';
+  data: T;
+}
+
+/** Versions précédentes d'un enregistrement, gardées par le serveur (la plus récente d'abord). */
+export async function recordVersions<T>(table: string, id: string): Promise<{ current: { data: T | null; u: string } | null; versions: RecordVersion<T>[] }> {
+  if (!syncEnabled()) throw new Error('L’historique des versions est gardé par le serveur FabEvent : active la synchronisation.');
+  return call('versions', undefined, { t: table, id });
+}
+
+/** Enregistrements supprimés d'une table, avec leur dernière version (récupérables). */
+export async function deletedRecords<T>(table: string): Promise<{ id: string; deletedAt: string; who?: string; data: T }[]> {
+  if (!syncEnabled()) throw new Error('Les éléments supprimés sont gardés par le serveur FabEvent : active la synchronisation.');
+  return (await call('deleted', undefined, { t: table })).deleted || [];
+}
