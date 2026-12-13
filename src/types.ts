@@ -1524,6 +1524,8 @@ export interface PrestaDay {
   id: ID;
   /** AAAA-MM-JJ */
   date: string;
+  /** étape du job ce jour, lue dans l'agenda de la société (« Montage », « Presta », « Démontage ») */
+  label?: string;
   /** heures de début et de fin (HH:MM) ; une fin avant le début = fin le lendemain */
   start?: string;
   end?: string;
@@ -1569,6 +1571,13 @@ export interface Prestation extends Base {
   agendaUid?: string;
   /** dernière modification de l'événement d'agenda connue (DTSTAMP / LAST-MODIFIED) */
   agendaStamp?: string;
+  /** autres événements d'agenda reliés à cette presta (mon agenda : uid ; agenda d'une société : « co:<id agenda>:<uid> ») :
+   *  jamais recréés en double */
+  agendaLinks?: string[];
+  /** agenda de société qui fixe l'intitulé et les horaires de cette presta (id de CompanyAgenda) */
+  agendaCompany?: ID;
+  /** version des événements de la société déjà appliquée */
+  agendaCoStamp?: string;
   /** supprimée par moi alors qu'elle vient de l'agenda : gardée (invisible) pour que la lecture de l'agenda ne la recrée pas */
   removed?: boolean;
   /** job créé automatiquement depuis l'agenda (mode « tout est un job »), pas encore confirmé ni modifié par moi :
@@ -1604,6 +1613,17 @@ export interface PushSubscriptionInfo {
   createdAt: string;
 }
 
+/** Agenda d'une société (client) : ses jobs pour moi, avec les horaires prévus. */
+export interface CompanyAgenda {
+  id: ID;
+  /** société (Contact) à qui sont les jobs de cet agenda */
+  contactId: ID;
+  /** nom affiché (sinon : la société) */
+  label?: string;
+  /** adresse iCal secrète : à ne jamais afficher en clair ni partager */
+  url: string;
+}
+
 /** Réglages de « Mes prestations » (Settings.presta). */
 export interface PrestaSettings {
   /** adresse du domicile : point de départ des trajets */
@@ -1617,6 +1637,9 @@ export interface PrestaSettings {
   agendaUrl?: string;
   /** dernière lecture réussie de l'agenda (ISO) */
   agendaSyncedAt?: string;
+  /** agendas automatiques des sociétés pour qui je travaille (adresse iCal secrète, une par société) : intitulé du
+   *  job et horaires exacts par jour ; fusionnés avec mon agenda sans créer de doublon (src/agendaSync.ts) */
+  companyAgendas?: CompanyAgenda[];
   /** événements de l'agenda : 'jobs' (défaut) = tout est un job, FabEvent propose de supprimer les douteux ;
    *  'trier' = chaque événement est à trier (presta ou perso) */
   agendaMode?: 'jobs' | 'trier';

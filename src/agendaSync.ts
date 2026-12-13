@@ -2,7 +2,7 @@ import { currentWorkspace, db, getSettings } from './db';
 import type { AgendaEvent } from './ics';
 import { serverScript } from './mailer';
 import type { Contact, PrestaDay, Prestation } from './types';
-import { statusAfterEnd } from './prestations';
+import { prestaDates, statusAfterEnd } from './prestations';
 import { fold, nowIso, uid, ymd } from './utils';
 
 /*
@@ -28,7 +28,7 @@ export const AGENDA_FUTURE_DAYS = 180;
 /** une presta d'agenda couvre au plus 62 jours (événement de plusieurs mois : seuls les premiers jours) */
 const MAX_DAYS = 62;
 
-export interface AgendaSyncResult { added: number; updated: number; removed: number }
+export interface AgendaSyncResult { added: number; updated: number; removed: number; errors?: string[] }
 
 const hhmm = (s: string) => s.slice(11, 16);
 const addDay = (d: string, n: number) => { const x = new Date(`${d}T12:00`); x.setDate(x.getDate() + n); return ymd(x); };
@@ -86,6 +86,10 @@ export interface AgendaSyncOptions {
   history?: Prestation[];
   /** heure de référence pour « fini ou pas » */
   at?: Date;
+  /** agendas des sociétés lus avec succès */
+  companies?: CompanyFeed[];
+  /** mon agenda a été lu (faux : pas d'agenda réglé ou lecture ratée → ses prestas ne sont pas retirées) */
+  ownRead?: boolean;
 }
 
 /** Job automatique : client deviné, planifié (ou à compléter s'il est fini), à confirmer. */
@@ -95,19 +99,223 @@ function autoJob(p: Prestation, opts: AgendaSyncOptions): Prestation {
   return { ...base, status: statusAfterEnd({ ...base, status: 'planifiee' }, opts.at) };
 }
 
+/** agenda d'une société lu avec succès : ses événements */
+export interface CompanyFeed { id: string; contactId: string; events: AgendaEvent[] }
+
+/* ---------- indisponibilités, étapes d'un job ---------- */
+
+/** mots d'une indisponibilité (marquée dans l'agenda d'une société ou dans le mien) : jamais un job */
+const UNAVAILABLE = ['indispo', 'indisponible', 'indisponibles', 'indisponibilite', 'indisponibilites', 'unavailable', 'not available',
+  'non disponible', 'pas dispo', 'pas disponible', 'absent', 'absente', 'absence', 'day off', 'jour off', 'conge', 'conges',
+  'blocked', 'bloque', 'bloquee', 'niet beschikbaar', 'onbeschikbaar', 'afwezig', 'verlof', 'busy', 'occupe', 'occupee', 'prive', 'private', 'unavailability'];
+
+/** Événement qui marque une indisponibilité (« Indispo », « Pas dispo », « Absent », « Busy »…). */
+export function isUnavailability(ev: Pick<AgendaEvent, 'title'>): boolean {
+  const t = ` ${words(ev.title || '')} `;
+  return UNAVAILABLE.some((k) => t.includes(` ${k} `));
+}
+
+/** étapes d'un job dans l'agenda d'une société (le mot est retiré du titre pour regrouper les étapes du même job) */
+const PHASES: [string, string[]][] = [
+  ['Démontage', ['demontage', 'demonte', 'afbouw', 'load out', 'loadout', 'get out', 'strike', 'teardown', 'rangement', 'derig', 'de rig']],
+  ['Montage', ['montage', 'premontage', 'pre montage', 'monte', 'setup', 'set up', 'build up', 'build', 'opbouw', 'load in', 'loadin', 'get in', 'installation', 'install', 'rig', 'rigging']],
+  ['Répétition', ['repetition', 'repetitions', 'repet', 'rehearsal', 'raccord', 'raccords', 'balance', 'balances', 'soundcheck', 'filage']],
+  ['Presta', ['prestation', 'presta', 'show', 'live', 'exploitation', 'exploit', 'event', 'evenement', 'concert', 'jour j', 'operation']],
+];
+const STEP_NOISE = /\b(j|d|day|jour|dag)\s?\d{1,2}\b|\b\d{1,2}\s?\/\s?\d{1,2}\b/g;
+
+/** Étape d'un événement de société (« Montage », « Démontage »…), ou undefined. */
+export function phaseOf(title: string): string | undefined {
+  const t = ` ${words(title)} `;
+  for (const [label, keys] of PHASES) if (keys.some((k) => t.includes(` ${k} `))) return label;
+  return undefined;
+}
+
+/** Nom du job sans l'étape ni le numéro de jour : « Montage – Festival X (J1) » → « festival x ». */
+export function jobKey(title: string): string {
+  let t = ` ${words(title).replace(STEP_NOISE, ' ')} `;
+  for (const [, keys] of PHASES) for (const k of keys) t = t.split(` ${k} `).join(' ');
+  return t.replace(/\s+/g, ' ').trim();
+}
+
+/** Les étapes d'un même job (même nom, dates proches : montage, presta, démontage) regroupées. */
+export function groupCompanyEvents(events: AgendaEvent[]): AgendaEvent[][] {
+  const groups: { key: string; last: string; evs: AgendaEvent[] }[] = [];
+  for (const ev of [...events].sort((a, b) => a.start.localeCompare(b.start) || a.uid.localeCompare(b.uid))) {
+    const key = jobKey(ev.title || '');
+    const d0 = ev.start.slice(0, 10), d1 = (ev.end || ev.start).slice(0, 10);
+    // même nom à 2 jours près ; une étape sans nom (« Montage ») va au job voisin (1 jour)
+    const near = (g: { last: string }, gap: number) => d0 <= addDay(g.last, gap);
+    const g = [...groups].reverse().find((x) => x.key && key && x.key === key && near(x, 2))
+      || (!key ? [...groups].reverse().find((x) => near(x, 1)) : [...groups].reverse().find((x) => !x.key && near(x, 1)));
+    if (g) { g.evs.push(ev); if (!g.key) g.key = key; if (d1 > g.last) g.last = d1; } else groups.push({ key, last: d1, evs: [ev] });
+  }
+  return groups.map((g) => g.evs);
+}
+
+const minutes = (h?: string) => (h ? Number(h.slice(0, 2)) * 60 + Number(h.slice(3, 5)) : NaN);
+const fmtMin = (m: number) => `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+
+/** Ce qu'un job de société donne à la presta : intitulé, lieu, journées aux horaires exacts, références, version. */
+export function companyJob(feed: Pick<CompanyFeed, 'id'>, evs: AgendaEvent[], keep: PrestaDay[] = []) {
+  const main = evs.find((e) => !phaseOf(e.title) || phaseOf(e.title) === 'Presta') || evs[0];
+  const strip = (t: string) => t.replace(new RegExp(`\\b(${PHASES.flatMap(([, k]) => k).join('|')})\\b`, 'gi'), '').replace(/^[\s\-–—:|·/]+|[\s\-–—:|·/]+$/g, '').replace(/\s{2,}/g, ' ').trim();
+  const title = (main.title && (!phaseOf(main.title) ? main.title : strip(main.title))) || strip(evs[0].title || '') || evs[0].title || '(sans titre)';
+  // une journée par date : du début le plus tôt à la fin la plus tardive (fin avant le début = le lendemain)
+  const byDate = new Map<string, { s?: number; e?: number; labels: string[] }>();
+  for (const ev of evs) {
+    const ph = phaseOf(ev.title || '');
+    for (const d of eventDays(ev)) {
+      const x = byDate.get(d.date) || { labels: [] };
+      const s = minutes(d.start); let e = minutes(d.end);
+      if (Number.isFinite(s)) { x.s = x.s === undefined ? s : Math.min(x.s, s); if (Number.isFinite(e)) { if (e <= s) e += 1440; x.e = x.e === undefined ? e : Math.max(x.e, e); } }
+      if (ph && !x.labels.includes(ph)) x.labels.push(ph);
+      byDate.set(d.date, x);
+    }
+  }
+  const old = new Map(keep.map((k) => [k.date, k]));
+  const days: PrestaDay[] = [...byDate.keys()].sort().map((date) => {
+    const x = byDate.get(date)!;
+    const day: PrestaDay = { ...(old.get(date) || {}), id: old.get(date)?.id || uid(), date };
+    delete day.start; delete day.end; delete day.label;
+    if (x.s !== undefined) { day.start = fmtMin(x.s); if (x.e !== undefined && x.e !== x.s) day.end = fmtMin(x.e); }
+    if (x.labels.length) day.label = x.labels.join(' + ');
+    return day;
+  });
+  const sorted = [...evs].sort((a, b) => a.start.localeCompare(b.start));
+  const end = sorted.reduce((m, e) => ((e.end || e.start) > m ? (e.end || e.start) : m), sorted[0].end || sorted[0].start);
+  const refs = evs.map((e) => `co:${feed.id}:${e.uid}`);
+  const stamp = hash(evs.map((e) => `${e.uid}@${e.stamp}|${e.title}|${e.start}|${e.end}|${e.location}`).sort().join('\n'));
+  return { title, location: (main.location || evs.find((e) => e.location)?.location || '') || undefined, days, start: sorted[0].start, end, refs, stamp, description: main.description || '' };
+}
+
+/** empreinte courte et stable (identifiants déterministes : deux appareils créent la même presta, pas deux) */
+function hash(s: string): string {
+  let a = 0x811c9dc5, b = 0x01000193 ^ s.length;
+  for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); a = Math.imul(a ^ c, 0x01000193); b = Math.imul(b ^ c, 0x5bd1e995) ^ (b >>> 13); }
+  return (a >>> 0).toString(36) + (b >>> 0).toString(36);
+}
+/** identifiant d'une presta créée depuis l'agenda : le même sur tous les appareils */
+export const agendaPrestaId = (ref: string) => `ag-${hash(ref)}`;
+
+/* ---------- plan ---------- */
+
+const RANK: Record<string, number> = { facturee: 6, completee: 5 };
+/** la presta à garder parmi des doublons : la plus avancée, puis celle que j'ai confirmée, puis la plus récente */
+function rank(p: Prestation): number {
+  if (RANK[p.status]) return RANK[p.status];
+  if (p.status === 'a_trier') return 1;
+  return p.agendaAuto ? 2 : 4;
+}
+const deletable = (p: Prestation) => p.status !== 'completee' && p.status !== 'facturee' && !p.completedAt && !p.docId;
+const refsOf = (p: Prestation) => [p.agendaUid, ...(p.agendaLinks || [])].filter((x): x is string => !!x);
+const overlaps = (a: string[], b: string[]) => { const s = new Set(a); return b.some((d) => s.has(d)); };
+
 export function planAgendaSync(existing: Prestation[], events: AgendaEvent[], window: { from: string; to: string }, now = nowIso(), opts: AgendaSyncOptions = {}): AgendaPlan {
   const plan: AgendaPlan = { put: [], remove: [], added: 0, updated: 0, removed: 0 };
   const jobs = opts.mode === 'jobs';
   /** suit encore l'agenda : à trier, ou job automatique pas encore confirmé */
-  const follows = (p: Prestation) => p.status === 'a_trier' || (!!p.agendaAuto && (p.status === 'planifiee' || p.status === 'a_completer'));
-  const known = new Map<string, Prestation>();
-  for (const p of existing) if (p.agendaUid && !known.has(p.agendaUid)) known.set(p.agendaUid, p);
+  const follows = (p: Prestation) => !p.removed && (p.status === 'a_trier' || (!!p.agendaAuto && (p.status === 'planifiee' || p.status === 'a_completer')));
+  const updatable = (p: Prestation) => !p.removed && (p.status === 'a_trier' || p.status === 'planifiee' || (p.status === 'a_completer' && !p.completedAt));
+  const live = new Map<string, Prestation>();
+  for (const p of existing) live.set(p.id, p);
+  const dirty = new Set<string>();
+  const removed = new Set<string>();
+  const save = (p: Prestation) => { live.set(p.id, p); dirty.add(p.id); };
+  const drop = (id: string) => { if (!removed.has(id)) { removed.add(id); plan.removed++; } };
+  const link = (p: Prestation, refs: string[]) => {
+    const add = refs.filter((r) => r !== p.agendaUid && !(p.agendaLinks || []).includes(r));
+    if (add.length) save({ ...p, agendaLinks: [...(p.agendaLinks || []), ...add], updatedAt: now });
+    return live.get(p.id)!;
+  };
+  const byRef = new Map<string, string>();
+  const active = () => [...live.values()].filter((p) => !removed.has(p.id));
+
+  // 0. doublons déjà là (même événement importé deux fois, par deux appareils à la fois…) : un seul est gardé
+  {
+    const groups = new Map<string, Prestation[]>();
+    for (const p of existing) for (const r of refsOf(p)) groups.set(r, [...(groups.get(r) || []), p]);
+    for (const list of groups.values()) {
+      const ps = list.filter((p) => !removed.has(p.id));
+      if (ps.length < 2) continue;
+      const keep = [...ps].sort((a, b) => rank(b) - rank(a) || (b.updatedAt || '').localeCompare(a.updatedAt || ''))[0];
+      for (const o of ps) {
+        if (o.id === keep.id || !deletable(o)) continue;
+        link(live.get(keep.id)!, refsOf(o));
+        drop(o.id);
+      }
+    }
+    // job automatique pas encore confirmé, alors que j'ai déjà la même presta (même client, mêmes jours) : fusionné
+    for (const p of active()) {
+      if (!follows(p) || !p.contactId || removed.has(p.id)) continue;
+      const q = active().find((x) => x.id !== p.id && !follows(x) && !x.removed && x.status !== 'ignoree' && !x.agendaUid && x.contactId === p.contactId && overlaps(prestaDates(x), prestaDates(p)));
+      if (q) { link(q, refsOf(p)); drop(p.id); }
+    }
+    for (const p of active()) for (const r of refsOf(p)) if (!byRef.has(r)) byRef.set(r, p.id);
+  }
+  const found = (refs: string[]) => { for (const r of refs) { const id = byRef.get(r); if (id && !removed.has(id)) return live.get(id); } return undefined; };
+  const register = (p: Prestation) => { for (const r of refsOf(p)) byRef.set(r, p.id); };
+
+  // 1. agendas des sociétés : intitulé et horaires exacts ; les étapes d'un job (montage, presta, démontage) = une presta
+  const coSeen = new Set<string>();
+  for (const feed of opts.companies || []) {
+    for (const evs of groupCompanyEvents(feed.events.filter((e) => e.uid && !isUnavailability(e)))) {
+      const job = companyJob(feed, evs);
+      job.refs.forEach((r) => coSeen.add(r));
+      const dates = job.days.map((d) => d.date);
+      let target = found(job.refs);
+      // même client, mêmes jours : c'est la même presta (créée à la main, ou depuis mon agenda)
+      if (!target) {
+        const cands = active().filter((p) => overlaps(prestaDates(p), dates)
+          && (p.contactId === feed.contactId || (!p.contactId && !!p.agendaUid && !p.agendaCompany && follows(p) && !looksPersonal(p.title || ''))));
+        target = cands.find((p) => p.agendaCompany === feed.id) || cands.find((p) => p.contactId === feed.contactId && !follows(p)) || cands[0];
+        // les autres jobs automatiques de ces jours-là (mon agenda découpé en plusieurs événements) : fusionnés dedans
+        if (target) for (const o of cands) if (o.id !== target.id && follows(o) && deletable(o)) { target = link(target, refsOf(o)); drop(o.id); }
+      }
+      if (target) {
+        target = link(target, job.refs);
+        if (updatable(target) && target.agendaCoStamp !== job.stamp) {
+          const j = companyJob(feed, evs, target.days);
+          const changed = target.title !== j.title || target.start !== j.start || target.end !== j.end || JSON.stringify(target.days) !== JSON.stringify(j.days);
+          let next: Prestation = { ...target, title: j.title, location: j.location || target.location, start: j.start, end: j.end, days: j.days,
+            contactId: target.contactId || feed.contactId, agendaCompany: feed.id, agendaCoStamp: j.stamp, updatedAt: now };
+          if (next.status === 'a_trier') next = { ...next, agendaAuto: true, status: statusAfterEnd({ ...next, status: 'planifiee' }, opts.at) };
+          save(next);
+          if (changed) plan.updated++;
+        } else if (target.agendaCompany !== feed.id && !target.removed) save({ ...target, agendaCompany: feed.id, updatedAt: now });
+        register(live.get(target.id)!);
+        continue;
+      }
+      const base: Prestation = {
+        id: agendaPrestaId(job.refs[0]), createdAt: now, updatedAt: now, title: job.title, location: job.location, start: job.start, end: job.end,
+        days: job.days, status: 'planifiee', source: 'agenda', contactId: feed.contactId, agendaAuto: true,
+        agendaLinks: job.refs, agendaCompany: feed.id, agendaCoStamp: job.stamp, notes: job.description || undefined,
+      };
+      const n = { ...base, status: statusAfterEnd(base, opts.at) };
+      save(n); register(n); plan.added++;
+    }
+  }
+
+  // 2. mon agenda
   const seen = new Set<string>();
   for (const ev of events) {
-    if (!ev.uid || seen.has(ev.uid)) continue;
+    if (!ev.uid || seen.has(ev.uid) || isUnavailability(ev)) continue;
     seen.add(ev.uid);
-    const p = known.get(ev.uid);
-    if (!p) { const n = prestaFromEvent(ev, now); plan.put.push(jobs ? autoJob(n, opts) : n); plan.added++; continue; }
+    let p = found([ev.uid]);
+    if (!p) {
+      const dates = eventDays(ev).map((d) => d.date);
+      const guess = guessClient(ev.title, opts.contacts || [], ev.location || '', opts.history || []);
+      // déjà dans l'agenda d'une société (même client ou client inconnu), ou presta déjà encodée pour ce client ces jours-là
+      const same = (looksPersonal(ev.title) ? undefined : active().find((x) => x.agendaCompany && overlaps(prestaDates(x), dates) && (!guess || x.contactId === guess.id)))
+        || (guess ? active().find((x) => !x.agendaUid && x.contactId === guess.id && !x.removed && overlaps(prestaDates(x), dates)) : undefined);
+      if (same) { register(link(same, [ev.uid])); continue; }
+      const n0 = { ...prestaFromEvent(ev, now), id: agendaPrestaId(ev.uid) };
+      const n = jobs ? autoJob(n0, opts) : n0;
+      save(n); register(n); plan.added++;
+      continue;
+    }
+    // presta reliée autrement (créée à la main, ou par l'agenda d'une société) : l'agenda de la société décide
+    if (p.agendaUid !== ev.uid || p.agendaCompany) continue;
     if (p.status !== 'planifiee' && !follows(p)) continue;
     // mode « tout est un job » : un événement encore à trier devient un job ; un job automatique sans client
     // est relié dès que le client devient reconnaissable (mots-clés ajoutés, nouveau contact…)
@@ -122,15 +330,27 @@ export function planAgendaSync(existing: Prestation[], events: AgendaEvent[], wi
       if (moved) next.days = eventDays(ev, p.days);
       plan.updated++;
     }
-    plan.put.push(promote ? autoJob(next, opts) : next);
+    save(promote ? autoJob(next, opts) : next);
   }
-  for (const p of existing) {
-    if (!p.agendaUid || !follows(p) || seen.has(p.agendaUid)) continue;
+
+  // 3. disparus de l'agenda (dans la fenêtre lue, et seulement des agendas bien lus) : retirés s'ils suivaient l'agenda
+  const read = new Set((opts.companies || []).map((f) => f.id));
+  const ownRead = opts.ownRead !== false;
+  for (const p of active()) {
+    if (!follows(p)) continue;
+    const refs = refsOf(p);
+    if (!refs.length) continue;
+    const alive = refs.some((r) => {
+      if (r.startsWith('co:')) return coSeen.has(r) || !read.has(r.split(':')[1]);
+      return seen.has(r) || !ownRead;
+    });
+    if (alive) continue;
     const d = p.start.slice(0, 10);
     if (d < window.from || d > window.to) continue;
-    plan.remove.push(p.id);
-    plan.removed++;
+    drop(p.id);
   }
+  plan.put = [...dirty].filter((id) => !removed.has(id)).map((id) => live.get(id)!);
+  plan.remove = [...removed];
   return plan;
 }
 
@@ -214,21 +434,16 @@ export function syncAgenda(opts: { pastDays?: number; futureDays?: number } = {}
   return running;
 }
 
-async function doSync(opts: { pastDays?: number; futureDays?: number }): Promise<AgendaSyncResult> {
-  const url = serverScript('agenda.php');
-  if (!url) throw new Error('La lecture de l’agenda passe par le serveur FabEvent (Paramètres → Synchronisation).');
-  const today = new Date();
-  const from = ymd(new Date(today.getFullYear(), today.getMonth(), today.getDate() - (opts.pastDays ?? AGENDA_PAST_DAYS)));
-  const to = ymd(new Date(today.getFullYear(), today.getMonth(), today.getDate() + (opts.futureDays ?? AGENDA_FUTURE_DAYS)));
+/** Lit un agenda par le serveur (mon agenda, ou celui d'une société : `feed`). */
+async function fetchAgenda(url: string, body: { url?: string; feed?: string; from: string; to: string }): Promise<AgendaEvent[]> {
   const ws = currentWorkspace();
-  const local = (await getSettings()).presta?.agendaUrl?.trim();
   let r: Response;
   try {
     // adresse réglée sur cet appareil : envoyée (le réglage n'est peut-être pas encore synchronisé) ; sinon le serveur
     // prend celle des réglages synchronisés
-    r = local
-      ? await fetch(`${url}?ws=${encodeURIComponent(ws)}`, { method: 'POST', credentials: 'include', cache: 'no-store', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ws, url: local, from, to }) })
-      : await fetch(`${url}?ws=${encodeURIComponent(ws)}&from=${from}&to=${to}`, { credentials: 'include', cache: 'no-store' });
+    r = body.url
+      ? await fetch(`${url}?ws=${encodeURIComponent(ws)}`, { method: 'POST', credentials: 'include', cache: 'no-store', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ws, url: body.url, company: !!body.feed, from: body.from, to: body.to }) })
+      : await fetch(`${url}?ws=${encodeURIComponent(ws)}&from=${body.from}&to=${body.to}${body.feed ? `&feed=${encodeURIComponent(body.feed)}` : ''}`, { credentials: 'include', cache: 'no-store' });
   } catch { throw new Error('Serveur injoignable (hors ligne ?).'); }
   const j = await r.json().catch(() => ({} as Record<string, unknown>)) as { ok?: boolean; events?: AgendaEvent[]; detail?: string; error?: string };
   if (!r.ok || !j.ok) {
@@ -237,17 +452,35 @@ async function doSync(opts: { pastDays?: number; futureDays?: number }): Promise
       : r.status === 404 && !j.error ? 'Lecture de l’agenda indisponible : déposer api/agenda.php sur le serveur.'
       : 'Agenda illisible pour l’instant.'));
   }
-  const events = Array.isArray(j.events) ? j.events : [];
+  return Array.isArray(j.events) ? j.events : [];
+}
+
+async function doSync(opts: { pastDays?: number; futureDays?: number }): Promise<AgendaSyncResult> {
+  const url = serverScript('agenda.php');
+  if (!url) throw new Error('La lecture de l’agenda passe par le serveur FabEvent (Paramètres → Synchronisation).');
+  const today = new Date();
+  const from = ymd(new Date(today.getFullYear(), today.getMonth(), today.getDate() - (opts.pastDays ?? AGENDA_PAST_DAYS)));
+  const to = ymd(new Date(today.getFullYear(), today.getMonth(), today.getDate() + (opts.futureDays ?? AGENDA_FUTURE_DAYS)));
+  const presta = (await getSettings()).presta || {};
+  const own = presta.agendaUrl?.trim();
+  const feeds = (presta.companyAgendas || []).filter((f) => f.url?.trim() && f.contactId);
+  const errors: string[] = [];
+  // mon agenda et ceux des sociétés en même temps ; un agenda illisible n'empêche pas les autres
+  const [mine, ...cos] = await Promise.all([
+    own ? fetchAgenda(url, { url: own, from, to }).then((e) => e, (e: Error) => { errors.push(`Mon agenda : ${e.message}`); return null; }) : Promise.resolve(null),
+    ...feeds.map((f) => fetchAgenda(url, { url: f.url.trim(), feed: f.id, from, to }).then((events): CompanyFeed => ({ id: f.id, contactId: f.contactId, events }), (e: Error) => { errors.push(`Agenda ${f.label || 'd’une société'} : ${e.message}`); return null; })),
+  ]);
+  const companies = cos.filter((x): x is CompanyFeed => !!x);
+  if (!mine && !companies.length) throw new Error(errors[0]?.replace(/^Mon agenda : /, '') || 'Aucun agenda réglé : Paramètres → Mes prestations.');
   const res = await db.transaction('rw', db.prestations, db.settings, db.contacts, async () => {
     const [all, contacts, st] = await Promise.all([db.prestations.toArray(), db.contacts.toArray(), getSettings()]);
-    const existing = all.filter((p) => p.agendaUid);
-    const plan = planAgendaSync(existing, events, { from, to }, nowIso(), { mode: st.presta?.agendaMode || 'jobs', contacts, history: all });
+    const plan = planAgendaSync(all, mine || [], { from, to }, nowIso(), { mode: st.presta?.agendaMode || 'jobs', contacts, history: all, companies, ownRead: !!mine });
     if (plan.put.length) await db.prestations.bulkPut(plan.put);
     if (plan.remove.length) await db.prestations.bulkDelete(plan.remove);
     // seulement l'heure de lecture : jamais une fiche entière recréée à partir des valeurs par défaut
     const s = await db.settings.get('main');
     if (s) await db.settings.update('main', { presta: { ...s.presta, agendaSyncedAt: nowIso() } });
-    return { added: plan.added, updated: plan.updated, removed: plan.removed };
+    return { added: plan.added, updated: plan.updated, removed: plan.removed, errors: errors.length ? errors : undefined };
   });
   return res;
 }

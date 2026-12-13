@@ -467,6 +467,7 @@ function DayCard({ d, onChange, onRemove, travel, meal, index, round }: { d: Pre
     <div className="presta-day">
       <div className="presta-day-head">
         <input type="date" value={d.date} onChange={(e) => e.target.value && set('date', e.target.value)} aria-label={`Date du jour ${index + 1}`} />
+        {d.label && <span className="badge">{d.label}</span>}
         {onRemove && <button type="button" className="ghost" onClick={onRemove} aria-label={`Retirer le jour ${index + 1}`}><Icon name="trash" /></button>}
       </div>
       <div className="presta-row3">

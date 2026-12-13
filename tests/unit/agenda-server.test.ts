@@ -57,9 +57,15 @@ echo json_encode([fe_ics_parse($ics), fe_ics_parse($ics, ${from / 1000}, ${to / 
   try { fe_agenda_fetch($u); echo "OK\\n"; } catch (RuntimeException $e) { echo "REFUS\\n"; }
 }
 echo fe_agenda_url('webcal://p42-caldav.icloud.com/published/2/abc') ?? 'null', "\\n";
-echo fe_agenda_url('https://outlook.office365.com/owa/calendar/x/reachcalendar.ics') ?? 'null', "\\n";`);
+echo fe_agenda_url('https://outlook.office365.com/owa/calendar/x/reachcalendar.ics') ?? 'null', "\\n";
+// agenda d'une société (outil de planning) : tout hôte https, jamais http, identifiants ni autre port
+echo fe_agenda_url('https://planning.example.com/feed.ics') ?? 'null', "\\n";
+echo fe_agenda_url('webcal://planning.example.com/feed.ics', true) ?? 'null', "\\n";
+echo fe_agenda_url('http://planning.example.com/feed.ics', true) ?? 'null', "\\n";
+echo fe_agenda_url('https://planning.example.com:8443/feed.ics', true) ?? 'null', "\\n";`);
     expect(out.trim().split('\n')).toEqual(['REFUS', 'REFUS', 'REFUS', 'REFUS', 'REFUS', 'REFUS',
-      'https://p42-caldav.icloud.com/published/2/abc', 'https://outlook.office365.com/owa/calendar/x/reachcalendar.ics']);
+      'https://p42-caldav.icloud.com/published/2/abc', 'https://outlook.office365.com/owa/calendar/x/reachcalendar.ics',
+      'null', 'https://planning.example.com/feed.ics', 'null', 'null']);
   });
 });
 

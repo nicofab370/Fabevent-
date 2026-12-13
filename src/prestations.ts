@@ -354,3 +354,14 @@ export function findPlace<C extends Pick<Contact, 'type' | 'company'>>(location:
   return contacts.filter((c) => c.type === 'lieu' && normPlace(c.company).length >= 3 && (loc === normPlace(c.company) || ` ${loc} `.includes(` ${normPlace(c.company)} `)))
     .sort((a, b) => normPlace(b.company).length - normPlace(a.company).length)[0];
 }
+
+/** Jours (AAAA-MM-JJ) où a lieu la presta : ses journées saisies, sinon la période prévue (62 jours au plus). */
+export function prestaDates(p: Pick<Prestation, 'days' | 'start' | 'end'>): string[] {
+  if (p.days?.length) return Array.from(new Set(p.days.map((d) => d.date))).sort();
+  const a = p.start.slice(0, 10), b = (p.end || p.start).slice(0, 10);
+  const out: string[] = [];
+  const d = new Date(`${a}T12:00`);
+  const iso = (x: Date) => `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`;
+  for (let i = 0; i < 62 && iso(d) <= b; i++) { out.push(iso(d)); d.setDate(d.getDate() + 1); }
+  return out.length ? out : [a];
+}

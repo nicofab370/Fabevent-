@@ -3,6 +3,11 @@ import type { PrestaSettings, Settings } from '../types';
 import PushToggle from './PushToggle';
 import { ChoiceChips, OptNum, PrestaRulesEditor } from './PrestaRulesEditor';
 import { Field } from './ui';
+import { useLiveQuery } from 'dexie-react-hooks';
+import { db } from '../db';
+import { uid } from '../utils';
+import { Icon } from './Icon';
+import type { CompanyAgenda } from '../types';
 
 /** Paramètres › Mes prestations (dans le formulaire des paramètres : enregistré par son bouton « Enregistrer »). */
 export function PrestaSettingsForm({ s, setS }: { s: Settings; setS: (s: Settings) => void }) {
@@ -58,10 +63,49 @@ export function PrestaSettingsForm({ s, setS }: { s: Settings; setS: (s: Setting
           </span>
         </Field>
         <div className="field full">
+          <CompanyAgendas list={p.companyAgendas || []} onChange={(l) => set('companyAgendas', l.length ? l : undefined)} />
+        </div>
+        <div className="field full">
           <span>Notifications sur ce téléphone</span>
           <PushToggle />
         </div>
       </div>
     </>
+  );
+}
+
+/**
+ * Agendas automatiques des sociétés (outil de planning de la boîte) : intitulé exact du job et horaires par jour.
+ * Fusionnés avec mon agenda à chaque lecture, sans doublon (src/agendaSync.ts planAgendaSync).
+ */
+function CompanyAgendas({ list, onChange }: { list: CompanyAgenda[]; onChange: (l: CompanyAgenda[]) => void }) {
+  const contacts = useLiveQuery(() => db.contacts.toArray(), []) || [];
+  const clients = contacts.filter((c) => c.type !== 'lieu' && c.company).sort((a, b) => a.company!.localeCompare(b.company!, 'fr'));
+  const [shown, setShown] = useState<string | null>(null);
+  const upd = (id: string, patch: Partial<CompanyAgenda>) => onChange(list.map((x) => (x.id === id ? { ...x, ...patch } : x)));
+  return (
+    <div className="co-agendas">
+      <h3 style={{ margin: '8px 0 4px' }}>Agendas des sociétés</h3>
+      <p className="muted" style={{ margin: '0 0 8px', fontSize: 13 }}>
+        Le lien iCal (https://… ou webcal://…) que te donne l'outil de planning d'une boîte : FabEvent y prend
+        l'intitulé du job et les horaires prévus de chaque jour, regroupe montage, presta et démontage en une seule
+        presta, et le fusionne avec le même job de ton agenda (jamais de doublon). Les indisponibilités sont ignorées.
+      </p>
+      {list.map((a) => (
+        <div key={a.id} className="co-agenda">
+          <select value={a.contactId} onChange={(e) => upd(a.id, { contactId: e.target.value })} aria-label="Société">
+            <option value="">— Société —</option>
+            {clients.map((c) => <option key={c.id} value={c.id}>{c.company}</option>)}
+          </select>
+          <div className="co-agenda-url">
+            <input type={shown === a.id ? 'text' : 'password'} autoComplete="off" spellCheck={false} value={a.url}
+              onChange={(e) => upd(a.id, { url: e.target.value.trim() })} placeholder="https://…/calendar.ics" aria-label="Adresse iCal de l'agenda de la société" />
+            <button type="button" className="secondary" onClick={() => setShown(shown === a.id ? null : a.id)}>{shown === a.id ? 'Masquer' : 'Afficher'}</button>
+            <button type="button" className="ghost" onClick={() => onChange(list.filter((x) => x.id !== a.id))} aria-label="Retirer cet agenda"><Icon name="trash" /></button>
+          </div>
+        </div>
+      ))}
+      <button type="button" className="secondary small" onClick={() => onChange([...list, { id: uid(), contactId: '', url: '' }])}><Icon name="plus" />Agenda d'une société</button>
+    </div>
   );
 }

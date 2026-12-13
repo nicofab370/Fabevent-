@@ -3,7 +3,7 @@
  * FabEvent — lecture d'un agenda iCalendar (.ics) : bibliothèque (ne s'ouvre pas dans un navigateur),
  * utilisée par agenda.php (« Mes prestations » : événements de l'agenda à trier) et par les tâches planifiées.
  *
- *   fe_agenda_fetch(string $url): string
+ *   fe_agenda_fetch(string $url, bool $anyHost = false): string
  *       Télécharge l'agenda (adresse secrète iCal). https seulement (webcal:// est lu en https://), hôtes autorisés :
  *       calendar.google.com, outlook.office365.com, outlook.live.com, pNN-caldav.icloud.com. Protection SSRF comme
  *       _specs.php : résolution DNS, adresses privées refusées, connexion sur l'IP vérifiée, chaque redirection
@@ -31,20 +31,24 @@ function fe_agenda_host_ok(string $host): bool {
         || (bool)preg_match('/^p\d{1,3}-caldav\.icloud\.com$/', $h);
 }
 
-/** Adresse d'agenda acceptée (https, hôte autorisé, port 443) : l'adresse normalisée, ou null. */
-function fe_agenda_url(string $url): ?string {
+/**
+ * Adresse d'agenda acceptée (https, hôte autorisé, port 443) : l'adresse normalisée, ou null.
+ * `$anyHost` : agenda d'une société (outil de planning quelconque) : tout hôte public en https
+ * (fe_agenda_fetch vérifie que l'adresse IP est publique à chaque saut).
+ */
+function fe_agenda_url(string $url, bool $anyHost = false): ?string {
     $url = trim($url);
     if (preg_match('#^webcals?://#i', $url)) $url = preg_replace('#^webcals?://#i', 'https://', $url);
     $p = parse_url($url);
     if (!$p || strtolower($p['scheme'] ?? '') !== 'https' || empty($p['host']) || isset($p['user']) || isset($p['pass'])) return null;
     if (isset($p['port']) && (int)$p['port'] !== 443) return null;
-    if (!fe_agenda_host_ok((string)$p['host'])) return null;
+    if (!$anyHost && !fe_agenda_host_ok((string)$p['host'])) return null;
     if (strlen($url) > 2000) return null;
     return $url;
 }
 
-function fe_agenda_fetch(string $url): string {
-    $u = fe_agenda_url($url);
+function fe_agenda_fetch(string $url, bool $anyHost = false): string {
+    $u = fe_agenda_url($url, $anyHost);
     if ($u === null) throw new RuntimeException('Adresse d\'agenda refusée : colle l\'« adresse secrète au format iCal » de Google Agenda (https://calendar.google.com/…).');
     for ($hop = 0; $hop <= 3; $hop++) {
         $t = fe_public_target($u);
@@ -66,7 +70,7 @@ function fe_agenda_fetch(string $url): string {
         $err = curl_errno($ch);
         curl_close($ch);
         if ($code >= 300 && $code < 400 && $loc !== '') {
-            $u = fe_agenda_url($loc);
+            $u = fe_agenda_url($loc, $anyHost);
             if ($u === null) throw new RuntimeException('Agenda : redirection vers une adresse non autorisée.');
             continue;
         }

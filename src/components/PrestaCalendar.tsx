@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import type { Prestation } from '../types';
 import { Icon } from './Icon';
+import { prestaDates } from '../prestations';
 
 /*
  * Mes prestations › Calendrier : le mois en grille, chaque presta colorée selon où elle en est :
@@ -18,15 +19,7 @@ const KIND_LABEL: Record<CalKind, string> = { ok: 'Validée', todo: 'À complét
 const pad = (n: number) => String(n).padStart(2, '0');
 const iso = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 
-/** Jours (AAAA-MM-JJ) où a lieu la presta : ses journées saisies, sinon la période prévue. */
-export function prestaDates(p: Prestation): string[] {
-  if (p.days?.length) return Array.from(new Set(p.days.map((d) => d.date))).sort();
-  const a = p.start.slice(0, 10), b = (p.end || p.start).slice(0, 10);
-  const out: string[] = [];
-  const d = new Date(`${a}T12:00`);
-  for (let i = 0; i < 62 && iso(d) <= b; i++) { out.push(iso(d)); d.setDate(d.getDate() + 1); }
-  return out.length ? out : [a];
-}
+export { prestaDates };
 
 /** Grille du mois (semaines du lundi au dimanche) : 5 ou 6 semaines. */
 export function monthGrid(month: string): string[] {

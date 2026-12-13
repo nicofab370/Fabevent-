@@ -71,6 +71,7 @@ export default function AgendaInbox() {
         const parts = [r.added && `${r.added} nouveau${r.added > 1 ? 'x' : ''}`, r.updated && `${r.updated} modifié${r.updated > 1 ? 's' : ''}`, r.removed && `${r.removed} retiré${r.removed > 1 ? 's' : ''}`].filter(Boolean);
         setInfo(parts.length ? `Agenda lu : ${parts.join(', ')}.` : 'Agenda lu : rien de nouveau.');
       }
+      if (r.errors?.length) setError(r.errors.join(' · '));
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally { setBusy(false); }
@@ -81,14 +82,14 @@ export default function AgendaInbox() {
     let off = false;
     getSettings().then((x) => {
       const at = Date.parse(x.presta?.agendaSyncedAt || '');
-      if (!off && x.presta?.agendaUrl && !(Date.now() - at < STALE_MS)) void refresh(true);
+      if (!off && (x.presta?.agendaUrl || x.presta?.companyAgendas?.length) && !(Date.now() - at < STALE_MS)) void refresh(true);
     }).catch(() => undefined);
     return () => { off = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   if (!toSort || !contacts) return null;
-  const hasUrl = !!s.presta?.agendaUrl;
+  const hasUrl = !!s.presta?.agendaUrl || !!s.presta?.companyAgendas?.length;
 
   if (!hasUrl && !list.length) {
     return (

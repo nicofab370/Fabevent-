@@ -94,7 +94,7 @@ export async function checkPrestas(now = new Date()) {
     const user = me ? await db.users.get(me) : undefined;
     if (user && user.role !== 'admin') return;
     const s = await getSettings();
-    if (s.presta?.agendaUrl) {
+    if (s.presta?.agendaUrl || s.presta?.companyAgendas?.length) {
       try { const m = await import('./agendaSync'); await m.syncAgenda(); } catch { /* agenda injoignable : on réessaie au prochain passage */ }
     }
     const contacts = new Map((await db.contacts.toArray()).map((c) => [c.id, c]));
