@@ -90,9 +90,10 @@ export async function currentSubscription(): Promise<PushSubscription | null> {
 }
 
 async function saveSubs(f: (list: PushSubscriptionInfo[]) => PushSubscriptionInfo[]) {
-  const s = await getSettings();
-  const list = f(s.presta?.pushSubscriptions || []);
-  await db.settings.put({ ...s, presta: { ...s.presta, pushSubscriptions: list } });
+  const cur = await db.settings.get('main');
+  const list = f(cur?.presta?.pushSubscriptions || []);
+  if (cur) await db.settings.update('main', { presta: { ...cur.presta, pushSubscriptions: list } });
+  else await db.settings.put({ ...(await getSettings()), presta: { pushSubscriptions: list } });
 }
 
 /** Nom lisible de l'appareil (« iPhone », « Android », « Windows »…). */

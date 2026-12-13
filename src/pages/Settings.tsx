@@ -1,7 +1,8 @@
 import { resizeImage } from '../image';
 import { MoreSettings } from './SettingsMore';
 import { reloadApp } from '../splash';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { merge3 } from '../settingsMerge';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Field, ListInput, Modal, NumInput, PageHead, useSettings } from '../components/ui';
 import { useSearchParams } from 'react-router-dom';
@@ -44,6 +45,8 @@ export default function SettingsPage() {
   const current = useSettings();
   const [s, setS] = useState<Settings>(current);
   const [loaded, setLoaded] = useState(false);
+  /** paramètres tels qu'ouverts dans le formulaire : seul ce qui a été changé ici est enregistré */
+  const opened = useRef<Settings | undefined>(undefined);
   const [msg, setMsg] = useState('');
   const [persisted, setPersisted] = useState<boolean | null>(null);
   const [newWs, setNewWs] = useState('');
@@ -53,7 +56,7 @@ export default function SettingsPage() {
   const [socUrl, setSocUrl] = useState('');
 
   useEffect(() => {
-    db.settings.get('main').then((x) => { if (x) setS({ ...current, ...x, company: { ...current.company, ...x.company } }); setLoaded(true); });
+    db.settings.get('main').then((x) => { if (x) { const o = { ...current, ...x, company: { ...current.company, ...x.company } }; opened.current = o; setS(o); } setLoaded(true); });
     navigator.storage?.persisted?.().then(setPersisted).catch(() => setPersisted(null));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -63,9 +66,12 @@ export default function SettingsPage() {
   const saveAll = async (e: React.FormEvent) => {
     e.preventDefault();
     const latest = await db.settings.get('main');
-    // Mes prestations : abonnements push et dernière lecture de l'agenda sont écrits ailleurs (ne pas les écraser)
-    const presta = s.presta || latest?.presta ? { ...s.presta, pushSubscriptions: latest?.presta?.pushSubscriptions, agendaSyncedAt: latest?.presta?.agendaSyncedAt } : undefined;
-    await db.settings.put({ ...s, counters: latest?.counters || s.counters, presta });
+    // la fiche a pu changer depuis l'ouverture de la page (autre appareil, numérotation, agenda, abonnements push) :
+    // on n'y reporte que ce qui a été modifié dans ce formulaire
+    const merged = merge3(opened.current, s, latest);
+    await db.settings.put(merged);
+    opened.current = merged;
+    setS(merged);
     setMsg('Paramètres enregistrés.');
     setTimeout(() => setMsg(''), 2500);
   };

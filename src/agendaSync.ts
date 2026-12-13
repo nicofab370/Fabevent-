@@ -244,8 +244,9 @@ async function doSync(opts: { pastDays?: number; futureDays?: number }): Promise
     const plan = planAgendaSync(existing, events, { from, to }, nowIso(), { mode: st.presta?.agendaMode || 'jobs', contacts, history: all });
     if (plan.put.length) await db.prestations.bulkPut(plan.put);
     if (plan.remove.length) await db.prestations.bulkDelete(plan.remove);
-    const s = await getSettings();
-    await db.settings.put({ ...s, presta: { ...s.presta, agendaSyncedAt: nowIso() } });
+    // seulement l'heure de lecture : jamais une fiche entière recréée à partir des valeurs par défaut
+    const s = await db.settings.get('main');
+    if (s) await db.settings.update('main', { presta: { ...s.presta, agendaSyncedAt: nowIso() } });
     return { added: plan.added, updated: plan.updated, removed: plan.removed };
   });
   return res;
