@@ -495,7 +495,10 @@ async function doSync(opts: { pastDays?: number; futureDays?: number }): Promise
   ]);
   const companies = cos.filter((x): x is CompanyFeed => !!x);
   if (!mine && !companies.length) throw new Error(errors[0]?.replace(/^Mon agenda : /, '') || 'Aucun agenda réglé : Paramètres → Mes prestations.');
-  const res = await db.transaction('rw', db.prestations, db.settings, db.contacts, async () => {
+  // lecture de l'agenda = changement automatique : sur cet appareil seulement, jamais envoyé au serveur (chaque appareil
+  // lit l'agenda lui-même ; mêmes identifiants partout). Ce que j'enregistre ensuite dans une presta, lui, est envoyé.
+  const res = await db.transaction('rw', db.prestations, db.settings, db.contacts, async (tx) => {
+    (tx as unknown as { __remote: boolean }).__remote = true;
     const [all, contacts, st] = await Promise.all([db.prestations.toArray(), db.contacts.toArray(), getSettings()]);
     const plan = planAgendaSync(all, mine || [], { from, to }, nowIso(), { mode: st.presta?.agendaMode || 'jobs', contacts, history: all, companies, ownRead: !!mine });
     if (plan.put.length) await db.prestations.bulkPut(plan.put);

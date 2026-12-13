@@ -15,6 +15,7 @@
  * mail pour les notifications « presta ». La notification système locale porte le même « tag » que le push du
  * serveur : sur un même appareil, l'une remplace l'autre.
  */
+import { localOnly } from './sync';
 import { isDoubtful, looksPersonal } from './agendaSync';
 import { db, getSettings } from './db';
 import { sendMail, serverScript } from './mailer';
@@ -112,7 +113,7 @@ export async function checkPrestas(now = new Date()) {
       } else {
         const next = statusAfterEnd(p, now);
         // automatique : la date de modification ne change pas (voir useAutoStatus)
-        if (next !== p.status) await db.prestations.update(p.id, { status: next });
+        if (next !== p.status) await localOnly(['prestations'], () => db.prestations.update(p.id, { status: next }));
         else if (t - endT > PRESTA_WINDOW) continue; // déjà « à compléter » depuis longtemps : rappelé à l'époque
         // job automatique de l'agenda : pas de rappel pour un rendez-vous perso probable (dentiste, anniversaire…) ;
         // sans client reconnu, on demande si c'était un job

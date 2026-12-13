@@ -348,3 +348,16 @@ export async function deletedRecords<T>(table: string): Promise<{ id: string; de
   if (!syncEnabled()) throw new Error('Les éléments supprimés sont gardés par le serveur FabEvent : active la synchronisation.');
   return (await call('deleted', undefined, { t: table })).deleted || [];
 }
+
+/**
+ * Changement AUTOMATIQUE (pas une action de l'utilisateur) : écrit sur cet appareil seulement, jamais envoyé au
+ * serveur. Seul ce que j'enregistre moi-même (bouton Enregistrer, Ignorer, Supprimer, facture…) part au serveur :
+ * une copie en retard ne peut donc rien écraser par elle-même. Chaque appareil refait ces changements de son côté
+ * (statut après la fin du job, lecture de l'agenda), et la version du serveur les remplace dès qu'elle arrive.
+ */
+export function localOnly<T>(tables: string[], fn: () => Promise<T>): Promise<T> {
+  return db.transaction('rw', tables.map((t) => db.table(t)), async (tx) => {
+    (tx as unknown as { __remote: boolean }).__remote = true;
+    return fn();
+  });
+}

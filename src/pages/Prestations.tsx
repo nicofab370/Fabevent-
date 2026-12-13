@@ -8,7 +8,7 @@ import { ChoiceChips, OptNum } from '../components/PrestaRulesEditor';
 import { Icon } from '../components/Icon';
 import { PrestaCalendar } from '../components/PrestaCalendar';
 import { VersionHistory } from '../components/VersionHistory';
-import { deletedRecords, syncEnabled } from '../sync';
+import { deletedRecords, localOnly, syncEnabled } from '../sync';
 import { ContactForm } from './Contacts';
 import { db, getSettings } from '../db';
 import { drivingRoute, drivingRouteTo, googleMapsUrl, locate, parsePlace, placeText, searchPlaces, type PlaceHit, type PlaceInfo } from '../geo';
@@ -67,18 +67,17 @@ function useAutoStatus(prestas: Prestation[] | undefined) {
       const byId = new Map(contacts.map((c) => [c.id, c]));
       const at = new Date().toISOString();
       // automatique : la date de modification ne change pas (une copie en retard ne doit jamais l'emporter)
-      for (const p of old) await db.prestations.update(p.id, { frozen: freezeRules(p.contactId ? byId.get(p.contactId) : undefined, settings, at) });
+      // sur cet appareil seulement (pas envoyé au serveur)
+      await localOnly(['prestations'], async () => { for (const p of old) await db.prestations.update(p.id, { frozen: freezeRules(p.contactId ? byId.get(p.contactId) : undefined, settings, at) }); });
     })();
   }, [prestas]);
   useEffect(() => {
     if (!prestas) return;
     const now = new Date();
-    for (const p of prestas) {
-      const s = statusAfterEnd(p, now);
-      // automatique (fin passée) : la date de modification ne change pas — sur une copie en retard, cette mise à jour
-      // ne doit jamais l'emporter sur la presta remplie entre-temps
-      if (s !== p.status) void db.prestations.update(p.id, { status: s });
-    }
+    const due = prestas.map((p) => [p, statusAfterEnd(p, now)] as const).filter(([p, s]) => s !== p.status);
+    // automatique (fin passée) : sur cet appareil seulement, jamais envoyé au serveur — une copie en retard ne peut
+    // donc jamais écraser la presta remplie entre-temps (chaque appareil refait ce calcul de son côté)
+    if (due.length) void localOnly(['prestations'], async () => { for (const [p, s] of due) await db.prestations.update(p.id, { status: s }); });
   }, [prestas]);
 }
 
