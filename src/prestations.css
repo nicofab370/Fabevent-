@@ -169,3 +169,8 @@
 .co-agenda select { width: 100%; min-width: 0; }
 .co-agenda-url { display: flex; gap: 6px; min-width: 0; }
 .co-agenda-url input { flex: 1 1 auto; min-width: 0; }
+
+/* À envoyer : factures de prestas pas encore marquées « envoyées » */
+.presta-group-actions { display: flex; flex-wrap: wrap; gap: 6px; flex: 0 1 auto !important; }
+.presta-group-actions button { flex: 1 1 auto; }
+.badge.presta-tosend { background: var(--warn-soft); color: var(--warn); }
