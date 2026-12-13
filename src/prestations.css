@@ -62,9 +62,11 @@
 .presta-row2 input, .presta-row3 input { min-width: 0; width: 100%; }
 .presta-row2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
 .presta-row3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
-.presta-day { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 10px; display: grid; gap: 10px; background: var(--soft); }
+.presta-day { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 10px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; background: var(--soft); min-width: 0; }
 .presta-day-head { display: flex; gap: 8px; align-items: center; }
 .presta-day-head input { flex: 1; }
+.presta-day-head input { min-width: 140px; }
+.presta-day-head .badge { white-space: normal; flex: 0 1 auto; min-width: 0; text-align: center; }
 .presta-day-sum { font-size: 13px; color: var(--muted); }
 .presta-step { display: inline-flex; align-items: center; gap: 0; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); overflow: hidden; background: var(--panel); }
 .presta-step button { background: transparent; color: var(--text); border: 0; border-radius: 0; min-width: 44px; min-height: 42px; justify-content: center; font-size: 18px; padding: 0; }
@@ -125,3 +127,50 @@
 .presta-hit > span { min-width: 0; overflow-wrap: anywhere; }
 .presta-hit strong { display: block; }
 .presta-hit small { display: block; color: var(--muted); font-size: 12.5px; }
+
+/* ---------- calendrier des prestas (validées / à compléter / prévues) ---------- */
+.presta-cal-wrap { --k-ok: var(--ok); --k-todo: var(--warn); --k-plan: var(--accent); min-width: 0; }
+.presta-cal-head { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; flex-wrap: wrap; }
+.presta-cal-head strong { font-size: 17px; text-transform: capitalize; min-width: 150px; text-align: center; }
+.presta-cal-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13px; margin-bottom: 10px; align-items: center; }
+.presta-cal-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+.presta-cal-legend i.k-ok, .presta-cal .ev.k-ok { background: var(--k-ok); }
+.presta-cal-legend i.k-todo, .presta-cal .ev.k-todo { background: var(--k-todo); }
+.presta-cal-legend i.k-plan { background: var(--k-plan); }
+.presta-cal { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); border-left: 1px solid var(--border); border-top: 1px solid var(--border); border-radius: var(--radius-sm); overflow: hidden; background: var(--panel); }
+.presta-cal .dow { font-size: 11px; text-transform: uppercase; font-weight: 600; color: var(--muted); padding: 6px 4px; text-align: center; border-right: 1px solid var(--border); border-bottom: 1px solid var(--border); background: var(--soft); }
+.presta-cal .day { display: flex; flex-direction: column; align-items: stretch; gap: 2px; min-width: 0; min-height: 84px; padding: 4px; border: 0; border-right: 1px solid var(--border); border-bottom: 1px solid var(--border); border-radius: 0; background: var(--panel); color: var(--text); text-align: left; font-weight: 400; box-shadow: none; }
+.presta-cal .day:hover { background: var(--hover); }
+.presta-cal .day.out { background: var(--soft); }
+.presta-cal .day.out > * { opacity: .5; }
+.presta-cal .day.on { box-shadow: inset 0 0 0 2px var(--accent); }
+.presta-cal .num { font-size: 12px; font-weight: 600; align-self: flex-start; padding: 0 5px; border-radius: 99px; font-variant-numeric: tabular-nums; }
+.presta-cal .day.today .num { background: var(--accent); color: var(--accent-ink); }
+.presta-cal .ev { display: block; min-width: 0; font-size: 11px; line-height: 1.35; padding: 1px 5px; border-radius: 4px; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.presta-cal .ev.k-plan { background: color-mix(in srgb, var(--k-plan) 14%, var(--panel)); color: var(--accent-text); box-shadow: inset 0 0 0 1px var(--k-plan); }
+.presta-cal .more { font-size: 11px; color: var(--muted); padding-left: 3px; }
+.presta-cal-day { margin-top: 12px; }
+.presta-cal-day h3 { margin: 0 0 8px; }
+.presta-cal-day h3::first-letter { text-transform: uppercase; }
+.presta-cal-row { position: relative; border-left: 4px solid var(--k-plan); border-radius: var(--radius); }
+.presta-cal-row.k-ok { border-left-color: var(--k-ok); }
+.presta-cal-row.k-todo { border-left-color: var(--k-todo); }
+.presta-cal-tag { display: inline-block; font-size: 11px; font-weight: 600; color: var(--muted); margin: 0 0 3px 6px; }
+/* téléphone : la case ne garde qu'une barre de couleur par presta (le détail est sous la grille) */
+@media (max-width: 640px) {
+  .presta-cal .day { min-height: 58px; padding: 3px 2px; }
+  .presta-cal .ev { font-size: 0; height: 6px; padding: 0; border-radius: 3px; }
+  .presta-cal .more { font-size: 10px; padding: 0; }
+  .presta-cal-head strong { min-width: 0; flex: 1; }
+}
+
+/* agendas des sociétés (Paramètres › Mes prestations) */
+.co-agenda { display: grid; gap: 6px; padding: 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); margin-bottom: 8px; min-width: 0; }
+.co-agenda select { width: 100%; min-width: 0; }
+.co-agenda-url { display: flex; gap: 6px; min-width: 0; }
+.co-agenda-url input { flex: 1 1 auto; min-width: 0; }
+
+/* À envoyer : factures de prestas pas encore marquées « envoyées » */
+.presta-group-actions { display: flex; flex-wrap: wrap; gap: 6px; flex: 0 1 auto !important; }
+.presta-group-actions button { flex: 1 1 auto; }
+.badge.presta-tosend { background: var(--warn-soft); color: var(--warn); }

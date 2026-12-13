@@ -6,7 +6,8 @@
  *
  *   GET  ?ws=…&from=AAAA-MM-JJ&to=AAAA-MM-JJ   → {ok, events: [{uid, title, location, description, start, end, allDay, stamp}]}
  *        l'adresse de l'agenda est lue dans les réglages synchronisés de la base (settings « main », presta.agendaUrl)
- *   POST {ws, url, from?, to?}                 → idem avec l'adresse donnée (réglage pas encore synchronisé)
+ *   POST {ws, url, from?, to?, company?}       → idem avec l'adresse donnée (réglage pas encore synchronisé)
+ *   GET  …&feed=<id>  /  POST {…, company: true} → agenda d'une société (presta.companyAgendas) : tout hôte public https
  *
  * Session FabEvent administrateur de la base requise. 30 lectures par heure et par compte au plus.
  * Fenêtre par défaut : 60 jours passés → 180 jours à venir (400 jours au plus). L'adresse n'est JAMAIS renvoyée
@@ -44,23 +45,29 @@ $to = $day($in['to'] ?? '', '+180 days')->modify('+1 day');
 if ($to <= $from) $to = $from->modify('+1 day');
 if ($to > $from->modify('+400 days')) $to = $from->modify('+400 days');
 
-// adresse de l'agenda : donnée (POST) ou réglages synchronisés
+// adresse de l'agenda : donnée (POST) ou réglages synchronisés (le mien, ou celui d'une société : feed)
+$feed = (string)($_GET['feed'] ?? '');
+$company = $feed !== '' || ($post && !empty($body['company']));
 if ($post && isset($body['url'])) {
     $url = trim((string)$body['url']);
 } else {
     $q = fe_db()->prepare("SELECT data FROM changes WHERE space = ? AND tbl = 'settings' AND id = 'main'");
     $q->execute([fe_key($ws)]);
     $set = json_decode((string)($q->fetchColumn() ?: ''), true);
-    $url = trim((string)(is_array($set) ? ($set['presta']['agendaUrl'] ?? '') : ''));
+    $url = '';
+    if ($feed !== '') {
+        foreach ((array)(is_array($set) ? ($set['presta']['companyAgendas'] ?? []) : []) as $f) if (is_array($f) && (string)($f['id'] ?? '') === $feed) $url = trim((string)($f['url'] ?? ''));
+    } else $url = trim((string)(is_array($set) ? ($set['presta']['agendaUrl'] ?? '') : ''));
 }
 if ($url === '') fe_json(404, ['error' => 'no_url', 'detail' => 'Aucun agenda réglé : Paramètres → Mes prestations.']);
-if (fe_agenda_url($url) === null) fe_json(400, ['error' => 'bad_url', 'detail' => 'Adresse d\'agenda refusée : colle l\'« adresse secrète au format iCal » de Google Agenda.']);
+if (fe_agenda_url($url, $company) === null) fe_json(400, ['error' => 'bad_url', 'detail' => $company ? 'Adresse d\'agenda refusée : colle l\'adresse iCal (https://… ou webcal://…) donnée par la société.' : 'Adresse d\'agenda refusée : colle l\'« adresse secrète au format iCal » de Google Agenda.']);
 
-if (!fe_rate('agenda', $ws . ':' . (string)$U['id'], 30, 3600)) fe_json(429, ['error' => 'rate', 'detail' => 'Trop de lectures de l\'agenda : réessaie dans un moment.']);
+// mon agenda + ceux des sociétés à chaque lecture : plusieurs lectures d'un coup
+if (!fe_rate('agenda', $ws . ':' . (string)$U['id'], 150, 3600)) fe_json(429, ['error' => 'rate', 'detail' => 'Trop de lectures de l\'agenda : réessaie dans un moment.']);
 
 @set_time_limit(40);
 try {
-    $ics = fe_agenda_fetch($url);
+    $ics = fe_agenda_fetch($url, $company);
 } catch (Throwable $e) {
     fe_json(502, ['error' => 'agenda', 'detail' => $e instanceof RuntimeException ? $e->getMessage() : 'Agenda illisible pour l\'instant.']);
 }

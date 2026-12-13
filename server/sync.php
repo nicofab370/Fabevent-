@@ -81,7 +81,7 @@ const USER_SECRETS = ['passHash', 'salt', 'totpSecret', 'totpOn'];
  * donne accès à l'agenda privé ; les abonnements push sont ceux de ses appareils). Comme ADMIN_ONLY : le magasinier
  * ne peut pas non plus les écrire (seuls STAFF_SETTINGS passent), la version du serveur est donc gardée.
  */
-const ADMIN_PRESTA_SECRETS = ['agendaUrl', 'pushSubscriptions'];
+const ADMIN_PRESTA_SECRETS = ['agendaUrl', 'pushSubscriptions', 'companyAgendas'];
 /**
  * Fiche « users » envoyée par un appareil, contrôlée avant d'être enregistrée (false = refusée) :
  *  - sa propre fiche : rôle, état, email et identifiant restent ceux du serveur (pas d'auto-promotion) ;

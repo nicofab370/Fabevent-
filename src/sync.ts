@@ -2,6 +2,7 @@ import { currentWorkspace, db, TABLES } from './db';
 import { ensureUnitNumbers } from './unitNumbers';
 import { ensureSerialCodes } from './autoCodes';
 import { reloadApp } from './splash';
+import { merge3 } from './settingsMerge';
 
 /*
  * Synchronisation automatique entre appareils, hors ligne d'abord :
@@ -26,6 +27,8 @@ const K = {
   last: () => `fab.sync.last.${ws()}`,
   /** génération de la base sur le serveur (date de sa création) : change si la base est supprimée puis recréée */
   gen: () => `fab.sync.gen.${ws()}`,
+  /** paramètres tels que le serveur les connaît (dernière version commune) : base de la fusion champ par champ */
+  settingsBase: () => `fab.sync.settingsBase.${ws()}`,
 };
 const get = (k: string) => { try { return localStorage.getItem(k); } catch { return null; } };
 const set = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* sans stockage */ } };
@@ -134,9 +137,17 @@ function decode(table: string, rec: Record<string, unknown>) {
 }
 const stamp = (rec?: Record<string, unknown>) => String(rec?.updatedAt || rec?.at || '');
 
-async function push() {
+const SETTINGS_KEY = 'settings|main';
+const loadBase = () => { try { return JSON.parse(get(K.settingsBase()) || 'null') ?? undefined; } catch { return undefined; } };
+const saveBase = (rec: unknown) => set(K.settingsBase(), JSON.stringify(rec ?? null));
+
+/**
+ * `withSettings` faux : les paramètres attendent la réception (fusionnés avec la version du serveur dans pull),
+ * pour qu'une vieille copie de cet appareil n'écrase pas ce qui a été réglé ailleurs.
+ */
+async function push(withSettings = true) {
   const p = loadPending();
-  const keys = Object.keys(p).slice(0, 200);
+  const keys = Object.keys(p).filter((k) => withSettings || k !== SETTINGS_KEY).slice(0, 200);
   if (!keys.length) return 0;
   const sent: Pending = {};
   const changes = [];
@@ -148,6 +159,8 @@ async function push() {
   }
   const gen = get(K.gen());
   await call('push', { ws: ws(), changes, ...(gen !== null ? { gen } : {}) });
+  const st = changes.find((c) => c.t === 'settings' && c.id === 'main');
+  if (st) saveBase(st.d);
   // on retire de la file ce qui est parti (sauf si c'est été modifié entre-temps)
   const now = loadPending();
   for (const [k, v] of Object.entries(sent)) if (now[k] === v) delete now[k];
@@ -173,7 +186,7 @@ async function checkGeneration(): Promise<boolean> {
     for (const t of SYNCED) await db.table(t).clear();
   });
   pending = {}; savePending();
-  try { localStorage.removeItem(K.seq()); localStorage.removeItem(K.last()); } catch { /* sans stockage */ }
+  try { localStorage.removeItem(K.seq()); localStorage.removeItem(K.last()); localStorage.removeItem(K.settingsBase()); } catch { /* sans stockage */ }
   set(K.gen(), gen);
   return true;
 }
@@ -205,6 +218,15 @@ async function pull() {
         for (const c of changes) {
           if (!tables.includes(c.t)) continue;
           const local = await db.table(c.t).get(c.id);
+          // paramètres modifiés ici et ailleurs : fusion champ par champ (le résultat repart vers le serveur)
+          if (c.t === 'settings' && c.d) {
+            const remote = decode(c.t, c.d);
+            if (p[`${c.t}|${c.id}`] && local) await db.table(c.t).put(merge3(loadBase(), local, remote));
+            else await db.table(c.t).put(remote);
+            saveBase(remote);
+            n++;
+            continue;
+          }
           // modification locale plus récente, pas encore envoyée : elle l'emporte
           if (p[`${c.t}|${c.id}`] && local && stamp(local) > c.u) continue;
           if (c.d) await db.table(c.t).put(decode(c.t, c.d));
@@ -239,9 +261,12 @@ export async function syncNow(): Promise<SyncState> {
   try {
     // copie d'une ancienne base du même nom : effacée avant tout envoi
     const recreated = await checkGeneration();
-    while (await push()) { /* par lots de 200 */ }
+    // première synchro avec la fusion des paramètres : la copie actuelle (rien en attente) sert de version commune
+    if (get(K.settingsBase()) === null && !loadPending()[SETTINGS_KEY]) saveBase(await db.settings.get('main'));
+    while (await push(false)) { /* par lots de 200 */ }
     // unités reçues sans numéro #x (appareil pas encore à jour) : numérotées ici
     if (await pull()) { await ensureUnitNumbers().catch(() => 0); await ensureSerialCodes().catch(() => 0); }
+    while (await push()) { /* paramètres (fusionnés) et ce qui a changé pendant la réception */ }
     set(K.last(), new Date().toISOString());
     emit({ status: 'idle', message: recreated ? 'Cette base a été recréée sur le serveur : l’ancienne copie de cet appareil a été remplacée par la nouvelle base.' : undefined });
     if (recreated) setTimeout(reloadApp, 1500);

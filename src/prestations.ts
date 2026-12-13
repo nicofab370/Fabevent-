@@ -122,10 +122,25 @@ const defined = <T extends object>(o: T | undefined): Partial<T> =>
 
 /** Règles effectives d'une presta : valeurs par défaut ← règles du client ← surcharges de la presta. */
 export function effectiveRules(
-  contact: Pick<Contact, 'prestaRules'> | undefined, presta?: Pick<Prestation, 'rules'>, settings?: Pick<Settings, 'presta'>,
+  contact: Pick<Contact, 'prestaRules'> | undefined, presta?: Pick<Prestation, 'rules'> & Partial<Pick<Prestation, 'frozen'>>, settings?: Pick<Settings, 'presta'>,
 ): EffectivePrestaRules {
+  // presta validée : ses tarifs figés (plus les changements faits ensuite sur la presta elle-même)
+  if (presta?.frozen) {
+    const { at: _at, ...frozen } = presta.frozen;
+    return { ...DEFAULT_PRESTA_RULES, ...defined(frozen), ...defined(presta.rules) };
+  }
   // valeurs par défaut < paramètres généraux (Mes prestations) < fiche du client < presta
   return { ...DEFAULT_PRESTA_RULES, ...defined(generalRules(settings)), ...defined(contact?.prestaRules), ...defined(presta?.rules) };
+}
+
+/**
+ * Tarifs à figer à la validation : règles du client et paramètres généraux de maintenant, prix au km compris
+ * (les surcharges propres à la presta restent dans presta.rules). Sans le dépôt ni les mots d'agenda.
+ */
+export function freezeRules(contact: Pick<Contact, 'prestaRules'> | undefined, settings?: Pick<Settings, 'presta'>, at = new Date().toISOString()): ClientPrestaRules & { at: string } {
+  const r = effectiveRules(contact, undefined, settings);
+  const { agendaKeywords: _k, ...keep } = r;
+  return { ...defined(keep), perKm: prestaPerKm(r, settings), at };
 }
 
 /** Règles générales (Paramètres › Mes prestations), sans ce qui n'a de sens que pour un client (dépôt, mots d'agenda). */
@@ -338,4 +353,15 @@ export function findPlace<C extends Pick<Contact, 'type' | 'company'>>(location:
   if (loc.length < 3) return undefined;
   return contacts.filter((c) => c.type === 'lieu' && normPlace(c.company).length >= 3 && (loc === normPlace(c.company) || ` ${loc} `.includes(` ${normPlace(c.company)} `)))
     .sort((a, b) => normPlace(b.company).length - normPlace(a.company).length)[0];
+}
+
+/** Jours (AAAA-MM-JJ) où a lieu la presta : ses journées saisies, sinon la période prévue (62 jours au plus). */
+export function prestaDates(p: Pick<Prestation, 'days' | 'start' | 'end'>): string[] {
+  if (p.days?.length) return Array.from(new Set(p.days.map((d) => d.date))).sort();
+  const a = p.start.slice(0, 10), b = (p.end || p.start).slice(0, 10);
+  const out: string[] = [];
+  const d = new Date(`${a}T12:00`);
+  const iso = (x: Date) => `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`;
+  for (let i = 0; i < 62 && iso(d) <= b; i++) { out.push(iso(d)); d.setDate(d.getDate() + 1); }
+  return out.length ? out : [a];
 }

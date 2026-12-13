@@ -172,3 +172,21 @@ describe('règles générales', () => {
     expect(effectiveRules({ prestaRules: { travel: 'franchise' } }, { rules: { hourlyRate: 60 } }, s).hourlyRate).toBe(60);
   });
 });
+
+import { freezeRules } from '../../src/prestations';
+describe('tarifs figés à la validation', () => {
+  it('les changements ultérieurs des paramètres ou du client ne changent plus le prix', () => {
+    const s1 = { presta: { perKm: 0.4, defaultRules: { rateMode: 'forfait' as const, dayRate: 300, dayHours: 8, travel: 'complet' as const } } };
+    const client = { prestaRules: { dayRate: 320 } };
+    const frozen = freezeRules(client, s1, '2026-12-01T10:00:00.000Z');
+    expect(frozen).toMatchObject({ dayRate: 320, dayHours: 8, travel: 'complet', perKm: 0.4, at: '2026-12-01T10:00:00.000Z' });
+    const s2 = { presta: { perKm: 0.5, defaultRules: { rateMode: 'horaire' as const, hourlyRate: 60, travel: 'aucun' as const } } };
+    const client2 = { prestaRules: { dayRate: 400 } };
+    const r = effectiveRules(client2, { rules: undefined, frozen }, s2);
+    expect(r).toMatchObject({ rateMode: 'forfait', dayRate: 320, travel: 'complet', perKm: 0.4 });
+    // une modification faite sur la presta elle-même compte toujours
+    expect(effectiveRules(client2, { rules: { dayRate: 350 }, frozen }, s2).dayRate).toBe(350);
+    // sans figeage : les règles actuelles
+    expect(effectiveRules(client2, { rules: undefined }, s2).dayRate).toBe(400);
+  });
+});

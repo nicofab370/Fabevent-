@@ -6,14 +6,16 @@ import { syncAgenda } from '../agendaSync';
 import { Empty, Field, Modal, PageHead, useSettings } from '../components/ui';
 import { ChoiceChips, OptNum } from '../components/PrestaRulesEditor';
 import { Icon } from '../components/Icon';
+import { PrestaCalendar } from '../components/PrestaCalendar';
 import { ContactForm } from './Contacts';
-import { db } from '../db';
+import { db, getSettings } from '../db';
 import { drivingRoute, drivingRouteTo, googleMapsUrl, locate, parsePlace, placeText, searchPlaces, type PlaceHit, type PlaceInfo } from '../geo';
-import { effectiveRules, prestaDayHours, roundLabel, prestaPerKm, prestasToInvoice, prestaTotals, statusAfterEnd, travelDestination, PRESTA_VAT, knownPlaceAddress, pastKm, findPlace, type PrestaLine } from '../prestations';
+import { effectiveRules, prestaDayHours, roundLabel, prestaPerKm, prestasToInvoice, prestaTotals, statusAfterEnd, travelDestination, PRESTA_VAT, knownPlaceAddress, pastKm, findPlace, freezeRules, type PrestaLine } from '../prestations';
 import { createPrestaInvoice, EXTRA_VAT_RATES, prestaInvoiceLines, type ExtraInvoiceLine } from '../prestaInvoice';
-import type { ClientPrestaRules, Contact, PrestaDay, PrestaExpenseType, Prestation, PrestaStatus, Settings } from '../types';
+import type { ClientPrestaRules, Contact, Doc, PrestaDay, PrestaExpenseType, Prestation, PrestaStatus, Settings } from '../types';
 import { PRESTA_EXPENSE_LABELS, PRESTA_RATE_LABELS, PRESTA_STATUS_LABELS, PRESTA_TRAVEL_LABELS } from '../types';
 import { money, save, uid } from '../utils';
+import { withEvent } from '../components/DocExtras';
 import '../prestations.css';
 
 /*
@@ -23,10 +25,19 @@ import '../prestations.css';
  * Calculs : src/prestations.ts ; facture : src/prestaInvoice.ts.
  */
 
-type Filter = 'a_completer' | 'planifiee' | 'completee' | 'facturee' | 'ignoree';
+type Filter = 'a_completer' | 'planifiee' | 'completee' | 'a_envoyer' | 'facturee' | 'ignoree';
 const FILTERS: [Filter, string][] = [
-  ['a_completer', 'À compléter'], ['planifiee', 'Planifiées'], ['completee', 'Complétées (à facturer)'], ['facturee', 'Facturées'], ['ignoree', 'Ignorées'],
+  ['a_completer', 'À compléter'], ['planifiee', 'Planifiées'], ['completee', 'Complétées (à facturer)'], ['a_envoyer', 'À envoyer'], ['facturee', 'Facturées'], ['ignoree', 'Ignorées'],
 ];
+
+/** Factures des prestas facturées (par id) : tant que la facture est en brouillon, la presta est « à envoyer ». */
+function useInvoiceDocs(prestas: Prestation[] | undefined) {
+  const ids = Array.from(new Set((prestas || []).filter((p) => p.status === 'facturee' && p.docId).map((p) => p.docId!))).sort();
+  const docs = useLiveQuery(() => db.docs.bulkGet(ids), [ids.join(',')]);
+  return new Map((docs || []).filter((d): d is Doc => !!d).map((d) => [d.id, d]));
+}
+/** facturée, mais la facture n'est pas encore marquée « envoyée » */
+const isToSend = (p: Prestation, docs: Map<string, Doc>) => p.status === 'facturee' && !!p.docId && docs.get(p.docId)?.status === 'brouillon';
 
 const pad = (n: number) => String(n).padStart(2, '0');
 const isoDay = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -45,6 +56,17 @@ const totalsOf = (p: Prestation, contact: Contact | undefined, settings: Setting
 
 /** Une presta « planifiée » dont la fin est passée devient « à compléter » (enregistré). */
 function useAutoStatus(prestas: Prestation[] | undefined) {
+  // prestas validées avant que les tarifs soient figés : figées une fois, avec les tarifs actuels
+  useEffect(() => {
+    const old = (prestas || []).filter((p) => (p.status === 'completee' || p.status === 'facturee') && !p.frozen);
+    if (!old.length) return;
+    void (async () => {
+      const [contacts, settings] = await Promise.all([db.contacts.toArray(), getSettings()]);
+      const byId = new Map(contacts.map((c) => [c.id, c]));
+      const at = new Date().toISOString();
+      for (const p of old) await db.prestations.update(p.id, { frozen: freezeRules(p.contactId ? byId.get(p.contactId) : undefined, settings, at), updatedAt: at });
+    })();
+  }, [prestas]);
   useEffect(() => {
     if (!prestas) return;
     const now = new Date();
@@ -80,7 +102,7 @@ export async function deletePresta(p: Prestation): Promise<boolean> {
   return true;
 }
 
-function PrestaRow({ p, contact, settings }: { p: Prestation; contact?: Contact; settings: Settings }) {
+function PrestaRow({ p, contact, settings, toSend }: { p: Prestation; contact?: Contact; settings: Settings; toSend?: boolean }) {
   const nav = useNavigate();
   const date = p.days?.length ? [...p.days].sort((a, b) => a.date.localeCompare(b.date))[0].date : p.start.slice(0, 10);
   const nDays = p.days?.length || 1;
@@ -98,7 +120,7 @@ function PrestaRow({ p, contact, settings }: { p: Prestation; contact?: Contact;
       </span>
       <span className="presta-amount">
         {billed && contact ? money(totalsOf(p, contact, settings).totalTTC) : p.status === 'a_completer' ? <span className="avail ko">Compléter</span> : ''}
-        {p.status === 'facturee' && <span className="badge">Facturée</span>}
+        {p.status === 'facturee' && (toSend ? <span className="badge presta-tosend">À envoyer</span> : <span className="badge">Facturée</span>)}
       </span>
       <Icon name="edit" />
     </button>
@@ -225,6 +247,44 @@ function ToInvoice({ prestas, contacts, settings }: { prestas: Prestation[]; con
       )}
       {open && <InvoiceDraft key={open.id} contact={open} prestas={prestas} settings={settings} onClose={close} />}
     </>
+  );
+}
+
+/** À envoyer : factures de prestas encore en brouillon ; elles y restent tant que je ne les marque pas « envoyées ». */
+function ToSend({ prestas, docs, contacts }: { prestas: Prestation[]; docs: Map<string, Doc>; contacts: Contact[] }) {
+  const nav = useNavigate();
+  const cMap = new Map(contacts.map((c) => [c.id, c]));
+  const byDoc = new Map<string, Prestation[]>();
+  for (const p of prestas) if (isToSend(p, docs)) byDoc.set(p.docId!, [...(byDoc.get(p.docId!) || []), p]);
+  if (!byDoc.size) return null;
+  const rows = [...byDoc.entries()].map(([id, ps]) => ({ doc: docs.get(id)!, ps })).sort((a, b) => a.doc.createdAt.localeCompare(b.doc.createdAt));
+  const sent = async (d: Doc) => {
+    const fresh = await db.docs.get(d.id);
+    if (fresh && fresh.status === 'brouillon') await save(db.docs, withEvent({ ...fresh, status: 'envoye' }, 'statut : Envoyé'));
+  };
+  return (
+    <div className="card" style={{ marginTop: 16 }}>
+      <h2><Icon name="send" />À envoyer <span className="muted" style={{ fontWeight: 500, marginLeft: 'auto' }}>{money(rows.reduce((a, r) => a + r.doc.snapshot.totalTTC, 0))} TTC</span></h2>
+      <p className="muted" style={{ margin: '0 0 10px', fontSize: 13 }}>Factures créées, pas encore marquées « envoyées » : elles restent ici jusque-là.</p>
+      <div className="presta-groups">
+        {rows.map(({ doc, ps }) => {
+          const c = ps[0].contactId ? cMap.get(ps[0].contactId) : undefined;
+          return (
+            <div key={doc.id} className="presta-group">
+              <div>
+                <strong>{c?.company || 'Client'}</strong> <span className="muted">· {doc.number}</span>
+                <div className="muted">{ps.length} presta{ps.length > 1 ? 's' : ''} · créée le {new Date(doc.createdAt).toLocaleDateString('fr-BE')}</div>
+                <div><strong>{money(doc.snapshot.totalTTC)}</strong> <span className="muted">TTC</span></div>
+              </div>
+              <div className="presta-group-actions">
+                <button type="button" className="secondary" onClick={() => nav('/documents/' + doc.id)}>Ouvrir la facture</button>
+                <button type="button" onClick={() => void sent(doc)}><Icon name="check" />Marquer envoyée</button>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
   );
 }
 
@@ -367,11 +427,15 @@ function PrestaList() {
   }, [agendaUid]); // eslint-disable-line react-hooks/exhaustive-deps
   const all = (prestas || []).filter((p) => !p.removed);
   const cMap = new Map(contacts.map((c) => [c.id, c]));
-  const count = (s: PrestaStatus) => all.filter((p) => p.status === s).length;
-  const asked = params.get('filtre') as Filter | null;
-  const filter: Filter = asked && FILTERS.some(([k]) => k === asked) ? asked : count('a_completer') ? 'a_completer' : 'planifiee';
+  const docs = useInvoiceDocs(prestas);
+  const inFilter = (p: Prestation, f: Filter) => (f === 'a_envoyer' ? isToSend(p, docs) : f === 'facturee' ? p.status === 'facturee' && !isToSend(p, docs) : p.status === f);
+  const count = (f: Filter) => all.filter((p) => inFilter(p, f)).length;
+  const asked = params.get('filtre') as Filter | 'calendrier' | null;
+  const calendar = asked === 'calendrier';
+  const filter: Filter = asked && FILTERS.some(([k]) => k === asked) ? asked as Filter : count('a_completer') ? 'a_completer' : 'planifiee';
+  const month = /^\d{4}-\d{2}$/.test(params.get('mois') || '') ? params.get('mois')! : isoDay(new Date()).slice(0, 7);
   // planifiées : la prochaine d'abord ; tout le reste (à compléter, complétées…) : la plus récente d'abord
-  const list = all.filter((p) => p.status === filter).sort((a, b) => (filter === 'planifiee' ? a.start.localeCompare(b.start) : b.start.localeCompare(a.start)));
+  const list = all.filter((p) => inFilter(p, filter)).sort((a, b) => (filter === 'planifiee' ? a.start.localeCompare(b.start) : b.start.localeCompare(a.start)));
   const todo = count('a_completer');
   return (
     <>
@@ -379,29 +443,38 @@ function PrestaList() {
         <button type="button" onClick={() => setAdding(true)}><Icon name="plus" />Presta</button>
       </PageHead>
       {agendaUid && agendaMsg && <p className="info">{agendaMsg}</p>}
-      {todo > 0 && filter !== 'a_completer' && (
+      {todo > 0 && (calendar || filter !== 'a_completer') && (
         <button type="button" className="info presta-item todo" style={{ marginBottom: 12 }} onClick={() => setParams({ filtre: 'a_completer' })}>
           <Icon name="warning" /><span className="presta-main"><strong>{todo} presta{todo > 1 ? 's' : ''} à compléter</strong><span className="muted" style={{ display: 'block' }}>Heures, trajet et frais : 1 minute chacune.</span></span><Icon name="chevron-right" />
         </button>
       )}
       <nav className="presta-filters" aria-label="Filtrer les prestations">
+        <button type="button" aria-pressed={calendar} className={calendar ? 'on' : ''} onClick={() => setParams({ filtre: 'calendrier' })}>
+          <Icon name="calendar" />Calendrier
+        </button>
         {FILTERS.map(([k, label]) => {
           const n = count(k);
           return (
-            <button key={k} type="button" aria-pressed={filter === k} className={(filter === k ? 'on' : '') + (k === 'a_completer' && n ? ' hot' : '')} onClick={() => setParams(k === 'a_completer' ? {} : { filtre: k })}>
+            <button key={k} type="button" aria-pressed={!calendar && filter === k} className={(!calendar && filter === k ? 'on' : '') + (k === 'a_completer' && n ? ' hot' : '')} onClick={() => setParams(k === 'a_completer' ? {} : { filtre: k })}>
               {label} {n > 0 && <span className="n">{n}</span>}
             </button>
           );
         })}
       </nav>
-      {prestas === undefined ? <p className="muted">Chargement…</p> : !list.length ? (
+      {prestas === undefined ? <p className="muted">Chargement…</p> : calendar ? (
+        <PrestaCalendar prestas={all} month={month} onMonth={(m) => setParams({ filtre: 'calendrier', mois: m })}
+          label={(p) => (p.contactId && cMap.get(p.contactId)?.company) || p.title || 'Presta'}
+          amount={(p) => { const c = p.contactId ? cMap.get(p.contactId) : undefined; return c ? totalsOf(p, c, settings).totalTTC : 0; }}
+          renderRow={(p) => <PrestaRow p={p} contact={p.contactId ? cMap.get(p.contactId) : undefined} settings={settings} toSend={isToSend(p, docs)} />} />
+      ) : !list.length ? (
         <Empty>{filter === 'a_completer' ? 'Rien à compléter : tout est à jour.' : filter === 'planifiee' ? 'Aucune presta prévue. Ajoute-en une avec « + Presta ».' : 'Aucune presta ici.'}</Empty>
       ) : (
-        <div className="presta-list">{list.map((p) => <PrestaRow key={p.id} p={p} contact={p.contactId ? cMap.get(p.contactId) : undefined} settings={settings} />)}</div>
+        <div className="presta-list">{list.map((p) => <PrestaRow key={p.id} p={p} contact={p.contactId ? cMap.get(p.contactId) : undefined} settings={settings} toSend={isToSend(p, docs)} />)}</div>
       )}
       {/* d'abord mes prestas récentes (ci-dessus), puis les jobs de l'agenda à trier, puis ce qui reste à facturer */}
       <div style={{ marginTop: 16 }}><AgendaInbox /></div>
       <div style={{ marginTop: 16 }}><ToInvoice prestas={all} contacts={contacts} settings={settings} /></div>
+      <ToSend prestas={all} docs={docs} contacts={contacts} />
       {adding && <QuickAdd contacts={contacts} onClose={() => setAdding(false)} />}
     </>
   );
@@ -445,6 +518,7 @@ function DayCard({ d, onChange, onRemove, travel, meal, index, round }: { d: Pre
     <div className="presta-day">
       <div className="presta-day-head">
         <input type="date" value={d.date} onChange={(e) => e.target.value && set('date', e.target.value)} aria-label={`Date du jour ${index + 1}`} />
+        {d.label && <span className="badge">{d.label}</span>}
         {onRemove && <button type="button" className="ghost" onClick={onRemove} aria-label={`Retirer le jour ${index + 1}`}><Icon name="trash" /></button>}
       </div>
       <div className="presta-row3">
@@ -500,7 +574,7 @@ function PrestaForm({ id }: { id: string }) {
   const contact = p.contactId ? contacts.find((c) => c.id === p.contactId) : undefined;
   const rules = effectiveRules(contact, p, settings);
   // règles sans les changements propres à cette presta (client + paramètres généraux) : valeurs proposées en gris
-  const base = effectiveRules(contact, undefined, settings);
+  const base = effectiveRules(contact, { rules: undefined, frozen: p.frozen }, settings);
   const hasRules = !!contact?.prestaRules || !!settings.presta?.defaultRules;
   const totals = prestaTotals(p, rules, settings);
   const dest = travelDestination(p, rules);
@@ -617,8 +691,11 @@ function PrestaForm({ id }: { id: string }) {
     const t = parsePlace(n.location);
     if (t.name && t.address && t.postalCode && !findPlace(n.location, contacts)) await addPlace(t);
     const done = status === 'completee';
+    // validée : les tarifs du moment sont figés (les changements faits ensuite dans les paramètres ou la fiche
+    // du client ne changent plus son prix) ; déjà figée : on garde ceux de la première validation
+    const frozen = (done || status === 'facturee') ? (n.frozen ?? freezeRules(contact, settings)) : n.frozen;
     // enregistré par moi : ce n'est plus un job automatique de l'agenda (il ne suit plus l'agenda, n'est plus « à vérifier »)
-    return save(db.prestations, { ...n, status, agendaAuto: undefined, completedAt: done ? new Date().toISOString() : n.completedAt });
+    return save(db.prestations, { ...n, status, frozen, agendaAuto: undefined, completedAt: done ? new Date().toISOString() : n.completedAt });
   };
   const check = () => {
     if (!p.contactId) { alert('Choisis le client.'); return false; }
@@ -672,7 +749,7 @@ function PrestaForm({ id }: { id: string }) {
       <div className="card presta-stack">
         <Field label="Client">
           <div className="presta-km">
-            <select value={p.contactId || ''} onChange={(e) => upd({ contactId: e.target.value || undefined })} aria-label="Client">
+            <select value={p.contactId || ''} onChange={(e) => { const id = e.target.value || undefined; upd({ contactId: id, ...(p.frozen ? { frozen: freezeRules(contacts.find((c) => c.id === id), settings) } : {}) }); }} aria-label="Client">
               <option value="">— Choisir le client —</option>
               {clients.map((c) => <option key={c.id} value={c.id}>{c.company}</option>)}
             </select>
@@ -739,6 +816,12 @@ function PrestaForm({ id }: { id: string }) {
 
       <div className="card presta-stack">
         <h2>Tarif</h2>
+        {p.frozen && (
+          <span className="muted">
+            Tarifs figés à la validation ({new Date(p.frozen.at).toLocaleDateString('fr-BE')}) : les changements dans tes paramètres ou la fiche du client ne changent pas cette presta.{' '}
+            <button type="button" className="link-btn" onClick={() => upd({ frozen: freezeRules(contact, settings) })}>Reprendre les tarifs actuels</button>
+          </span>
+        )}
         <ChoiceChips label="Mode de tarif" value={rules.rateMode} options={PRESTA_RATE_LABELS} onChange={(k) => setRule('rateMode', k)} />
         {rules.rateMode === 'forfait' && <>
           <Field label="Forfait journée (€ HT)"><OptNum value={p.rules?.dayRate} onChange={(n) => setRule('dayRate', n)} placeholder={base.dayRate != null ? fmtN(base.dayRate) : 'à définir'} /></Field>
@@ -873,8 +956,10 @@ export function PrestaDashCard() {
   const prestas = useLiveQuery(() => db.prestations.toArray(), []);
   const contacts = useLiveQuery(() => db.contacts.toArray(), []) || [];
   useAutoStatus(prestas);
+  const docs = useInvoiceDocs(prestas);
   const all = (prestas || []).filter((p) => p.status !== 'ignoree' && p.status !== 'a_trier');
   if (!all.length) return null;
+  const nSend = new Set(all.filter((p) => isToSend(p, docs)).map((p) => p.docId)).size;
   const todo = all.filter((p) => p.status === 'a_completer').sort((a, b) => b.start.localeCompare(a.start));
   const groups = prestasToInvoice(all, contacts, undefined, settings);
   const due = groups.reduce((a, g) => a + prestaInvoiceLines(g.prestas, g.contact, settings).totalTTC, 0);
@@ -886,6 +971,7 @@ export function PrestaDashCard() {
       <div className="stats" style={{ marginBottom: todo.length ? 10 : 0 }}>
         <div className="stat click" onClick={() => nav('/prestations')}><b style={{ color: todo.length ? 'var(--warn)' : undefined }}>{todo.length}</b><span>presta{todo.length > 1 ? 's' : ''} à compléter</span></div>
         <div className="stat click" onClick={() => nav('/prestations?filtre=completee')}><b>{money(due)}</b><span>à facturer (TTC){nDue ? ` · ${nDue} presta${nDue > 1 ? 's' : ''}` : ''}</span></div>
+        {nSend > 0 && <div className="stat click" onClick={() => nav('/prestations?filtre=a_envoyer')}><b style={{ color: 'var(--warn)' }}>{nSend}</b><span>facture{nSend > 1 ? 's' : ''} à envoyer</span></div>}
       </div>
       {todo.length > 0 && (
         <table className="list"><tbody>
