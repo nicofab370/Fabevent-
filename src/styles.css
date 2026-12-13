@@ -1736,3 +1736,7 @@ tr.line-added > td { animation: line-added 2s ease-out; }
   .blk-main .muted { white-space: normal !important; overflow: visible !important; }
   textarea.code { white-space: pre-wrap; overflow-wrap: anywhere; }
 }
+
+/* nouvelle version disponible (main.tsx) */
+.update-banner { position: fixed; left: 12px; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); z-index: 1000; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; background: var(--panel); color: var(--text); border: 1px solid var(--accent); border-radius: var(--radius); padding: 10px 12px; box-shadow: var(--shadow-md, 0 6px 24px rgba(0,0,0,.18)); max-width: 560px; margin: 0 auto; }
+.update-banner span { flex: 1 1 200px; min-width: 0; font-size: 14px; }

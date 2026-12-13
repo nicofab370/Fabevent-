@@ -48,7 +48,28 @@ installUndo();
 installTableSort();
 installTableColumns();
 
-registerSW({ immediate: true });
+// Nouvelle version en ligne : bannière « Mettre à jour » au lieu d'un rechargement d'office, qui ferait perdre
+// une saisie en cours (formulaire de presta, paramètres…) pas encore enregistrée
+const updateSW = registerSW({
+  immediate: true,
+  onNeedRefresh() {
+    if (document.getElementById('update-banner')) return;
+    const bar = document.createElement('div');
+    bar.id = 'update-banner';
+    bar.className = 'update-banner';
+    bar.setAttribute('role', 'status');
+    const txt = document.createElement('span');
+    txt.textContent = 'Nouvelle version de FabEvent. Enregistre ce que tu es en train de saisir, puis :';
+    const go = document.createElement('button');
+    go.type = 'button'; go.textContent = 'Mettre à jour';
+    go.onclick = () => { go.disabled = true; void updateSW(true); };
+    const later = document.createElement('button');
+    later.type = 'button'; later.className = 'secondary'; later.textContent = 'Plus tard';
+    later.onclick = () => bar.remove();
+    bar.append(txt, go, later);
+    document.body.append(bar);
+  },
+});
 
 // La base de démo se remplit automatiquement à sa première ouverture
 if (currentWorkspace() === DEMO_WORKSPACE && (await db.projects.count()) === 0) {
