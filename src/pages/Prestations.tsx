@@ -64,7 +64,8 @@ function useAutoStatus(prestas: Prestation[] | undefined) {
       const [contacts, settings] = await Promise.all([db.contacts.toArray(), getSettings()]);
       const byId = new Map(contacts.map((c) => [c.id, c]));
       const at = new Date().toISOString();
-      for (const p of old) await db.prestations.update(p.id, { frozen: freezeRules(p.contactId ? byId.get(p.contactId) : undefined, settings, at), updatedAt: at });
+      // automatique : la date de modification ne change pas (une copie en retard ne doit jamais l'emporter)
+      for (const p of old) await db.prestations.update(p.id, { frozen: freezeRules(p.contactId ? byId.get(p.contactId) : undefined, settings, at) });
     })();
   }, [prestas]);
   useEffect(() => {
@@ -72,7 +73,9 @@ function useAutoStatus(prestas: Prestation[] | undefined) {
     const now = new Date();
     for (const p of prestas) {
       const s = statusAfterEnd(p, now);
-      if (s !== p.status) void db.prestations.update(p.id, { status: s, updatedAt: now.toISOString() });
+      // automatique (fin passée) : la date de modification ne change pas — sur une copie en retard, cette mise à jour
+      // ne doit jamais l'emporter sur la presta remplie entre-temps
+      if (s !== p.status) void db.prestations.update(p.id, { status: s });
     }
   }, [prestas]);
 }
@@ -957,7 +960,7 @@ export function PrestaDashCard() {
   const contacts = useLiveQuery(() => db.contacts.toArray(), []) || [];
   useAutoStatus(prestas);
   const docs = useInvoiceDocs(prestas);
-  const all = (prestas || []).filter((p) => p.status !== 'ignoree' && p.status !== 'a_trier');
+  const all = (prestas || []).filter((p) => !p.removed && p.status !== 'ignoree' && p.status !== 'a_trier');
   if (!all.length) return null;
   const nSend = new Set(all.filter((p) => isToSend(p, docs)).map((p) => p.docId)).size;
   const todo = all.filter((p) => p.status === 'a_completer').sort((a, b) => b.start.localeCompare(a.start));

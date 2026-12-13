@@ -134,7 +134,7 @@ foreach (array_keys(fe_all_bases()) as $ws) {
         $id = (string)($p['id'] ?? '');
         if (!empty($p['agendaUid'])) $knownUids[(string)$p['agendaUid']] = true;
         $st = (string)($p['status'] ?? '');
-        if ($id === '' || !in_array($st, ['planifiee', 'a_completer', 'a_trier'], true)) continue;
+        if ($id === '' || !empty($p['removed']) || !in_array($st, ['planifiee', 'a_completer', 'a_trier'], true)) continue;
         $endS = pc_presta_end($p);
         $end = pc_ts($endS, $TZ);
         if ($end === null || $end > $now || $now - $end > PC_WINDOW) continue;

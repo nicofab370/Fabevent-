@@ -195,6 +195,11 @@ function hash(s: string): string {
   for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); a = Math.imul(a ^ c, 0x01000193); b = Math.imul(b ^ c, 0x5bd1e995) ^ (b >>> 13); }
   return (a >>> 0).toString(36) + (b >>> 0).toString(36);
 }
+/**
+ * date de modification d'une presta CRÉÉE par la lecture de l'agenda : très ancienne. Même identifiant sur tous les
+ * appareils ; si un autre appareil l'a déjà (remplie, validée…), sa version l'emporte toujours sur celle-ci.
+ */
+export const AUTO_STAMP = '2000-01-01T00:00:00.000Z';
 /** identifiant d'une presta créée depuis l'agenda : le même sur tous les appareils */
 export const agendaPrestaId = (ref: string) => `ag-${hash(ref)}`;
 
@@ -222,10 +227,16 @@ export function planAgendaSync(existing: Prestation[], events: AgendaEvent[], wi
   const dirty = new Set<string>();
   const removed = new Set<string>();
   const save = (p: Prestation) => { live.set(p.id, p); dirty.add(p.id); };
+  /*
+   * Mise à jour automatique : la date de modification (updatedAt) n'est PAS changée. Une copie en retard (autre onglet,
+   * appli installée + navigateur, lecture de l'agenda avant la synchro) ne peut donc jamais l'emporter sur une presta
+   * que j'ai remplie entre-temps : le serveur garde la version la plus récente, la mienne.
+   * Retrait (événement disparu, doublon) : masquée (removed), pas effacée — pour la même raison.
+   */
   const drop = (id: string) => { if (!removed.has(id)) { removed.add(id); plan.removed++; } };
   const link = (p: Prestation, refs: string[]) => {
     const add = refs.filter((r) => r !== p.agendaUid && !(p.agendaLinks || []).includes(r));
-    if (add.length) save({ ...p, agendaLinks: [...(p.agendaLinks || []), ...add], updatedAt: now });
+    if (add.length) save({ ...p, agendaLinks: [...(p.agendaLinks || []), ...add] });
     return live.get(p.id)!;
   };
   const byRef = new Map<string, string>();
@@ -234,7 +245,7 @@ export function planAgendaSync(existing: Prestation[], events: AgendaEvent[], wi
   // 0. doublons déjà là (même événement importé deux fois, par deux appareils à la fois…) : un seul est gardé
   {
     const groups = new Map<string, Prestation[]>();
-    for (const p of existing) for (const r of refsOf(p)) groups.set(r, [...(groups.get(r) || []), p]);
+    for (const p of existing) if (!p.removed) for (const r of refsOf(p)) groups.set(r, [...(groups.get(r) || []), p]);
     for (const list of groups.values()) {
       const ps = list.filter((p) => !removed.has(p.id));
       if (ps.length < 2) continue;
@@ -251,9 +262,21 @@ export function planAgendaSync(existing: Prestation[], events: AgendaEvent[], wi
       const q = active().find((x) => x.id !== p.id && !follows(x) && !x.removed && x.status !== 'ignoree' && !x.agendaUid && x.contactId === p.contactId && overlaps(prestaDates(x), prestaDates(p)));
       if (q) { link(q, refsOf(p)); drop(p.id); }
     }
-    for (const p of active()) for (const r of refsOf(p)) if (!byRef.has(r)) byRef.set(r, p.id);
+    // une presta visible d'abord ; masquée (supprimée par moi, ou retirée de l'agenda) seulement s'il n'y en a pas d'autre
+    for (const p of active()) if (!p.removed) for (const r of refsOf(p)) if (!byRef.has(r)) byRef.set(r, p.id);
+    for (const p of active()) if (p.removed) for (const r of refsOf(p)) if (!byRef.has(r)) byRef.set(r, p.id);
   }
-  const found = (refs: string[]) => { for (const r of refs) { const id = byRef.get(r); if (id && !removed.has(id)) return live.get(id); } return undefined; };
+  const found = (refs: string[]) => {
+    for (const r of refs) {
+      const id = byRef.get(r);
+      if (!id || removed.has(id)) continue;
+      const p = live.get(id)!;
+      // retirée parce qu'elle avait disparu de l'agenda, et la revoilà : elle réapparaît (supprimée par moi : non)
+      if (p.removed && p.agendaGone) { const back = { ...p }; delete back.removed; delete back.agendaGone; save(back); return back; }
+      return p;
+    }
+    return undefined;
+  };
   const register = (p: Prestation) => { for (const r of refsOf(p)) byRef.set(r, p.id); };
 
   // 1. agendas des sociétés : intitulé et horaires exacts ; les étapes d'un job (montage, presta, démontage) = une presta
@@ -278,16 +301,16 @@ export function planAgendaSync(existing: Prestation[], events: AgendaEvent[], wi
           const j = companyJob(feed, evs, target.days);
           const changed = target.title !== j.title || target.start !== j.start || target.end !== j.end || JSON.stringify(target.days) !== JSON.stringify(j.days);
           let next: Prestation = { ...target, title: j.title, location: j.location || target.location, start: j.start, end: j.end, days: j.days,
-            contactId: target.contactId || feed.contactId, agendaCompany: feed.id, agendaCoStamp: j.stamp, updatedAt: now };
+            contactId: target.contactId || feed.contactId, agendaCompany: feed.id, agendaCoStamp: j.stamp };
           if (next.status === 'a_trier') next = { ...next, agendaAuto: true, status: statusAfterEnd({ ...next, status: 'planifiee' }, opts.at) };
           save(next);
           if (changed) plan.updated++;
-        } else if (target.agendaCompany !== feed.id && !target.removed) save({ ...target, agendaCompany: feed.id, updatedAt: now });
+        } else if (target.agendaCompany !== feed.id && !target.removed) save({ ...target, agendaCompany: feed.id });
         register(live.get(target.id)!);
         continue;
       }
       const base: Prestation = {
-        id: agendaPrestaId(job.refs[0]), createdAt: now, updatedAt: now, title: job.title, location: job.location, start: job.start, end: job.end,
+        id: agendaPrestaId(job.refs[0]), createdAt: now, updatedAt: AUTO_STAMP, title: job.title, location: job.location, start: job.start, end: job.end,
         days: job.days, status: 'planifiee', source: 'agenda', contactId: feed.contactId, agendaAuto: true,
         agendaLinks: job.refs, agendaCompany: feed.id, agendaCoStamp: job.stamp, notes: job.description || undefined,
       };
@@ -309,7 +332,7 @@ export function planAgendaSync(existing: Prestation[], events: AgendaEvent[], wi
       const same = (looksPersonal(ev.title) ? undefined : active().find((x) => x.agendaCompany && overlaps(prestaDates(x), dates) && (!guess || x.contactId === guess.id)))
         || (guess ? active().find((x) => !x.agendaUid && x.contactId === guess.id && !x.removed && overlaps(prestaDates(x), dates)) : undefined);
       if (same) { register(link(same, [ev.uid])); continue; }
-      const n0 = { ...prestaFromEvent(ev, now), id: agendaPrestaId(ev.uid) };
+      const n0 = { ...prestaFromEvent(ev, now), id: agendaPrestaId(ev.uid), updatedAt: AUTO_STAMP };
       const n = jobs ? autoJob(n0, opts) : n0;
       save(n); register(n); plan.added++;
       continue;
@@ -324,7 +347,7 @@ export function planAgendaSync(existing: Prestation[], events: AgendaEvent[], wi
     const title = ev.title || '(sans titre)', location = ev.location || undefined, end = ev.end || ev.start;
     const moved = p.start !== ev.start || p.end !== end;
     const changed = moved || p.title !== title || (p.location || undefined) !== location;
-    const next: Prestation = { ...p, agendaStamp: ev.stamp, updatedAt: now };
+    const next: Prestation = { ...p, agendaStamp: ev.stamp };
     if (changed) {
       next.title = title; next.location = location; next.start = ev.start; next.end = end;
       if (moved) next.days = eventDays(ev, p.days);
@@ -349,8 +372,8 @@ export function planAgendaSync(existing: Prestation[], events: AgendaEvent[], wi
     if (d < window.from || d > window.to) continue;
     drop(p.id);
   }
-  plan.put = [...dirty].filter((id) => !removed.has(id)).map((id) => live.get(id)!);
-  plan.remove = [...removed];
+  plan.put = [...new Set([...dirty, ...removed])].map((id) => (removed.has(id) ? { ...live.get(id)!, removed: true, agendaGone: true } : live.get(id)!));
+  plan.remove = [];
   return plan;
 }
 

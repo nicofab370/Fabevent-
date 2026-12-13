@@ -191,9 +191,15 @@ async function checkGeneration(): Promise<boolean> {
   return true;
 }
 
+const DONE = ['completee', 'facturee'];
+const EARLY = ['a_trier', 'planifiee', 'a_completer'];
+/** version reçue qui ferait revenir en arrière une presta remplie */
+export const stillDone = (local: { status?: string }, remote: { status?: string }) => DONE.includes(local.status || '') && EARLY.includes(remote.status || '');
+
 async function pull() {
   let more = true;
   let n = 0;
+  const keepLocal: string[] = [];
   while (more) {
     const since = get(K.seq()) || '0';
     const j = await call('pull', undefined, { ws: ws(), since });
@@ -227,6 +233,13 @@ async function pull() {
             n++;
             continue;
           }
+          // presta remplie (validée ou facturée) ici, version « pas encore remplie » reçue (copie en retard) : la mienne est
+          // gardée et renvoyée — une presta validée ne redevient jamais « à compléter » toute seule
+          if (c.t === 'prestations' && c.d && local && stillDone(local as { status?: string }, c.d as { status?: string })) {
+            await db.table(c.t).put({ ...local, updatedAt: new Date().toISOString() });
+            keepLocal.push(c.id);
+            continue;
+          }
           // modification locale plus récente, pas encore envoyée : elle l'emporte
           if (p[`${c.t}|${c.id}`] && local && stamp(local) > c.u) continue;
           if (c.d) await db.table(c.t).put(decode(c.t, c.d));
@@ -238,6 +251,7 @@ async function pull() {
     set(K.seq(), String(j.seq ?? since));
     more = !!j.more;
   }
+  for (const id of keepLocal) note('prestations', id);
   return n;
 }
 

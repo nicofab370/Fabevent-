@@ -16,7 +16,8 @@ function apply(base: Prestation[], events: AgendaEvent[]) {
   const byId = new Map(base.map((p) => [p.id, p]));
   for (const p of plan.put) byId.set(p.id, p);
   for (const id of plan.remove) byId.delete(id);
-  return { plan, base: [...byId.values()] };
+  // retirées = masquées (removed), pas effacées : la vue ne montre que les visibles
+  return { plan, base: [...byId.values()].filter((p) => !p.removed), all: [...byId.values()] };
 }
 
 describe('planAgendaSync', () => {
@@ -96,7 +97,8 @@ describe('mode « tout est un job »', () => {
     const byId = new Map(base.map((p) => [p.id, p]));
     for (const p of plan.put) byId.set(p.id, p);
     for (const id of plan.remove) byId.delete(id);
-    return { plan, base: [...byId.values()] };
+    // retirées = masquées (removed), pas effacées : la vue ne montre que les visibles
+  return { plan, base: [...byId.values()].filter((p) => !p.removed), all: [...byId.values()] };
   };
 
   it('chaque événement devient un job relié au client deviné, planifié ou à compléter s\'il est fini', () => {

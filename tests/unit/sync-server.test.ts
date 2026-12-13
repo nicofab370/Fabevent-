@@ -112,6 +112,20 @@ describe.skipIf(!hasPhp)('serveur FabEvent autonome (auth.php + sync.php)', () =
     const p = await nico.sync('pull', undefined, '&ws=principal&since=0');
     expect(p.json.changes.filter((c: { t: string }) => c.t !== 'users')).toEqual([{ t: 'contacts', id: 'c1', d: null, u: '2026-11-21T10:00:00Z' }]);
   });
+  it('presta remplie : une copie en retard (« à compléter », même plus récente) ne la remet jamais en arrière', async () => {
+    const pr = (status: string, u: string, extra = {}) => ({ t: 'prestations', id: 'pr-r', d: { id: 'pr-r', title: 'Job', status, updatedAt: u, ...extra }, u });
+    await nico.sync('push', { ws: 'principal', changes: [pr('completee', '2026-12-10T10:00:00Z', { completedAt: '2026-12-10T10:00:00Z' })] });
+    await collegue.sync('push', { ws: 'principal', changes: [pr('a_completer', '2026-12-11T10:00:00Z')] });
+    const p = await nico.sync('pull', undefined, '&ws=principal&since=0');
+    expect(p.json.changes.find((c: { id: string }) => c.id === 'pr-r').d.status).toBe('completee');
+    // facturée : idem ; une suppression volontaire, elle, passe
+    await nico.sync('push', { ws: 'principal', changes: [pr('facturee', '2026-12-12T10:00:00Z')] });
+    await collegue.sync('push', { ws: 'principal', changes: [pr('planifiee', '2026-12-13T10:00:00Z')] });
+    expect((await nico.sync('pull', undefined, '&ws=principal&since=0')).json.changes.find((c: { id: string }) => c.id === 'pr-r').d.status).toBe('facturee');
+    await nico.sync('push', { ws: 'principal', changes: [{ t: 'prestations', id: 'pr-r', d: null, u: '2026-12-14T10:00:00Z' }] });
+    expect((await nico.sync('pull', undefined, '&ws=principal&since=0')).json.changes.find((c: { id: string }) => c.id === 'pr-r').d).toBeNull();
+  });
+
   it('numéros de facture sans doublon entre appareils', async () => {
     const a = await nico.sync('next', { ws: 'principal', key: 'F-2026', min: 4 });
     const b = await collegue.sync('next', { ws: 'principal', key: 'F-2026', min: 4 });

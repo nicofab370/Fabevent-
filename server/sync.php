@@ -146,6 +146,12 @@ if ($action === 'push' && $_SERVER['REQUEST_METHOD'] === 'POST') {
             // la version la plus récente l'emporte
             if ($old !== false && strcmp((string)$old, $u) > 0) { $skipped++; continue; }
             $d = array_key_exists('d', $c) ? $c['d'] : null;
+            // presta remplie (complétée, facturée) : une version « pas encore remplie » (copie en retard d'un appareil) ne
+            // la remplace jamais — le formulaire ne permet pas de revenir en arrière, seul un retard peut l'envoyer
+            if ($t === 'prestations' && $prev && $prev['data'] !== null && is_array($d)) {
+                $was = json_decode((string)$prev['data'], true);
+                if (is_array($was) && in_array($was['status'] ?? '', ['completee', 'facturee'], true) && in_array($d['status'] ?? '', ['a_trier', 'planifiee', 'a_completer'], true)) { $skipped++; continue; }
+            }
             // ce que chaque rôle peut écrire : le sous-traitant ne modifie que sa propre fiche ; le magasinier ni les
             // documents (factures…), ni les coûts, ni l'équipe, ni les réglages de la société (IBAN, gabarits, mails…)
             if (!$ADMIN && ($t !== 'users' && (($U['role'] ?? '') !== 'warehouse' || in_array($t, ADMIN_ONLY, true)))) { $skipped++; continue; }
