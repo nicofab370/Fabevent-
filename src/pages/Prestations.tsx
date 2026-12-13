@@ -6,6 +6,7 @@ import { syncAgenda } from '../agendaSync';
 import { Empty, Field, Modal, PageHead, useSettings } from '../components/ui';
 import { ChoiceChips, OptNum } from '../components/PrestaRulesEditor';
 import { Icon } from '../components/Icon';
+import { PrestaCalendar } from '../components/PrestaCalendar';
 import { ContactForm } from './Contacts';
 import { db, getSettings } from '../db';
 import { drivingRoute, drivingRouteTo, googleMapsUrl, locate, parsePlace, placeText, searchPlaces, type PlaceHit, type PlaceInfo } from '../geo';
@@ -379,8 +380,10 @@ function PrestaList() {
   const all = (prestas || []).filter((p) => !p.removed);
   const cMap = new Map(contacts.map((c) => [c.id, c]));
   const count = (s: PrestaStatus) => all.filter((p) => p.status === s).length;
-  const asked = params.get('filtre') as Filter | null;
-  const filter: Filter = asked && FILTERS.some(([k]) => k === asked) ? asked : count('a_completer') ? 'a_completer' : 'planifiee';
+  const asked = params.get('filtre') as Filter | 'calendrier' | null;
+  const calendar = asked === 'calendrier';
+  const filter: Filter = asked && FILTERS.some(([k]) => k === asked) ? asked as Filter : count('a_completer') ? 'a_completer' : 'planifiee';
+  const month = /^\d{4}-\d{2}$/.test(params.get('mois') || '') ? params.get('mois')! : isoDay(new Date()).slice(0, 7);
   // planifiées : la prochaine d'abord ; tout le reste (à compléter, complétées…) : la plus récente d'abord
   const list = all.filter((p) => p.status === filter).sort((a, b) => (filter === 'planifiee' ? a.start.localeCompare(b.start) : b.start.localeCompare(a.start)));
   const todo = count('a_completer');
@@ -390,22 +393,30 @@ function PrestaList() {
         <button type="button" onClick={() => setAdding(true)}><Icon name="plus" />Presta</button>
       </PageHead>
       {agendaUid && agendaMsg && <p className="info">{agendaMsg}</p>}
-      {todo > 0 && filter !== 'a_completer' && (
+      {todo > 0 && (calendar || filter !== 'a_completer') && (
         <button type="button" className="info presta-item todo" style={{ marginBottom: 12 }} onClick={() => setParams({ filtre: 'a_completer' })}>
           <Icon name="warning" /><span className="presta-main"><strong>{todo} presta{todo > 1 ? 's' : ''} à compléter</strong><span className="muted" style={{ display: 'block' }}>Heures, trajet et frais : 1 minute chacune.</span></span><Icon name="chevron-right" />
         </button>
       )}
       <nav className="presta-filters" aria-label="Filtrer les prestations">
+        <button type="button" aria-pressed={calendar} className={calendar ? 'on' : ''} onClick={() => setParams({ filtre: 'calendrier' })}>
+          <Icon name="calendar" />Calendrier
+        </button>
         {FILTERS.map(([k, label]) => {
           const n = count(k);
           return (
-            <button key={k} type="button" aria-pressed={filter === k} className={(filter === k ? 'on' : '') + (k === 'a_completer' && n ? ' hot' : '')} onClick={() => setParams(k === 'a_completer' ? {} : { filtre: k })}>
+            <button key={k} type="button" aria-pressed={!calendar && filter === k} className={(!calendar && filter === k ? 'on' : '') + (k === 'a_completer' && n ? ' hot' : '')} onClick={() => setParams(k === 'a_completer' ? {} : { filtre: k })}>
               {label} {n > 0 && <span className="n">{n}</span>}
             </button>
           );
         })}
       </nav>
-      {prestas === undefined ? <p className="muted">Chargement…</p> : !list.length ? (
+      {prestas === undefined ? <p className="muted">Chargement…</p> : calendar ? (
+        <PrestaCalendar prestas={all} month={month} onMonth={(m) => setParams({ filtre: 'calendrier', mois: m })}
+          label={(p) => (p.contactId && cMap.get(p.contactId)?.company) || p.title || 'Presta'}
+          amount={(p) => { const c = p.contactId ? cMap.get(p.contactId) : undefined; return c ? totalsOf(p, c, settings).totalTTC : 0; }}
+          renderRow={(p) => <PrestaRow p={p} contact={p.contactId ? cMap.get(p.contactId) : undefined} settings={settings} />} />
+      ) : !list.length ? (
         <Empty>{filter === 'a_completer' ? 'Rien à compléter : tout est à jour.' : filter === 'planifiee' ? 'Aucune presta prévue. Ajoute-en une avec « + Presta ».' : 'Aucune presta ici.'}</Empty>
       ) : (
         <div className="presta-list">{list.map((p) => <PrestaRow key={p.id} p={p} contact={p.contactId ? cMap.get(p.contactId) : undefined} settings={settings} />)}</div>
