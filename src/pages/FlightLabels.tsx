@@ -22,6 +22,11 @@ export default function FlightLabels() {
   const fc = settings.fcLabels || {};
   const queue = useMemo(() => fc.queue || [], [fc.queue]);
   const equipment = useLiveQuery(() => db.equipment.toArray(), []);
+  const allUnits = useLiveQuery(() => db.units.toArray(), []) || [];
+  /** unités numérotées en service d'un article, dans l'ordre des numéros */
+  const unitsOf = (id?: string) => (id ? allUnits.filter((u) => u.equipmentId === id && u.status === 'ok')
+    .sort((a, b) => (a.number || 1e9) - (b.number || 1e9) || a.serial.localeCompare(b.serial, 'fr', { numeric: true }))
+    .map((u) => ({ id: u.id, number: u.number, code: u.barcode || u.serial })) : []);
   const [editing, setEditing] = useState<{ l: FcLabel; isNew: boolean } | null>(null);
   const [q, setQ] = useState('');
   const [printed, setPrinted] = useState<string[]>([]);
@@ -70,7 +75,7 @@ export default function FlightLabels() {
     if (!e) { alert('L\'article d\'origine n\'existe plus.'); return undefined; }
     const lines = fcLinesFrom(e, equipment || []);
     const b = fcBrands({ lines });
-    return { ...l, lines, qrCode: fcCode(e), titleBrand: b.length === 1 ? b[0] : l.titleBrand };
+    return { ...l, lines, qrCode: l.unitId ? l.qrCode : fcCode(e), titleBrand: b.length === 1 ? b[0] : l.titleBrand };
   };
 
   const print = () => {
@@ -85,6 +90,11 @@ export default function FlightLabels() {
     void (async () => {
       for (const l of active) {
         if (!l.qr?.on || !l.equipmentId || !l.qrCode) continue;
+        if (l.unitId) {
+          const u = await db.units.get(l.unitId);
+          if (u && !u.barcode && u.serial === l.qrCode) await save(db.units, { ...u, barcode: l.qrCode });
+          continue;
+        }
         const e = await db.equipment.get(l.equipmentId);
         if (e && !e.barcode && fcCode(e) === l.qrCode) await save(db.equipment, { ...e, barcode: l.qrCode });
       }
@@ -181,6 +191,8 @@ export default function FlightLabels() {
 
       {editing && (
         <FcLabelEditor initial={editing.l} ctx={ctx} brands={brands} onClose={() => setEditing(null)} onSave={(l) => void saveLabel(l)}
+          units={unitsOf(editing.l.equipmentId)}
+          onSaveAll={editing.isNew ? async (list) => { await setQueue((q) => [...q, ...list]); setEditing(null); } : undefined}
           onReload={reload}
           onDelete={editing.isNew ? undefined : async () => { await setQueue((list) => list.filter((x) => x.id !== editing.l.id)); setEditing(null); }} />
       )}

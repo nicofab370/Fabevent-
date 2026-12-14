@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import { Field, Modal, NumInput } from './ui';
 import { resizeImage } from '../image';
 import {
-  FC_CSS, FC_KINDS, fcColors, fcQrAt, fcQrClamp, FC_PAGE_CSS, FC_SIZES, PICTOS, fcBrands, fcDims, fcLabelHtml, fcPageHtml, pictoSvg,
+  FC_CSS, FC_KINDS, fcColors, splitTitle, fcQrAt, fcQrClamp, FC_PAGE_CSS, FC_SIZES, PICTOS, fcBrands, fcDims, fcLabelHtml, fcPageHtml, pictoSvg,
   type FcCorner, type FcCtx, type FcKind, type FcLabel, type FcPlaced, type FcSize, type FcWatermark, type PictoId,
 } from '../flightLabels';
 
@@ -81,13 +81,18 @@ function Section({ id, title, children }: { id?: string; title: string; children
 }
 
 /** Éditeur d'une étiquette : aperçu en direct (toucher une zone pour la modifier) + réglages. */
-export function FcLabelEditor({ initial, ctx, brands, onSave, onClose, onDelete, onReload }: {
+export function FcLabelEditor({ initial, ctx, brands, onSave, onClose, onDelete, onReload, units = [], onSaveAll }: {
   initial: FcLabel; ctx: FcCtx; brands: string[];
   onSave: (l: FcLabel) => void; onClose: () => void; onDelete?: () => void;
+  /** unités numérotées de l'article (#1, #2…) : leur code va dans le QR */
+  units?: { id: string; number?: number; code: string }[];
+  /** nouvelle étiquette : une par unité d'un coup */
+  onSaveAll?: (list: FcLabel[]) => void;
   /** recharge le contenu depuis la fiche de l'article d'origine */
   onReload?: (l: FcLabel) => FcLabel | undefined;
 }) {
-  const [l, setL] = useState<FcLabel>(initial);
+  // titre « modèle (description) » : séparé une fois pour que la description soit modifiable à part
+  const [l, setL] = useState<FcLabel>(() => (initial.subtitle === undefined && initial.kind === 'contenu' ? { ...initial, title: splitTitle(initial.title).main, subtitle: splitTitle(initial.title).sub } : initial));
   const set = (p: Partial<FcLabel>) => setL((x) => ({ ...x, ...p }));
   const setLine = (i: number, p: Partial<FcLabel['lines'][number]>) => set({ lines: l.lines.map((x, j) => (j === i ? { ...x, ...p } : x)) });
   const [flash, setFlash] = useState('');
@@ -146,7 +151,21 @@ export function FcLabelEditor({ initial, ctx, brands, onSave, onClose, onDelete,
           {l.kind !== 'vierge' && (
             <div id="fc-f-title" className={cls('fc-f-title')}>
               <div className="form">
-                <Field label="Titre"><input value={l.title} onChange={(e) => set({ title: e.target.value })} /></Field>
+                <Field label="Titre (marque et modèle, en gros)"><input value={l.title} onChange={(e) => set({ title: e.target.value })} /></Field>
+                {l.kind === 'contenu' && <Field label="Description (en plus petit)"><input value={l.subtitle || ''} placeholder="ex. PC portable, Office" onChange={(e) => set({ subtitle: e.target.value })} /></Field>}
+                {l.kind === 'contenu' && (units.length > 0 ? (
+                  <Field label="Exemplaire">
+                    <select value={l.unitId || ''} onChange={(e) => {
+                      const u = units.find((x) => x.id === e.target.value);
+                      set(u ? { unitId: u.id, unitNo: u.number ? String(u.number) : '', qrCode: u.code } : { unitId: undefined, unitNo: undefined, qrCode: initial.qrCode && !initial.unitId ? initial.qrCode : l.qrCode });
+                    }}>
+                      <option value="">Sans numéro (article)</option>
+                      {units.map((u) => <option key={u.id} value={u.id}>{u.number ? `#${u.number} · ` : ''}{u.code}</option>)}
+                    </select>
+                  </Field>
+                ) : (
+                  <Field label="N° d'exemplaire (#)"><input value={l.unitNo || ''} placeholder="ex. 1" onChange={(e) => set({ unitNo: e.target.value || undefined })} aria-label="Numéro d'exemplaire" /></Field>
+                ))}
                 <Field label="Marque devant le titre">
                   <input list="fc-brands" value={l.titleBrand || ''} onChange={(e) => set({ titleBrand: e.target.value || undefined })} placeholder="aucune" />
                 </Field>
@@ -244,7 +263,7 @@ export function FcLabelEditor({ initial, ctx, brands, onSave, onClose, onDelete,
                 <select value={l.watermark} onChange={(e) => set({ watermark: e.target.value as FcWatermark })}>
                   <option value="none">Aucun</option>
                   <option value="logo">Mon logo</option>
-                  <option value="marque">Logo de la marque du contenu</option>
+                  <option value="marque">Logo de la marque (le titre écrit alors la marque en texte)</option>
                   <option value="image" disabled={!l.image}>Image importée{l.image ? '' : ' (importer d\'abord)'}</option>
                 </select>
               </Field>
@@ -284,6 +303,11 @@ export function FcLabelEditor({ initial, ctx, brands, onSave, onClose, onDelete,
         {onDelete && <button className="danger" onClick={onDelete}>Retirer de la file</button>}
         <span style={{ flex: 1 }} />
         <button className="secondary" onClick={onClose}>Annuler</button>
+        {onSaveAll && units.length > 1 && l.kind === 'contenu' && (
+          <button className="secondary" onClick={() => onSaveAll(units.map((u, i) => ({ ...l, id: i ? Math.random().toString(36).slice(2, 10) : l.id, unitId: u.id, unitNo: u.number ? String(u.number) : undefined, qrCode: u.code, copies: 1 })))}>
+            Une par exemplaire ({units.length})
+          </button>
+        )}
         <button onClick={() => onSave(l)}>Enregistrer</button>
       </div>
     </Modal>
