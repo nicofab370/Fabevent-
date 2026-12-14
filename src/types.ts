@@ -1356,6 +1356,10 @@ export interface Settings {
   publicCardKey?: string;
   /** modèles d'étiquettes créés par l'utilisateur (planches A4, rouleaux) */
   labelTemplates?: import('./labelTemplates').LabelTemplate[];
+  /** file d'attente des étiquettes à imprimer (flight cases…), gardée d'un jour à l'autre */
+  labelQueue?: import('./labelTemplates').LabelQueueItem[];
+  /** logos des marques (clé : brandKey(marque) ; valeur : image en data URL), imprimés sur les étiquettes de flight case */
+  brandLogos?: Record<string, string>;
   /** modèle d'étiquette proposé d'office sur la page Étiquettes */
   labelDefault?: string;
   /** modèles d'étiquettes standard masqués (inutiles pour cette société) */
