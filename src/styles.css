@@ -1809,3 +1809,5 @@ label.btn.disabled { opacity: .5; pointer-events: none; }
 .fc-kits .chip { background: var(--soft); color: var(--text); border: 1px solid var(--border); font-weight: 500; font-size: 13px; padding: 4px 10px; border-radius: 999px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fc-kits { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 8px; }
 .fc-kits .chip { background: var(--soft); color: var(--text); border: 1px solid var(--border); font-weight: 500; font-size: 13px; padding: 4px 10px; border-radius: 999px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fc-unit { display: flex; gap: 6px; } .fc-unit input { width: 5.5em; flex: none; } .fc-unit select { flex: 1; min-width: 0; }
+.fc-size-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 8px; }

@@ -81,7 +81,9 @@ function Section({ id, title, children }: { id?: string; title: string; children
 }
 
 /** Éditeur d'une étiquette : aperçu en direct (toucher une zone pour la modifier) + réglages. */
-export function FcLabelEditor({ initial, ctx, brands, onSave, onClose, onDelete, onReload, units = [], onSaveAll }: {
+export function FcLabelEditor({ initial, ctx, brands, onSave, onClose, onDelete, onReload, units = [], onSaveAll, resize }: {
+  /** changement de taille : applique le modèle de la nouvelle taille */
+  resize?: (l: FcLabel, size: FcSize) => FcLabel;
   initial: FcLabel; ctx: FcCtx; brands: string[];
   onSave: (l: FcLabel) => void; onClose: () => void; onDelete?: () => void;
   /** unités numérotées de l'article (#1, #2…) : leur code va dans le QR */
@@ -125,7 +127,7 @@ export function FcLabelEditor({ initial, ctx, brands, onSave, onClose, onDelete,
               </select>
             </Field>
             <Field label="Taille">
-              <select value={l.size} onChange={(e) => { const size = e.target.value as FcSize; set({ size, qr: l.qr && fcQrClamp(l.qr, size) }); }}>
+              <select value={l.size} onChange={(e) => { const size = e.target.value as FcSize; setL(resize ? resize(l, size) : { ...l, size, qr: l.qr && fcQrClamp(l.qr, size) }); }}>
                 {FC_SIZES.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
               </select>
             </Field>
@@ -152,20 +154,22 @@ export function FcLabelEditor({ initial, ctx, brands, onSave, onClose, onDelete,
             <div id="fc-f-title" className={cls('fc-f-title')}>
               <div className="form">
                 <Field label="Titre (marque et modèle, en gros)"><input value={l.title} onChange={(e) => set({ title: e.target.value })} /></Field>
+                <Field label="N° de l'exemplaire (après le titre : « #1 »)">
+                  <div className="fc-unit">
+                    <input inputMode="numeric" value={l.unitNo || ''} placeholder="ex. 1" aria-label="Numéro d'exemplaire"
+                      onChange={(e) => set({ unitNo: e.target.value.replace(/^#/, '') || undefined, unitId: undefined, ...(l.unitId ? { qrCode: initial.unitId ? l.qrCode : initial.qrCode } : {}) })} />
+                    {units.length > 0 && (
+                      <select value={l.unitId || ''} aria-label="Choisir l'unité" onChange={(e) => {
+                        const u = units.find((x) => x.id === e.target.value);
+                        set(u ? { unitId: u.id, unitNo: u.number ? String(u.number) : l.unitNo, qrCode: u.code } : { unitId: undefined, unitNo: undefined, qrCode: initial.unitId ? l.qrCode : initial.qrCode });
+                      }}>
+                        <option value="">Unité : aucune</option>
+                        {units.map((u) => <option key={u.id} value={u.id}>{u.number ? `#${u.number} · ` : ''}{u.code}</option>)}
+                      </select>
+                    )}
+                  </div>
+                </Field>
                 {l.kind === 'contenu' && <Field label="Description (en plus petit)"><input value={l.subtitle || ''} placeholder="ex. PC portable, Office" onChange={(e) => set({ subtitle: e.target.value })} /></Field>}
-                {l.kind === 'contenu' && (units.length > 0 ? (
-                  <Field label="Exemplaire">
-                    <select value={l.unitId || ''} onChange={(e) => {
-                      const u = units.find((x) => x.id === e.target.value);
-                      set(u ? { unitId: u.id, unitNo: u.number ? String(u.number) : '', qrCode: u.code } : { unitId: undefined, unitNo: undefined, qrCode: initial.qrCode && !initial.unitId ? initial.qrCode : l.qrCode });
-                    }}>
-                      <option value="">Sans numéro (article)</option>
-                      {units.map((u) => <option key={u.id} value={u.id}>{u.number ? `#${u.number} · ` : ''}{u.code}</option>)}
-                    </select>
-                  </Field>
-                ) : (
-                  <Field label="N° d'exemplaire (#)"><input value={l.unitNo || ''} placeholder="ex. 1" onChange={(e) => set({ unitNo: e.target.value || undefined })} aria-label="Numéro d'exemplaire" /></Field>
-                ))}
                 <Field label="Marque devant le titre">
                   <input list="fc-brands" value={l.titleBrand || ''} onChange={(e) => set({ titleBrand: e.target.value || undefined })} placeholder="aucune" />
                 </Field>
@@ -303,7 +307,7 @@ export function FcLabelEditor({ initial, ctx, brands, onSave, onClose, onDelete,
         {onDelete && <button className="danger" onClick={onDelete}>Retirer de la file</button>}
         <span style={{ flex: 1 }} />
         <button className="secondary" onClick={onClose}>Annuler</button>
-        {onSaveAll && units.length > 1 && l.kind === 'contenu' && (
+        {onSaveAll && units.length > 1 && l.kind !== 'vierge' && (
           <button className="secondary" onClick={() => onSaveAll(units.map((u, i) => ({ ...l, id: i ? Math.random().toString(36).slice(2, 10) : l.id, unitId: u.id, unitNo: u.number ? String(u.number) : undefined, qrCode: u.code, copies: 1 })))}>
             Une par exemplaire ({units.length})
           </button>

@@ -256,3 +256,21 @@ describe('recherche des logos de marque', () => {
     } finally { globalThis.fetch = old; }
   });
 });
+
+describe('modèle par taille', () => {
+  it('une taille peut avoir son propre modèle, appliqué aux nouvelles étiquettes et au changement de taille', async () => {
+    const { fcDefaults, newFcLabelWith, fcResize, fcHasSizeTemplate } = await import('../../src/flightLabels');
+    const f = { defaults: { size: '177x127' as const, color: '#000000', checks: true }, bySize: { '108x60': { checks: false, color: '#ff0000' } } };
+    expect(fcDefaults(f).checks).toBe(true);
+    expect(fcDefaults(f, '108x60')).toMatchObject({ size: '108x60', checks: false, color: '#ff0000' });
+    expect(fcDefaults(f, '130x85')).toMatchObject({ size: '130x85', checks: true, color: '#000000' });
+    expect(newFcLabelWith(f, 'contenu', 'a')).toMatchObject({ size: '177x127', checks: true });
+    expect(newFcLabelWith(f, 'contenu', 'a', '108x60')).toMatchObject({ size: '108x60', checks: false });
+    const l = { ...newFcLabelWith(f, 'contenu', 'a'), title: 'PC', accent: '#123456' };
+    const small = fcResize(f, l, '108x60');
+    expect(small).toMatchObject({ size: '108x60', checks: false, color: '#ff0000', title: 'PC', accent: '#123456' });
+    expect(fcResize(f, small, '177x127')).toMatchObject({ checks: true, color: '#000000', accent: '#123456' });
+    expect(fcHasSizeTemplate(f, '108x60')).toBe(true);
+    expect(fcHasSizeTemplate(f, '130x85')).toBe(false);
+  });
+});
