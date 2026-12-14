@@ -80,7 +80,7 @@ export default function EquipmentDetail() {
         <button className="secondary" onClick={() => setRepair({})}>Déclarer une réparation</button>
         {eq.inspectionMonths ? <button className="secondary" onClick={() => setInspect({})}>Enregistrer un contrôle</button> : null}
         {!isVirtualKit(eq) && !eq.accessoryOnly && <button className="secondary" onClick={() => setPrinting({})}><Icon name="tag" />Imprimer l'étiquette</button>}
-        {!isVirtualKit(eq) && <button className="secondary" title="Étiquette de flight case (A4 à découper) : contenu repris de la fiche, modifiable" onClick={() => nav('/etiquettes-flight?ajouter=' + eq.id)}><Icon name="tag" />Étiquette flight case</button>}
+        <button className="secondary" title={`Étiquette de flight case (A4 à découper) : ${eq.isKit ? 'contenu du kit' : 'contenu repris de la fiche'}, QR code possible, modifiable`} onClick={() => nav('/etiquettes-flight?ajouter=' + eq.id)}><Icon name="tag" />{eq.isKit ? 'Étiquette du kit' : 'Étiquette flight case'}</button>
         {canEditEquipment(me) && <button className="secondary" title="Créer un nouvel article avec les mêmes infos (catégorie, prix, kit, accessoires…), avec son propre code ; les unités et codes-barres ne sont pas copiés" onClick={async () => {
           const [all, cats, st] = await Promise.all([db.equipment.toArray(), db.categories.toArray(), getSettings()]);
           // nouvel article : ni identifiant, ni code, ni code-barres, ni unités de l'original

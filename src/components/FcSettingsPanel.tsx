@@ -3,11 +3,12 @@ import { useMemo, useState } from 'react';
 import { Field, NumInput, useSettings } from './ui';
 import { db, getSettings } from '../db';
 import { uid } from '../utils';
+import { qrLinkFor } from '../publicCard';
 import { resizeImage } from '../image';
 import { fetchBrandLogo, logoFromBlob, searchBrandLogos, type LogoCandidate } from '../brandLogos';
 import { FcPreview, FcStyles } from './FcLabelEditor';
 import {
-  FC_SIZES, brandKey, fcBrands, fcCtx, fcDefaults, newFcLabel,
+  FC_SIZES, brandKey, fcBrands, fcCtx, fcDefaults, fcQrAt, newFcLabel,
   type FcCtx, type FcDefaults as FcDefaultValues, type FcLabel, type FcSettings, type FcSize, type FcWatermark,
 } from '../flightLabels';
 
@@ -49,7 +50,7 @@ export async function autoFetchLogos(brands: string[], force = false) {
  */
 export function FcSettingsPanel() {
   const settings = useSettings();
-  const ctx = fcCtx(settings);
+  const ctx = fcCtx(settings, qrLinkFor(settings));
   const fc = settings.fcLabels || {};
   const queue = fc.queue || [];
   const equipment = useLiveQuery(() => db.equipment.toArray(), []);
@@ -192,7 +193,7 @@ function FcDefaults({ fc, ctx }: { fc: FcSettings; ctx: FcCtx }) {
   const d = fcDefaults(fc);
   const set = (p: Partial<FcDefaultValues>) => void saveFc((f) => ({ ...f, defaults: { ...fcDefaults(f), ...p } }));
   const sample: FcLabel = {
-    ...newFcLabel('contenu', 'exemple'), ...d, title: 'L13', titleBrand: 'Lenovo', client: 'Festival (exemple)', location: 'Scène B',
+    ...newFcLabel('contenu', 'exemple'), ...d, title: 'L13', titleBrand: 'Lenovo', client: 'Festival (exemple)', location: 'Scène B', qrCode: 'F-I-0001',
     lines: [{ qty: 1, name: 'Lenovo L13', brand: 'Lenovo' }, { qty: 1, name: 'Alim USB C 65 W', brand: 'Lenovo' }, { qty: 1, name: 'Dock USB C', brand: 'Lenovo' }, { qty: 1, name: 'Câble HDMI 2 m' }],
   };
   return (
@@ -237,6 +238,7 @@ function FcDefaults({ fc, ctx }: { fc: FcSettings; ctx: FcCtx }) {
           </div>
           <label className="check-row"><input type="checkbox" checked={d.checks} onChange={(e) => set({ checks: e.target.checked })} /> Cases OUT / IN</label>
           <label className="check-row"><input type="checkbox" checked={d.footer !== ''} onChange={(e) => set({ footer: e.target.checked ? undefined : '' })} /> Pied de page</label>
+          <label className="check-row"><input type="checkbox" checked={!!d.qr?.on} onChange={(e) => set({ qr: e.target.checked ? fcQrAt(d.size, 'bas-droite') : undefined })} /> QR code de l'article ou du kit (en bas à droite, déplaçable sur chaque étiquette)</label>
         </div>
       </div>
     </div>

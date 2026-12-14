@@ -2,8 +2,8 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import { Field, Modal, NumInput } from './ui';
 import { resizeImage } from '../image';
 import {
-  FC_CSS, FC_KINDS, fcColors, FC_PAGE_CSS, FC_SIZES, PICTOS, fcBrands, fcDims, fcLabelHtml, fcPageHtml, pictoSvg,
-  type FcCtx, type FcKind, type FcLabel, type FcPlaced, type FcSize, type FcWatermark, type PictoId,
+  FC_CSS, FC_KINDS, fcColors, splitTitle, fcQrAt, fcQrClamp, FC_PAGE_CSS, FC_SIZES, PICTOS, fcBrands, fcDims, fcLabelHtml, fcPageHtml, pictoSvg,
+  type FcCorner, type FcCtx, type FcKind, type FcLabel, type FcPlaced, type FcSize, type FcWatermark, type PictoId,
 } from '../flightLabels';
 
 const PX_PER_MM = 96 / 25.4;
@@ -29,42 +29,70 @@ function useWidth<T extends HTMLElement>(): [React.RefObject<T | null>, number] 
 }
 
 /** Aperçu réduit d'un contenu mesuré en mm, ajusté à la largeur disponible (max = taille réelle). */
-function Scaled({ wMm, hMm, html, max, onZone }: { wMm: number; hMm: number; html: string; max?: number; onZone?: (z: string) => void }) {
+function Scaled({ wMm, hMm, html, max, onZone, onQrDrag }: { wMm: number; hMm: number; html: string; max?: number; onZone?: (z: string) => void; onQrDrag?: (x: number, y: number) => void }) {
   const [ref, avail] = useWidth<HTMLDivElement>();
   const k = avail ? Math.min(1, Math.min(avail, max || avail) / (wMm * PX_PER_MM)) : 0;
+  // glisser le QR code : position du coin haut-gauche en % du cadre
+  const grab = useRef<{ dx: number; dy: number; moved: boolean } | null>(null);
+  const moved = useRef(false);
   return (
     <div ref={ref} style={{ width: '100%' }}>
-      <div style={{ width: wMm * PX_PER_MM * k, height: hMm * PX_PER_MM * k, overflow: 'hidden', cursor: onZone ? 'pointer' : undefined }}
-        onClick={onZone ? (e) => { const z = (e.target as HTMLElement).closest('[data-zone]')?.getAttribute('data-zone'); if (z) onZone(z); } : undefined}>
+      <div className={onQrDrag ? 'fc-drag' : undefined} style={{ width: wMm * PX_PER_MM * k, height: hMm * PX_PER_MM * k, overflow: 'hidden', cursor: onZone ? 'pointer' : undefined }}
+        onPointerDown={onQrDrag ? (e) => {
+          const el = (e.target as HTMLElement).closest('.fc-qr') as HTMLElement | null;
+          if (!el) return;
+          const q = el.getBoundingClientRect();
+          grab.current = { dx: e.clientX - q.left, dy: e.clientY - q.top, moved: false };
+          (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+          e.preventDefault();
+        } : undefined}
+        onPointerMove={onQrDrag ? (e) => {
+          const g = grab.current;
+          // l'aperçu est redessiné à chaque mouvement : on relit le cadre à chaque fois
+          const frame = (e.currentTarget as HTMLElement).querySelector('.fc');
+          if (!g || !frame) return;
+          const r = frame.getBoundingClientRect();
+          if (!r.width || !r.height) return;
+          g.moved = true;
+          onQrDrag(((e.clientX - g.dx - r.left) / r.width) * 100, ((e.clientY - g.dy - r.top) / r.height) * 100);
+        } : undefined}
+        onPointerUp={onQrDrag ? () => { moved.current = !!grab.current?.moved; grab.current = null; } : undefined}
+        onPointerCancel={onQrDrag ? () => { grab.current = null; } : undefined}
+        onClick={onZone ? (e) => { if (moved.current) { moved.current = false; return; } const z = (e.target as HTMLElement).closest('[data-zone]')?.getAttribute('data-zone'); if (z) onZone(z); } : undefined}>
         {k > 0 && <div style={{ transform: `scale(${k})`, transformOrigin: '0 0', width: `${wMm}mm` }} dangerouslySetInnerHTML={{ __html: html }} />}
       </div>
     </div>
   );
 }
 
-export function FcPreview({ label, ctx, max, onZone }: { label: FcLabel; ctx: FcCtx; max?: number; onZone?: (z: string) => void }) {
+export function FcPreview({ label, ctx, max, onZone, onQrDrag }: { label: FcLabel; ctx: FcCtx; max?: number; onZone?: (z: string) => void; onQrDrag?: (x: number, y: number) => void }) {
   const [w, h] = fcDims(label.size);
-  return <Scaled wMm={w} hMm={h} html={fcLabelHtml(label, ctx)} max={max} onZone={onZone} />;
+  return <Scaled wMm={w} hMm={h} html={fcLabelHtml(label, ctx)} max={max} onZone={onZone} onQrDrag={onQrDrag} />;
 }
 
 export function FcPagePreview({ placed, ctx, max }: { placed: FcPlaced[]; ctx: FcCtx; max?: number }) {
   return <div className="fc-page-prev"><Scaled wMm={210} hMm={297} html={fcPageHtml(placed, ctx)} max={max} /></div>;
 }
 
-const ZONE_FIELD: Record<string, string> = { logo: 'fc-f-logo', client: 'fc-f-client', location: 'fc-f-location', title: 'fc-f-title', lines: 'fc-f-lines', brands: 'fc-f-brands', footer: 'fc-f-footer', pictos: 'fc-f-pictos', image: 'fc-f-image' };
+const ZONE_FIELD: Record<string, string> = { logo: 'fc-f-logo', client: 'fc-f-client', location: 'fc-f-location', title: 'fc-f-title', lines: 'fc-f-lines', brands: 'fc-f-brands', footer: 'fc-f-footer', pictos: 'fc-f-pictos', image: 'fc-f-image', qr: 'fc-f-qr' };
 
 function Section({ id, title, children }: { id?: string; title: string; children: ReactNode }) {
   return <fieldset id={id} className="fc-sec"><legend>{title}</legend>{children}</fieldset>;
 }
 
 /** Éditeur d'une étiquette : aperçu en direct (toucher une zone pour la modifier) + réglages. */
-export function FcLabelEditor({ initial, ctx, brands, onSave, onClose, onDelete, onReload }: {
+export function FcLabelEditor({ initial, ctx, brands, onSave, onClose, onDelete, onReload, units = [], onSaveAll }: {
   initial: FcLabel; ctx: FcCtx; brands: string[];
   onSave: (l: FcLabel) => void; onClose: () => void; onDelete?: () => void;
+  /** unités numérotées de l'article (#1, #2…) : leur code va dans le QR */
+  units?: { id: string; number?: number; code: string }[];
+  /** nouvelle étiquette : une par unité d'un coup */
+  onSaveAll?: (list: FcLabel[]) => void;
   /** recharge le contenu depuis la fiche de l'article d'origine */
   onReload?: (l: FcLabel) => FcLabel | undefined;
 }) {
-  const [l, setL] = useState<FcLabel>(initial);
+  // titre « modèle (description) » : séparé une fois pour que la description soit modifiable à part
+  const [l, setL] = useState<FcLabel>(() => (initial.subtitle === undefined && initial.kind === 'contenu' ? { ...initial, title: splitTitle(initial.title).main, subtitle: splitTitle(initial.title).sub } : initial));
   const set = (p: Partial<FcLabel>) => setL((x) => ({ ...x, ...p }));
   const setLine = (i: number, p: Partial<FcLabel['lines'][number]>) => set({ lines: l.lines.map((x, j) => (j === i ? { ...x, ...p } : x)) });
   const [flash, setFlash] = useState('');
@@ -86,8 +114,8 @@ export function FcLabelEditor({ initial, ctx, brands, onSave, onClose, onDelete,
       <FcStyles />
       <div className="fc-editor">
         <div className="fc-ed-prev">
-          <FcPreview label={l} ctx={ctx} onZone={goZone} />
-          <p className="muted small">Touche une zone de l'étiquette pour la modifier.</p>
+          <FcPreview label={l} ctx={ctx} onZone={goZone} onQrDrag={l.qr?.on ? (x, y) => setL((v) => (v.qr ? { ...v, qr: fcQrClamp({ ...v.qr, x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10 }, v.size) } : v)) : undefined} />
+          <p className="muted small">Touche une zone de l'étiquette pour la modifier{l.qr?.on ? ' ; fais glisser le QR code pour le placer' : ''}.</p>
         </div>
         <div className="fc-ed-form">
           <div className="form">
@@ -97,7 +125,7 @@ export function FcLabelEditor({ initial, ctx, brands, onSave, onClose, onDelete,
               </select>
             </Field>
             <Field label="Taille">
-              <select value={l.size} onChange={(e) => set({ size: e.target.value as FcSize })}>
+              <select value={l.size} onChange={(e) => { const size = e.target.value as FcSize; set({ size, qr: l.qr && fcQrClamp(l.qr, size) }); }}>
                 {FC_SIZES.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
               </select>
             </Field>
@@ -123,7 +151,21 @@ export function FcLabelEditor({ initial, ctx, brands, onSave, onClose, onDelete,
           {l.kind !== 'vierge' && (
             <div id="fc-f-title" className={cls('fc-f-title')}>
               <div className="form">
-                <Field label="Titre"><input value={l.title} onChange={(e) => set({ title: e.target.value })} /></Field>
+                <Field label="Titre (marque et modèle, en gros)"><input value={l.title} onChange={(e) => set({ title: e.target.value })} /></Field>
+                {l.kind === 'contenu' && <Field label="Description (en plus petit)"><input value={l.subtitle || ''} placeholder="ex. PC portable, Office" onChange={(e) => set({ subtitle: e.target.value })} /></Field>}
+                {l.kind === 'contenu' && (units.length > 0 ? (
+                  <Field label="Exemplaire">
+                    <select value={l.unitId || ''} onChange={(e) => {
+                      const u = units.find((x) => x.id === e.target.value);
+                      set(u ? { unitId: u.id, unitNo: u.number ? String(u.number) : '', qrCode: u.code } : { unitId: undefined, unitNo: undefined, qrCode: initial.qrCode && !initial.unitId ? initial.qrCode : l.qrCode });
+                    }}>
+                      <option value="">Sans numéro (article)</option>
+                      {units.map((u) => <option key={u.id} value={u.id}>{u.number ? `#${u.number} · ` : ''}{u.code}</option>)}
+                    </select>
+                  </Field>
+                ) : (
+                  <Field label="N° d'exemplaire (#)"><input value={l.unitNo || ''} placeholder="ex. 1" onChange={(e) => set({ unitNo: e.target.value || undefined })} aria-label="Numéro d'exemplaire" /></Field>
+                ))}
                 <Field label="Marque devant le titre">
                   <input list="fc-brands" value={l.titleBrand || ''} onChange={(e) => set({ titleBrand: e.target.value || undefined })} placeholder="aucune" />
                 </Field>
@@ -185,6 +227,27 @@ export function FcLabelEditor({ initial, ctx, brands, onSave, onClose, onDelete,
             </Section>
           </div>
 
+          <div id="fc-f-qr" className={cls('fc-f-qr')}>
+            <Section title="QR code">
+              <label className="check-row"><input type="checkbox" checked={!!l.qr?.on} onChange={(e) => set({ qr: e.target.checked ? (l.qr ? { ...l.qr, on: true } : fcQrAt(l.size, 'bas-droite')) : l.qr && { ...l.qr, on: false } })} />
+                {l.qrCode ? <>QR code de l'article ou du kit <code>{l.qrCode}</code></> : 'QR code'}</label>
+              {l.qr?.on && (
+                <>
+                  {!l.qrCode && <input value={l.qrText || ''} placeholder="Texte ou lien encodé dans le QR" onChange={(e) => set({ qrText: e.target.value })} aria-label="Contenu du QR code" />}
+                  {ctx.qrPayload && l.qrCode && <small className="muted">Le QR ouvre la fiche publique de l'article (réglage de la page Étiquettes QR).</small>}
+                  <div className="toolbar" style={{ margin: '6px 0 0' }}>
+                    {(['haut-droite', 'centre-droite', 'bas-droite', 'bas-gauche'] as FcCorner[]).map((c) => (
+                      <button key={c} type="button" className="ghost small" onClick={() => set({ qr: fcQrAt(l.size, c, l.qr?.size) })}>{c.replace('-', ' ')}</button>
+                    ))}
+                  </div>
+                  <Field label={`Taille (${Math.round(l.qr.size)} mm)`}>
+                    <input type="range" min={10} max={Math.min(60, Math.round(Math.min(...fcDims(l.size)) - 4))} value={Math.round(l.qr.size)} onChange={(e) => set({ qr: fcQrClamp({ ...l.qr!, size: Number(e.target.value) }, l.size) })} aria-label="Taille du QR code" />
+                  </Field>
+                </>
+              )}
+            </Section>
+          </div>
+
           <div id="fc-f-image" className={cls('fc-f-image')}>
             <Section title="Image / photo">
               <div className="toolbar" style={{ marginBottom: 0 }}>
@@ -200,7 +263,7 @@ export function FcLabelEditor({ initial, ctx, brands, onSave, onClose, onDelete,
                 <select value={l.watermark} onChange={(e) => set({ watermark: e.target.value as FcWatermark })}>
                   <option value="none">Aucun</option>
                   <option value="logo">Mon logo</option>
-                  <option value="marque">Logo de la marque du contenu</option>
+                  <option value="marque">Logo de la marque (le titre écrit alors la marque en texte)</option>
                   <option value="image" disabled={!l.image}>Image importée{l.image ? '' : ' (importer d\'abord)'}</option>
                 </select>
               </Field>
@@ -240,6 +303,11 @@ export function FcLabelEditor({ initial, ctx, brands, onSave, onClose, onDelete,
         {onDelete && <button className="danger" onClick={onDelete}>Retirer de la file</button>}
         <span style={{ flex: 1 }} />
         <button className="secondary" onClick={onClose}>Annuler</button>
+        {onSaveAll && units.length > 1 && l.kind === 'contenu' && (
+          <button className="secondary" onClick={() => onSaveAll(units.map((u, i) => ({ ...l, id: i ? Math.random().toString(36).slice(2, 10) : l.id, unitId: u.id, unitNo: u.number ? String(u.number) : undefined, qrCode: u.code, copies: 1 })))}>
+            Une par exemplaire ({units.length})
+          </button>
+        )}
         <button onClick={() => onSave(l)}>Enregistrer</button>
       </div>
     </Modal>

@@ -138,6 +138,7 @@ export default function Labels() {
       {format === 'ptouch' && <PtouchPanel total={total} collect={collect} linkFor={qrLink ? payload : undefined} company={settings.company.name} />}
       <div className="info">
         Le QR code se scanne à la douchette ou à la caméra dans l'entrepôt. Les articles sans code-barres en reçoivent un automatiquement à l'impression.
+        Kits et flight cases : leur étiquette (contenu et QR code du kit) s'imprime sur la page <Link to="/etiquettes-flight">Étiquettes flight case</Link>.
       </div>
       <div className="card label-options">
         <label className="check-row"><input type="checkbox" checked={qrLink} onChange={(e) => { const on = e.target.checked; /* lu tout de suite : après l'attente, React a déjà remis la case dans son état d'avant */ void getSettings().then((s) => db.settings.put({ ...s, qrLink: on, publicCardKey: s.publicCardKey || (on ? newToken(24) : undefined) })); }} />

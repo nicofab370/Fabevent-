@@ -54,6 +54,43 @@ export function darkenForPaper(px: Uint8ClampedArray): boolean {
   return true;
 }
 
+/**
+ * Part du bord de l'image qui est transparent ou blanc (0 à 1) :
+ * 1 = logo sur fond blanc ou sans fond, 0 = logo posé sur un aplat de couleur.
+ */
+export function lightBorderShare(px: Uint8ClampedArray, w: number, h: number): number {
+  let ok = 0, n = 0;
+  const at = (x: number, y: number) => { const o = (y * w + x) * 4; n++; if (px[o + 3] < 40 || luminance(px[o], px[o + 1], px[o + 2]) > 0.85) ok++; };
+  for (let x = 0; x < w; x++) { at(x, 0); at(x, h - 1); }
+  for (let y = 1; y < h - 1; y++) { at(0, y); at(w - 1, y); }
+  return n ? ok / n : 1;
+}
+
+/**
+ * Rend transparent le fond blanc d'un logo (seulement le blanc relié au bord : les lettres blanches
+ * à l'intérieur du logo restent). Le logo s'adapte ainsi à la couleur de fond de l'étiquette.
+ */
+export function clearWhiteBackground(px: Uint8ClampedArray, w: number, h: number): boolean {
+  if (lightBorderShare(px, w, h) < 0.9) return false;
+  const white = (i: number) => px[i * 4 + 3] > 0 && luminance(px[i * 4], px[i * 4 + 1], px[i * 4 + 2]) > 0.92;
+  const seen = new Uint8Array(w * h);
+  const stack: number[] = [];
+  const push = (i: number) => { if (!seen[i] && white(i)) { seen[i] = 1; stack.push(i); } };
+  for (let x = 0; x < w; x++) { push(x); push((h - 1) * w + x); }
+  for (let y = 0; y < h; y++) { push(y * w); push(y * w + w - 1); }
+  let changed = false;
+  while (stack.length) {
+    const i = stack.pop()!;
+    px[i * 4 + 3] = 0; changed = true;
+    const x = i % w, y = (i - x) / w;
+    if (x > 0) push(i - 1);
+    if (x < w - 1) push(i + 1);
+    if (y > 0) push(i - w);
+    if (y < h - 1) push(i + w);
+  }
+  return changed;
+}
+
 /** donne une taille à un SVG qui n'a qu'une viewBox (sinon il se dessine en 0 × 0 ou 150 × 150) */
 export function sizedSvg(svg: string, w = 1000): string {
   const vb = /viewBox\s*=\s*["']\s*[-\d.]+[\s,]+[-\d.]+[\s,]+([\d.]+)[\s,]+([\d.]+)/i.exec(svg);
@@ -75,6 +112,7 @@ export async function logoFromBlob(blob: Blob, max = 600): Promise<{ src: string
     const ctx = c.getContext('2d')!;
     ctx.drawImage(img, 0, 0, c.width, c.height);
     const data = ctx.getImageData(0, 0, c.width, c.height);
+    clearWhiteBackground(data.data, c.width, c.height);
     const darkened = darkenForPaper(data.data);
     // rognage des bords vides (transparents ou blancs)
     let x0 = c.width, y0 = c.height, x1 = -1, y1 = -1;
@@ -109,13 +147,28 @@ export async function searchBrandLogos(brand: string, limit = 6): Promise<LogoCa
   const d = await r.json() as { query?: { pages?: Record<string, { title: string; index?: number; imageinfo?: { url: string; thumburl?: string; mime: string }[] }> } };
   const norm = (s: string) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]/g, '');
   const nb = norm(b);
-  return Object.values(d.query?.pages || {})
+  const list = Object.values(d.query?.pages || {})
     .sort((x, y) => (x.index || 0) - (y.index || 0))
     .filter((p) => { const t = norm(p.title); const ii = p.imageinfo?.[0]; return !!ii && /svg|png/.test(ii.mime) && t.includes(nb) && t.includes('logo'); })
     // les SVG d'abord (nets à toutes les tailles)
     .sort((x, y) => Number(!/svg/.test(x.imageinfo![0].mime)) - Number(!/svg/.test(y.imageinfo![0].mime)))
-    .slice(0, limit)
+    .slice(0, Math.max(limit, 8))
     .map((p) => ({ title: p.title.replace(/^File:/, '').replace(/\.[a-z]+$/i, ''), thumb: p.imageinfo![0].thumburl || p.imageinfo![0].url, url: p.imageinfo![0].url }));
+  // logos sur fond blanc ou sans fond d'abord (ordre de Wikimedia gardé à égalité)
+  const scored = await Promise.all(list.map(async (c, i) => ({ c, i, light: await thumbLightBorder(c.thumb) })));
+  return scored.sort((a, b) => Number(b.light >= 0.9) - Number(a.light >= 0.9) || a.i - b.i).slice(0, limit).map((x) => x.c);
+}
+
+/** part de bord clair de la vignette (1 si elle ne peut pas être lue : on ne pénalise pas) */
+async function thumbLightBorder(url: string): Promise<number> {
+  try {
+    const img = await new Promise<HTMLImageElement>((res, rej) => { const i = new Image(); i.crossOrigin = 'anonymous'; i.onload = () => res(i); i.onerror = rej; i.src = url; });
+    const c = document.createElement('canvas');
+    c.width = Math.min(160, img.naturalWidth || 160); c.height = Math.max(1, Math.round(c.width * (img.naturalHeight || 1) / (img.naturalWidth || 1)));
+    const ctx = c.getContext('2d')!;
+    ctx.drawImage(img, 0, 0, c.width, c.height);
+    return lightBorderShare(ctx.getImageData(0, 0, c.width, c.height).data, c.width, c.height);
+  } catch { return 1; }
 }
 
 /** Télécharge un logo trouvé et le prépare pour l'impression. */

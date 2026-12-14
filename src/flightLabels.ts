@@ -7,6 +7,7 @@
  */
 import type { Equipment, Settings } from './types';
 import { hexContrast, isDark } from './brandLogos';
+import { qrSvg } from './payment';
 
 export type FcSize = '108x60' | '130x85' | '177x127' | '210x150' | '290x190';
 export const FC_SIZES: { id: FcSize; w: number; h: number; label: string }[] = [
@@ -72,7 +73,21 @@ export interface FcLabel {
   bg: string;
   /** pied de page propre à l'étiquette ; '' = aucun ; absent = celui des réglages */
   footer?: string;
+  /** description sous le titre, en plus petit (ex. « PC portable, Office ») */
+  subtitle?: string;
+  /** QR code placé librement : position du coin haut-gauche en % du cadre, côté en mm */
+  qr?: FcQr;
+  /** code de l'article ou du kit d'origine (contenu du QR) */
+  qrCode?: string;
+  /** contenu libre du QR (étiquette sans article) : texte ou lien */
+  qrText?: string;
+  /** numéro de l'exemplaire (« 1 » → « #1 » après le modèle) */
+  unitNo?: string;
+  /** unité numérotée d'origine (son code va dans le QR) */
+  unitId?: string;
 }
+
+export interface FcQr { on: boolean; x: number; y: number; size: number }
 
 export interface FcLogo { id: string; name: string; src: string }
 export interface FcSettings {
@@ -92,7 +107,7 @@ export interface FcSettings {
 }
 
 /** réglages des nouvelles étiquettes (Modèles de documents → Étiquettes flight case) */
-export type FcDefaults = Pick<FcLabel, 'size' | 'logoId' | 'color' | 'accent' | 'bg' | 'checks' | 'brandRow' | 'watermark' | 'wmOpacity' | 'footer'>;
+export type FcDefaults = Pick<FcLabel, 'size' | 'logoId' | 'color' | 'accent' | 'bg' | 'checks' | 'brandRow' | 'watermark' | 'wmOpacity' | 'footer' | 'qr'>;
 
 export const brandKey = (b?: string) => (b || '').trim().toLowerCase().replace(/\s+/g, ' ');
 const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
@@ -112,7 +127,7 @@ export function fcDefaults(f: FcSettings = {}): FcDefaults {
   return {
     size: d.size || n.size, logoId: d.logoId, color: d.color || n.color, accent: d.accent || n.accent, bg: d.bg || n.bg,
     checks: d.checks ?? n.checks, brandRow: d.brandRow || n.brandRow, watermark: d.watermark && d.watermark !== 'image' ? d.watermark : 'none',
-    wmOpacity: d.wmOpacity ?? n.wmOpacity, footer: d.footer,
+    wmOpacity: d.wmOpacity ?? n.wmOpacity, footer: d.footer, qr: d.qr,
   };
 }
 
@@ -121,7 +136,27 @@ export function newFcLabelWith(f: FcSettings | undefined, kind: FcKind, id?: str
   const d = fcDefaults(f);
   const l = { ...newFcLabel(kind, id), ...d };
   if (d.footer === undefined) delete l.footer;
+  if (!d.qr) delete l.qr;
   return l;
+}
+
+/** côté du QR par défaut (mm) : assez grand pour être scanné de loin, sans manger l'étiquette */
+export const fcQrDefaultSize = (s: FcSize) => { const [, h] = fcDims(s); return Math.round(Math.min(32, Math.max(16, h * 0.2))); };
+
+export type FcCorner = 'bas-droite' | 'bas-gauche' | 'haut-droite' | 'centre-droite';
+/** position d'un coin (dans la zone CONTENT, au-dessus du pied de page) */
+export function fcQrAt(size: FcSize, corner: FcCorner, side = fcQrDefaultSize(size)): FcQr {
+  const [w, h] = fcDims(size);
+  const sx = (side / w) * 100, sy = (side / h) * 100, mx = (3 / w) * 100;
+  const top = 31 + (3 / h) * 100, bottom = 100 - sy - ((Math.max(4, h * 0.045) + 3) / h) * 100;
+  const pos = { 'bas-droite': [100 - sx - mx, bottom], 'bas-gauche': [mx, bottom], 'haut-droite': [100 - sx - mx, top], 'centre-droite': [100 - sx - mx, (top + bottom) / 2] }[corner];
+  return { on: true, x: Math.round(pos[0] * 10) / 10, y: Math.round(pos[1] * 10) / 10, size: side };
+}
+/** garde le QR dans le cadre */
+export function fcQrClamp(q: FcQr, size: FcSize): FcQr {
+  const [w, h] = fcDims(size);
+  const s = Math.max(8, Math.min(q.size, Math.min(w, h) - 4));
+  return { ...q, size: s, x: Math.max(0, Math.min(100 - (s / w) * 100, q.x)), y: Math.max(0, Math.min(100 - (s / h) * 100, q.y)) };
 }
 
 /** marques présentes dans le contenu (ordre d'apparition) */
@@ -130,6 +165,22 @@ export const fcBrands = (l: Pick<FcLabel, 'lines'>) => {
   for (const x of l.lines) if (x.brand?.trim() && !seen.has(brandKey(x.brand))) seen.set(brandKey(x.brand), x.brand.trim());
   return [...seen.values()];
 };
+
+/**
+ * Sépare « modèle (description) » ou « modèle - description » :
+ * la marque et le modèle en gros, la description en plus petit.
+ */
+export function splitTitle(t: string): { main: string; sub: string } {
+  const s = (t || '').trim();
+  const par = /^(.+?)\s*[([]\s*([^()[\]]+?)\s*[)\]]\s*$/.exec(s);
+  if (par) return { main: par[1].trim(), sub: par[2].trim() };
+  const dash = /^(.+?)\s+[-–—]\s+(.+)$/.exec(s);
+  if (dash) return { main: dash[1].trim(), sub: dash[2].trim() };
+  return { main: s, sub: '' };
+}
+
+/** titre et description affichés (description vide = découpe automatique du titre) */
+export const fcTitle = (l: Pick<FcLabel, 'title' | 'subtitle'>) => (l.subtitle !== undefined ? { main: l.title, sub: l.subtitle } : splitTitle(l.title));
 
 /** retire le nom de la marque d'un titre (« Lenovo L13 » + Lenovo → « L13 ») */
 export function stripBrand(title: string, brand?: string): string {
@@ -150,12 +201,16 @@ export function fcLinesFrom(e: Equipment, all: Equipment[]): FcLine[] {
   return lines;
 }
 
+/** code imprimé de l'article (même règle que labelCode dans codes.ts : code-barres, sinon code article, sinon FE-…) */
+export const fcCode = (e: Pick<Equipment, 'id' | 'code' | 'barcode'>) => e.barcode || e.code?.replace(/\s+/g, '') || `FE-${e.id.slice(0, 8).toUpperCase()}`;
+
 /** Étiquette remplie depuis une fiche article (le contenu reste modifiable ensuite). */
 export function fcLabelFrom(e: Equipment, all: Equipment[], base: FcLabel = newFcLabel()): FcLabel {
   const lines = fcLinesFrom(e, all);
   const brands = fcBrands({ lines });
   const mono = brands.length === 1 ? brands[0] : undefined;
-  return { ...base, kind: 'contenu', equipmentId: e.id, lines, titleBrand: mono, title: mono ? stripBrand(e.name, mono) : e.name, location: base.location ?? e.location };
+  const t = splitTitle(mono ? stripBrand(e.name, mono) : e.name);
+  return { ...base, kind: 'contenu', equipmentId: e.id, qrCode: fcCode(e), lines, titleBrand: mono, title: t.main, subtitle: t.sub, location: base.location ?? e.location };
 }
 
 export interface FcCtx {
@@ -168,15 +223,17 @@ export interface FcCtx {
   /** marge blanche autour du cadre (mm) */
   margin?: number;
   monoLogos?: boolean;
+  /** contenu du QR pour un code d'article (lien vers la fiche publique si activé, sinon le code) */
+  qrPayload?: (code: string) => string;
 }
 
-export function fcCtx(s: Settings): FcCtx {
+export function fcCtx(s: Settings, qrPayload?: (code: string) => string): FcCtx {
   const f = s.fcLabels || {};
   const c = s.company || { name: '' };
   return {
     logos: f.logos || [], companyLogo: c.logo, companyName: c.name || '', brandLogos: f.brandLogos || {},
     footer: f.footer ?? [c.name, c.email, c.phone, c.vatNumber].filter(Boolean).join('  -  '),
-    margin: f.whiteMargin ?? 2, monoLogos: !!f.monoLogos,
+    margin: f.whiteMargin ?? 2, monoLogos: !!f.monoLogos, qrPayload,
     captions: { client: f.captions?.client || 'CLIENT/PRODUCTION', location: f.captions?.location || 'LOCATION', content: f.captions?.content || 'CONTENT' },
   };
 }
@@ -187,8 +244,8 @@ export function fcLogoSrc(l: FcLabel, c: FcCtx): string | undefined {
   return (l.logoId && c.logos.find((x) => x.id === l.logoId)?.src) || c.logos[0]?.src || c.companyLogo;
 }
 
-const brandHtml = (b: string, c: FcCtx, color: string, h = '1em', filter = '') => {
-  const src = c.brandLogos[brandKey(b)];
+const brandHtml = (b: string, c: FcCtx, color: string, h = '1em', filter = '', textOnly = false) => {
+  const src = textOnly ? undefined : c.brandLogos[brandKey(b)];
   return src ? `<img class="fc-bl" src="${esc(src)}" alt="${esc(b)}" style="height:${h}${filter ? `;filter:${filter}` : ''}">` : `<span class="fc-bt" style="color:${esc(color)}">${esc(b)}</span>`;
 };
 
@@ -209,6 +266,40 @@ export function fcColors(l: Pick<FcLabel, 'bg' | 'accent' | 'color'>, monoLogos 
   };
 }
 
+/**
+ * Largeur estimée d'un texte en em (Arial / Calibri gras), un peu large pour ne jamais couper :
+ * sert à réduire le titre et les valeurs pour qu'ils tiennent, sans mesurer dans le navigateur.
+ */
+export function textEm(s: string, bold = true): number {
+  let w = 0;
+  for (const ch of s) {
+    if (ch === ' ') w += 0.3;
+    else if ('iljI.,:;!|\'()[]'.includes(ch)) w += 0.32;
+    else if ('ftr-/'.includes(ch)) w += 0.4;
+    else if ('mwMW'.includes(ch)) w += 0.95;
+    else if (ch >= 'A' && ch <= 'Z') w += 0.74;
+    else if (ch >= '0' && ch <= '9') w += 0.58;
+    else w += 0.6;
+  }
+  return w * (bold ? 1 : 0.92);
+}
+
+/**
+ * Taille d'un texte pour qu'il tienne dans `widthMm` : sur une ligne si possible (jusqu'à `min` × la taille de base),
+ * sinon sur `maxLines` lignes.
+ */
+export function fitText(text: string, baseMm: number, widthMm: number, extraEm = 0, maxLines = 2, min = 0.72): { size: number; lines: number } {
+  const em = textEm(text) + extraEm;
+  if (!em || widthMm <= 0) return { size: baseMm, lines: 1 };
+  const one = widthMm / em;
+  if (one >= baseMm * min) return { size: Math.min(baseMm, one), lines: 1 };
+  // plusieurs lignes : le mot le plus long doit tenir sur une ligne
+  const longest = Math.max(...text.split(/\s+/).map((w) => textEm(w)), extraEm);
+  let size = Math.min(baseMm, (widthMm * maxLines * 0.9) / em, widthMm / Math.max(longest, 0.1));
+  size = Math.max(size, baseMm * 0.4);
+  return { size, lines: Math.min(maxLines, Math.ceil((em * size) / (widthMm * 0.9))) };
+}
+
 /** HTML d'une étiquette (dimensions en mm). */
 export function fcLabelHtml(l: FcLabel, c: FcCtx): string {
   const [W, H] = fcDims(l.size);
@@ -221,6 +312,8 @@ function fcInnerHtml(l0: FcLabel, c: FcCtx, w: number, h: number): string {
   const k = fcColors(l0, c.monoLogos);
   const l: FcLabel = { ...l0, accent: k.accent, color: k.frame };
   const lf = k.logoFilter;
+  // logo de la marque : soit en filigrane, soit dans le titre, jamais les deux
+  const brandAsText = l0.watermark === 'marque';
   const top = h * 0.3;
   const footText = l.footer ?? c.footer;
   const foot = footText ? Math.max(4, h * 0.045) : 0;
@@ -242,11 +335,28 @@ function fcInnerHtml(l0: FcLabel, c: FcCtx, w: number, h: number): string {
   const img = l.image && l.watermark !== 'image' ? `<img class="fc-img" data-zone="image" src="${esc(l.image)}" alt="">` : '';
   const side = pictos || img ? `<div class="fc-side" style="width:${r1(Math.max(pictoSize + 2, w * 0.2))}mm">${img}${pictos}</div>` : '';
 
+  // Client / Location : réduits pour tenir, sur 2 lignes au besoin
+  const cellW = w * 0.54 - 2.8 - 0.5;
+  const cellValue = (v?: string) => {
+    if (!v) return '<span class="fc-v"></span>';
+    const f = fitText(v, fs, cellW, 0, 2, 0.75);
+    return `<span class="fc-v${f.lines > 1 ? ' fc-v2' : ''}" style="font-size:${r1(f.size)}mm">${esc(v)}</span>`;
+  };
+
   // hauteur disponible pour la liste
   const avail = h - top - foot - 1.2;
   const headH = fs * 1.35;
   const titleK = small ? 1.5 : 1.85;
-  const titleH = l.kind === 'standard' ? 0 : fs * titleK * 1.1 + 2.3;
+  // titre : réduit pour tenir sur la largeur, sinon sur 2 lignes (plus jamais coupé)
+  const sideW = side ? Math.max(pictoSize + 2, w * 0.2) + 1.5 : 0;
+  const titleW = w - 2 * 1.4 - 1.5 - sideW - 1;
+  const brandEm = l.titleBrand ? (c.brandLogos[brandKey(l.titleBrand)] && l0.watermark !== 'marque' ? 3.6 : textEm(l.titleBrand)) + 0.35 : 0;
+  const tt = fcTitle(l);
+  const noTxt = l.unitNo?.trim() ? `#${l.unitNo.trim().replace(/^#/, '')}` : '';
+  const tfit = l.kind === 'contenu' ? fitText(tt.main + (noTxt ? ' ' + noTxt : ''), fs * titleK, titleW, brandEm, 2) : { size: fs * titleK, lines: 1 };
+  // description : en dessous, environ moitié moins grande, jamais plus petite que la liste
+  const sfit = l.kind === 'contenu' && tt.sub ? fitText(tt.sub, Math.max(fs, tfit.size * 0.55), titleW, 0, 2, 0.8) : undefined;
+  const titleH = l.kind === 'standard' ? 0 : tfit.size * 1.1 * tfit.lines + 2.3 + (sfit ? sfit.size * 1.15 * sfit.lines + 0.3 : 0);
   const showRow = l.kind === 'contenu' && (l.brandRow === 'on' || (l.brandRow === 'auto' && brands.length > 1));
   const rowBrandH = showRow ? fs * 1.3 + 2 : 0;
   const thH = l.checks ? 2.8 : 0;
@@ -254,9 +364,11 @@ function fcInnerHtml(l0: FcLabel, c: FcCtx, w: number, h: number): string {
 
   let body = '';
   if (l.kind === 'standard') {
-    const bigFs = Math.min((h - top - foot) * 0.32, (w * 0.85) / Math.max(4, l.title.length) * 1.7);
+    const stdBrandEm = l.titleBrand ? (c.brandLogos[brandKey(l.titleBrand)] && l.watermark !== 'marque' ? 3.6 : textEm(l.titleBrand)) + 0.25 : 0;
+    const sfit = fitText(l.title, (h - top - foot) * 0.32, w * 0.9, stdBrandEm, 2, 0.6);
+    const bigFs = sfit.size;
     body = `<div class="fc-std" data-zone="title" style="color:${esc(l.accent)}">
-      <div class="fc-stdt" style="font-size:${r1(bigFs)}mm">${l.titleBrand ? brandHtml(l.titleBrand, c, l.accent, '1em', lf) + ' ' : ''}${esc(l.title)}</div>
+      <div class="fc-stdt" style="font-size:${r1(bigFs)}mm">${l.titleBrand ? brandHtml(l.titleBrand, c, l.accent, '1em', lf, brandAsText) + ' ' : ''}${esc(l.title)}</div>
       ${l.pictos.length ? `<div class="fc-pictos fc-stdp">${l.pictos.map((p) => `<span style="width:${r1(bigFs * 0.9)}mm;height:${r1(bigFs * 0.9)}mm">${pictoSvg(p, l.color)}</span>`).join('')}</div>` : ''}
       ${l.image ? `<img class="fc-img" src="${esc(l.image)}" alt="" style="max-height:${r1((h - top - foot) * 0.35)}mm">` : ''}
     </div>`;
@@ -280,9 +392,10 @@ function fcInnerHtml(l0: FcLabel, c: FcCtx, w: number, h: number): string {
     const tables = Array.from({ length: cols }, (_, i) => `<table class="fc-qt" style="font-size:${r1(f)}mm">${th}${rows.slice(i * per, i * per + per).join('')}</table>`).join('');
     const titleIn = blank
       ? `<span class="fc-blankt"></span>`
-      : `${l.titleBrand ? brandHtml(l.titleBrand, c, l.accent, '1em', lf) : ''}<span>${esc(l.title)}</span>`;
+      : `${l.titleBrand ? brandHtml(l.titleBrand, c, l.accent, '1em', lf, brandAsText) : ''}<span>${esc(tt.main)}${noTxt ? ` <b class="fc-no">${esc(noTxt)}</b>` : ''}</span>`;
     body = `<div class="fc-head"><span class="fc-t">${esc(c.captions.content)}</span>${!blank && total ? `<span class="fc-tot">${total} pièce${total > 1 ? 's' : ''}</span>` : ''}</div>
-      <div class="fc-main" data-zone="title" style="font-size:${r1(fs * titleK)}mm;color:${esc(l.accent)}">${titleIn}</div>
+      <div class="fc-main${tfit.lines > 1 ? ' fc-main2' : ''}${sfit ? ' fc-hassub' : ''}" data-zone="title" style="font-size:${r1(tfit.size)}mm;color:${esc(l.accent)}">${titleIn}</div>
+      ${sfit ? `<div class="fc-sub${sfit.lines > 1 ? ' fc-sub2' : ''}" data-zone="title" style="font-size:${r1(sfit.size)}mm">${esc(tt.sub)}</div>` : ''}
       <div class="fc-tabs" data-zone="lines">${tables}</div>
       ${showRow ? `<div class="fc-brrow" data-zone="brands" style="font-size:${r1(fs * 1.05)}mm;border-top-color:${esc(l.color)}">${brands.map((b) => brandHtml(b, c, k.muted, '1.25em', lf)).join('')}</div>` : ''}`;
   }
@@ -291,13 +404,31 @@ function fcInnerHtml(l0: FcLabel, c: FcCtx, w: number, h: number): string {
   <div class="fc-top" style="height:${r1(top)}mm;border-bottom:${line}">
     <div class="fc-lc" data-zone="logo" style="border-right:${line}">${logoCell}</div>
     <div class="fc-rc">
-      <div class="fc-c" data-zone="client" style="border-bottom:${line}"><span class="fc-t">${esc(c.captions.client)}</span><span class="fc-v">${esc(l.client || '')}</span></div>
-      <div class="fc-c" data-zone="location"><span class="fc-t">${esc(c.captions.location)}</span><span class="fc-v">${esc(l.location || '')}</span></div>
+      <div class="fc-c" data-zone="client" style="border-bottom:${line}"><span class="fc-t">${esc(c.captions.client)}</span>${cellValue(l.client)}</div>
+      <div class="fc-c" data-zone="location"><span class="fc-t">${esc(c.captions.location)}</span>${cellValue(l.location)}</div>
     </div>
   </div>
   <div class="fc-ct">${wm}<div class="fc-body">${body}</div>${l.kind === 'standard' ? '' : side}</div>
   ${foot ? `<div class="fc-ft" data-zone="footer" style="height:${r1(foot)}mm;font-size:${r1(Math.min(foot * 0.5, 2.6))}mm;border-top:${line}">${esc(footText)}</div>` : ''}
+  ${fcQrHtml(l, c)}
 </div>`;
+}
+
+/** contenu du QR : code de l'article (ou lien vers sa fiche), sinon le texte libre */
+export function fcQrPayload(l: Pick<FcLabel, 'qrCode' | 'qrText'>, c: Pick<FcCtx, 'qrPayload'>): string {
+  if (l.qrCode) return c.qrPayload ? c.qrPayload(l.qrCode) : l.qrCode;
+  return (l.qrText || '').trim();
+}
+
+function fcQrHtml(l: FcLabel, c: FcCtx): string {
+  if (!l.qr?.on) return '';
+  const text = fcQrPayload(l, c);
+  if (!text) return '';
+  const q = fcQrClamp(l.qr, l.size);
+  let svg = '';
+  try { svg = qrSvg(text, 100, 0); } catch { return ''; }
+  // fond blanc et marge blanche : lisible au scanner sur toutes les couleurs de fond
+  return `<div class="fc-qr" data-zone="qr" style="left:${q.x}%;top:${q.y}%;width:${q.size}mm;height:${q.size}mm;padding:${r1(q.size * 0.06)}mm">${svg.replace(/width="100" height="100"/, 'width="100%" height="100%"')}</div>`;
 }
 
 export const FC_CSS = `.fc{position:relative;box-sizing:border-box;display:flex;flex-direction:column;overflow:hidden;color:#000;font-family:Calibri,Carlito,Arial,Helvetica,sans-serif;line-height:1.15;text-align:left}
@@ -306,13 +437,16 @@ export const FC_CSS = `.fc{position:relative;box-sizing:border-box;display:flex;
 .fc-top{display:flex;flex:none}.fc-lc{width:46%;display:flex;align-items:center;justify-content:center;padding:1.5mm 2mm;overflow:hidden}
 .fc-logo{max-width:100%;max-height:100%;object-fit:contain}.fc-co{font-weight:900;font-family:Arial,sans-serif;text-align:center}
 .fc-rc{flex:1;display:flex;flex-direction:column;min-width:0}.fc-c{flex:1;padding:.6mm 1.4mm;overflow:hidden;min-height:0}
-.fc-t{display:block;line-height:1.1}.fc-v{display:block;font-weight:700;margin-top:.4mm;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fc-t{display:block;line-height:1.1}.fc-v{display:block;font-weight:700;margin-top:.4mm;overflow:hidden;white-space:nowrap;line-height:1.1}
+.fc-v2{white-space:normal;overflow-wrap:anywhere}
 .fc-ct{position:relative;flex:1;min-height:0;display:flex;padding:.6mm 1.4mm}
 .fc-body{position:relative;z-index:1;flex:1;min-width:0;display:flex;flex-direction:column}
 .fc-wm{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);max-width:75%;max-height:80%;object-fit:contain;z-index:0;pointer-events:none}
 .fc-head{display:flex;justify-content:space-between;align-items:baseline}.fc-tot{font-weight:700;opacity:.75;font-size:.9em}
 .fc-main{display:flex;align-items:baseline;gap:.35em;font-weight:900;font-family:Arial,Helvetica,sans-serif;letter-spacing:-.01em;margin:1.2mm 0 1mm 1.5mm;line-height:1.05;white-space:nowrap;overflow:hidden}
-.fc-main span{overflow:hidden;text-overflow:ellipsis}.fc-main img.fc-bl{align-self:center}
+.fc-main span{overflow:hidden}.fc-main img.fc-bl{align-self:center;flex:none}
+.fc-no{white-space:nowrap}.fc-main.fc-hassub{margin-bottom:.2mm}.fc-sub{margin:0 0 1mm 1.5mm;font-weight:400;line-height:1.15;white-space:nowrap;overflow:hidden;opacity:.85}.fc-sub2{white-space:normal;overflow-wrap:anywhere}
+.fc-main2{white-space:normal;align-items:center;line-height:1.08}.fc-main2 span{overflow-wrap:anywhere}
 .fc-blankt{flex:1;border-bottom:.25mm dotted rgba(128,128,128,.9);height:1em}
 .fc-tabs{display:flex;gap:6mm;margin-left:1.5mm;min-height:0;overflow:hidden}
 .fc-qt{border-collapse:collapse;flex:1;align-self:flex-start}
@@ -329,6 +463,7 @@ export const FC_CSS = `.fc{position:relative;box-sizing:border-box;display:flex;
 .fc-std{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2mm;text-align:center}
 .fc-stdt{font-family:Arial,Helvetica,sans-serif;font-weight:900;letter-spacing:-.01em;line-height:1;display:flex;align-items:center;gap:.25em;max-width:100%;overflow:hidden}
 .fc-stdp{justify-content:center;gap:3mm}
+.fc-qr{position:absolute;z-index:3;background:#fff;box-sizing:border-box;line-height:0}.fc-qr svg{display:block;width:100%;height:100%}
 .fc-ft{display:flex;align-items:center;justify-content:center;white-space:nowrap;overflow:hidden;flex:none}`;
 
 // ——— Regroupement sur A4 ———

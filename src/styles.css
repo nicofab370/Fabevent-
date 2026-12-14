@@ -1802,3 +1802,8 @@ label.btn.disabled { opacity: .5; pointer-events: none; }
 .fc-defaults { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
 .fc-def-prev .fc { box-shadow: 0 1px 4px rgba(0,0,0,.18); }
 @media (max-width: 760px) { .fc-defaults { grid-template-columns: minmax(0, 1fr); } }
+.fc-drag .fc-qr { cursor: grab; touch-action: none; outline: 1px dashed #2563eb; outline-offset: 1px; }
+.fc-kits { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 8px; }
+.fc-kits .chip { background: var(--soft); color: var(--text); border: 1px solid var(--border); font-weight: 500; font-size: 13px; padding: 4px 10px; border-radius: 999px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fc-kits { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 8px; }
+.fc-kits .chip { background: var(--soft); color: var(--text); border: 1px solid var(--border); font-weight: 500; font-size: 13px; padding: 4px 10px; border-radius: 999px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

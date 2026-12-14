@@ -129,3 +129,101 @@ describe('étiquettes flight case : contrastes', () => {
     expect(sizedSvg('<svg width="10pt" height="5pt" viewBox="0 0 2000 777">')).toContain('width="1000" height="389"');
   });
 });
+
+describe('étiquettes flight case : QR code', () => {
+  it('QR de l\'article ou du kit, placé où on veut, gardé dans le cadre', async () => {
+    const { fcLabelFrom, fcLabelHtml, fcQrAt, fcQrClamp, fcQrPayload } = await import('../../src/flightLabels');
+    const kit = eq({ id: 'kit1', name: 'Pack ambiance', isKit: true, kitType: undefined, kitItems: [], code: 'F-L 0019' } as Partial<Equipment>);
+    const l = fcLabelFrom(kit, [kit]);
+    expect(l.qrCode).toBe('F-L0019');
+    expect(fcLabelHtml(l, ctx)).not.toContain('fc-qr');
+    const on = { ...l, qr: { on: true, x: 70, y: 60, size: 25 } };
+    const h = fcLabelHtml(on, ctx);
+    expect(h).toContain('class="fc-qr"');
+    expect(h).toContain('left:70%;top:60%;width:25mm;height:25mm');
+    expect(fcQrPayload(on, { qrPayload: (c) => 'https://x/#/q/' + c })).toBe('https://x/#/q/F-L0019');
+    expect(fcQrPayload({ qrText: ' hello ' }, {})).toBe('hello');
+    const c = fcQrClamp({ on: true, x: 99, y: -5, size: 25 }, '177x127');
+    expect(c.y).toBe(0);
+    expect(c.x).toBeCloseTo(100 - (25 / 177) * 100, 5);
+    const at = fcQrAt('177x127', 'bas-droite');
+    expect(at.x + (at.size / 177) * 100).toBeLessThanOrEqual(100);
+    expect(at.y + (at.size / 127) * 100).toBeLessThanOrEqual(100);
+    // sans contenu : pas de QR vide
+    expect(fcLabelHtml({ ...newFcLabel(), qr: { on: true, x: 0, y: 0, size: 20 } }, ctx)).not.toContain('fc-qr');
+  });
+});
+
+describe('étiquettes flight case : textes longs', () => {
+  it('modèle en gros, description en petit', async () => {
+    const { splitTitle, fcLabelFrom, fcLabelHtml } = await import('../../src/flightLabels');
+    expect(splitTitle('ThinkPad L13 (PC portable, Office)')).toEqual({ main: 'ThinkPad L13', sub: 'PC portable, Office' });
+    expect(splitTitle('CB100 - micro instrument à pince')).toEqual({ main: 'CB100', sub: 'micro instrument à pince' });
+    expect(splitTitle('Shure SM58')).toEqual({ main: 'Shure SM58', sub: '' });
+    const pc = eq({ id: 'pc', name: 'Lenovo ThinkPad L13 (PC portable, Office)', brand: 'Lenovo' });
+    const l = fcLabelFrom(pc, [pc]);
+    expect([l.titleBrand, l.title, l.subtitle]).toEqual(['Lenovo', 'ThinkPad L13', 'PC portable, Office']);
+    const h = fcLabelHtml(l, ctx);
+    expect(h).toContain('class="fc-sub"');
+    expect(h).not.toContain('text-overflow');
+  });
+  it('un titre trop long rétrécit ou passe sur 2 lignes', async () => {
+    const { fitText, textEm } = await import('../../src/flightLabels');
+    const short = fitText('L13', 8, 150);
+    expect(short).toEqual({ size: 8, lines: 1 });
+    const long = 'Samsung 55 pouces UHD avec pied et télécommande';
+    const f = fitText(long, 6, 80);
+    expect(f.lines).toBe(2);
+    expect(textEm(long) * f.size).toBeLessThanOrEqual(80 * 2);
+  });
+});
+
+describe('étiquettes flight case : logo de marque en filigrane ou dans le titre', () => {
+  it('jamais les deux', async () => {
+    const { fcLabelHtml } = await import('../../src/flightLabels');
+    const base = lab('177x127', 1, { title: 'L13', titleBrand: 'Lenovo', lines: [{ qty: 1, name: 'L13', brand: 'Lenovo' }] });
+    const titre = fcLabelHtml({ ...base, watermark: 'none' }, ctx);
+    expect((titre.match(/base64,LEN/g) || []).length).toBe(1);
+    expect(titre).not.toContain('fc-wm');
+    const fond = fcLabelHtml({ ...base, watermark: 'marque' }, ctx);
+    expect((fond.match(/base64,LEN/g) || []).length).toBe(1);
+    expect(fond).toContain('class="fc-wm"');
+    expect(fond).toMatch(/class="fc-bt"[^>]*>Lenovo</);
+  });
+});
+
+describe('logos des marques : fond blanc ou sans fond', () => {
+  const img = (w: number, h: number, fill: (x: number, y: number) => [number, number, number, number]) => {
+    const a = new Uint8ClampedArray(w * h * 4);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) a.set(fill(x, y), (y * w + x) * 4);
+    return a;
+  };
+  it('reconnaît un fond clair ou un aplat de couleur', async () => {
+    const { lightBorderShare } = await import('../../src/brandLogos');
+    expect(lightBorderShare(img(10, 10, () => [255, 255, 255, 255]), 10, 10)).toBe(1);
+    expect(lightBorderShare(img(10, 10, () => [0, 0, 0, 0]), 10, 10)).toBe(1);
+    expect(lightBorderShare(img(10, 10, () => [200, 0, 0, 255]), 10, 10)).toBe(0);
+  });
+  it('rend le fond blanc transparent mais garde le blanc à l\'intérieur du logo', async () => {
+    const { clearWhiteBackground } = await import('../../src/brandLogos');
+    // fond blanc, carré rouge de 3 à 6, avec un point blanc au centre (5,5)
+    const px = img(10, 10, (x, y) => (x === 5 && y === 5 ? [255, 255, 255, 255] : x >= 3 && x <= 7 && y >= 3 && y <= 7 ? [200, 0, 0, 255] : [255, 255, 255, 255]));
+    expect(clearWhiteBackground(px, 10, 10)).toBe(true);
+    expect(px[3]).toBe(0); // coin : transparent
+    expect(px[(5 * 10 + 5) * 4 + 3]).toBe(255); // blanc intérieur gardé
+    expect(px[(4 * 10 + 4) * 4 + 3]).toBe(255); // rouge gardé
+    const red = img(10, 10, () => [200, 0, 0, 255]);
+    expect(clearWhiteBackground(red, 10, 10)).toBe(false);
+  });
+});
+
+describe('numéro d\'exemplaire', () => {
+  it('affiche « #1 » après le modèle', async () => {
+    const { fcLabelHtml, newFcLabel, fcCtx } = await import('../../src/flightLabels');
+    const l = { ...newFcLabel('x'), kind: 'contenu' as const, title: 'PC portable', unitNo: '1' };
+    const html = fcLabelHtml(l, fcCtx({} as never));
+    expect(html).toContain('PC portable <b class="fc-no">#1</b>');
+    expect(fcLabelHtml({ ...l, unitNo: '#2' }, fcCtx({} as never))).toContain('>#2<');
+    expect(fcLabelHtml({ ...l, unitNo: undefined }, fcCtx({} as never))).not.toContain('fc-no"');
+  });
+});
