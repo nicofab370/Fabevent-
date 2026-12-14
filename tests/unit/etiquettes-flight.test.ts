@@ -129,3 +129,27 @@ describe('étiquettes flight case : contrastes', () => {
     expect(sizedSvg('<svg width="10pt" height="5pt" viewBox="0 0 2000 777">')).toContain('width="1000" height="389"');
   });
 });
+
+describe('étiquettes flight case : QR code', () => {
+  it('QR de l\'article ou du kit, placé où on veut, gardé dans le cadre', async () => {
+    const { fcLabelFrom, fcLabelHtml, fcQrAt, fcQrClamp, fcQrPayload } = await import('../../src/flightLabels');
+    const kit = eq({ id: 'kit1', name: 'Pack ambiance', isKit: true, kitType: undefined, kitItems: [], code: 'F-L 0019' } as Partial<Equipment>);
+    const l = fcLabelFrom(kit, [kit]);
+    expect(l.qrCode).toBe('F-L0019');
+    expect(fcLabelHtml(l, ctx)).not.toContain('fc-qr');
+    const on = { ...l, qr: { on: true, x: 70, y: 60, size: 25 } };
+    const h = fcLabelHtml(on, ctx);
+    expect(h).toContain('class="fc-qr"');
+    expect(h).toContain('left:70%;top:60%;width:25mm;height:25mm');
+    expect(fcQrPayload(on, { qrPayload: (c) => 'https://x/#/q/' + c })).toBe('https://x/#/q/F-L0019');
+    expect(fcQrPayload({ qrText: ' hello ' }, {})).toBe('hello');
+    const c = fcQrClamp({ on: true, x: 99, y: -5, size: 25 }, '177x127');
+    expect(c.y).toBe(0);
+    expect(c.x).toBeCloseTo(100 - (25 / 177) * 100, 5);
+    const at = fcQrAt('177x127', 'bas-droite');
+    expect(at.x + (at.size / 177) * 100).toBeLessThanOrEqual(100);
+    expect(at.y + (at.size / 127) * 100).toBeLessThanOrEqual(100);
+    // sans contenu : pas de QR vide
+    expect(fcLabelHtml({ ...newFcLabel(), qr: { on: true, x: 0, y: 0, size: 20 } }, ctx)).not.toContain('fc-qr');
+  });
+});

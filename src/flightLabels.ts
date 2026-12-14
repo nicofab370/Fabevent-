@@ -7,6 +7,7 @@
  */
 import type { Equipment, Settings } from './types';
 import { hexContrast, isDark } from './brandLogos';
+import { qrSvg } from './payment';
 
 export type FcSize = '108x60' | '130x85' | '177x127' | '210x150' | '290x190';
 export const FC_SIZES: { id: FcSize; w: number; h: number; label: string }[] = [
@@ -72,7 +73,15 @@ export interface FcLabel {
   bg: string;
   /** pied de page propre à l'étiquette ; '' = aucun ; absent = celui des réglages */
   footer?: string;
+  /** QR code placé librement : position du coin haut-gauche en % du cadre, côté en mm */
+  qr?: FcQr;
+  /** code de l'article ou du kit d'origine (contenu du QR) */
+  qrCode?: string;
+  /** contenu libre du QR (étiquette sans article) : texte ou lien */
+  qrText?: string;
 }
+
+export interface FcQr { on: boolean; x: number; y: number; size: number }
 
 export interface FcLogo { id: string; name: string; src: string }
 export interface FcSettings {
@@ -92,7 +101,7 @@ export interface FcSettings {
 }
 
 /** réglages des nouvelles étiquettes (Modèles de documents → Étiquettes flight case) */
-export type FcDefaults = Pick<FcLabel, 'size' | 'logoId' | 'color' | 'accent' | 'bg' | 'checks' | 'brandRow' | 'watermark' | 'wmOpacity' | 'footer'>;
+export type FcDefaults = Pick<FcLabel, 'size' | 'logoId' | 'color' | 'accent' | 'bg' | 'checks' | 'brandRow' | 'watermark' | 'wmOpacity' | 'footer' | 'qr'>;
 
 export const brandKey = (b?: string) => (b || '').trim().toLowerCase().replace(/\s+/g, ' ');
 const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
@@ -112,7 +121,7 @@ export function fcDefaults(f: FcSettings = {}): FcDefaults {
   return {
     size: d.size || n.size, logoId: d.logoId, color: d.color || n.color, accent: d.accent || n.accent, bg: d.bg || n.bg,
     checks: d.checks ?? n.checks, brandRow: d.brandRow || n.brandRow, watermark: d.watermark && d.watermark !== 'image' ? d.watermark : 'none',
-    wmOpacity: d.wmOpacity ?? n.wmOpacity, footer: d.footer,
+    wmOpacity: d.wmOpacity ?? n.wmOpacity, footer: d.footer, qr: d.qr,
   };
 }
 
@@ -121,7 +130,27 @@ export function newFcLabelWith(f: FcSettings | undefined, kind: FcKind, id?: str
   const d = fcDefaults(f);
   const l = { ...newFcLabel(kind, id), ...d };
   if (d.footer === undefined) delete l.footer;
+  if (!d.qr) delete l.qr;
   return l;
+}
+
+/** côté du QR par défaut (mm) : assez grand pour être scanné de loin, sans manger l'étiquette */
+export const fcQrDefaultSize = (s: FcSize) => { const [, h] = fcDims(s); return Math.round(Math.min(32, Math.max(16, h * 0.2))); };
+
+export type FcCorner = 'bas-droite' | 'bas-gauche' | 'haut-droite' | 'centre-droite';
+/** position d'un coin (dans la zone CONTENT, au-dessus du pied de page) */
+export function fcQrAt(size: FcSize, corner: FcCorner, side = fcQrDefaultSize(size)): FcQr {
+  const [w, h] = fcDims(size);
+  const sx = (side / w) * 100, sy = (side / h) * 100, mx = (3 / w) * 100;
+  const top = 31 + (3 / h) * 100, bottom = 100 - sy - ((Math.max(4, h * 0.045) + 3) / h) * 100;
+  const pos = { 'bas-droite': [100 - sx - mx, bottom], 'bas-gauche': [mx, bottom], 'haut-droite': [100 - sx - mx, top], 'centre-droite': [100 - sx - mx, (top + bottom) / 2] }[corner];
+  return { on: true, x: Math.round(pos[0] * 10) / 10, y: Math.round(pos[1] * 10) / 10, size: side };
+}
+/** garde le QR dans le cadre */
+export function fcQrClamp(q: FcQr, size: FcSize): FcQr {
+  const [w, h] = fcDims(size);
+  const s = Math.max(8, Math.min(q.size, Math.min(w, h) - 4));
+  return { ...q, size: s, x: Math.max(0, Math.min(100 - (s / w) * 100, q.x)), y: Math.max(0, Math.min(100 - (s / h) * 100, q.y)) };
 }
 
 /** marques présentes dans le contenu (ordre d'apparition) */
@@ -150,12 +179,15 @@ export function fcLinesFrom(e: Equipment, all: Equipment[]): FcLine[] {
   return lines;
 }
 
+/** code imprimé de l'article (même règle que labelCode dans codes.ts : code-barres, sinon code article, sinon FE-…) */
+export const fcCode = (e: Pick<Equipment, 'id' | 'code' | 'barcode'>) => e.barcode || e.code?.replace(/\s+/g, '') || `FE-${e.id.slice(0, 8).toUpperCase()}`;
+
 /** Étiquette remplie depuis une fiche article (le contenu reste modifiable ensuite). */
 export function fcLabelFrom(e: Equipment, all: Equipment[], base: FcLabel = newFcLabel()): FcLabel {
   const lines = fcLinesFrom(e, all);
   const brands = fcBrands({ lines });
   const mono = brands.length === 1 ? brands[0] : undefined;
-  return { ...base, kind: 'contenu', equipmentId: e.id, lines, titleBrand: mono, title: mono ? stripBrand(e.name, mono) : e.name, location: base.location ?? e.location };
+  return { ...base, kind: 'contenu', equipmentId: e.id, qrCode: fcCode(e), lines, titleBrand: mono, title: mono ? stripBrand(e.name, mono) : e.name, location: base.location ?? e.location };
 }
 
 export interface FcCtx {
@@ -168,15 +200,17 @@ export interface FcCtx {
   /** marge blanche autour du cadre (mm) */
   margin?: number;
   monoLogos?: boolean;
+  /** contenu du QR pour un code d'article (lien vers la fiche publique si activé, sinon le code) */
+  qrPayload?: (code: string) => string;
 }
 
-export function fcCtx(s: Settings): FcCtx {
+export function fcCtx(s: Settings, qrPayload?: (code: string) => string): FcCtx {
   const f = s.fcLabels || {};
   const c = s.company || { name: '' };
   return {
     logos: f.logos || [], companyLogo: c.logo, companyName: c.name || '', brandLogos: f.brandLogos || {},
     footer: f.footer ?? [c.name, c.email, c.phone, c.vatNumber].filter(Boolean).join('  -  '),
-    margin: f.whiteMargin ?? 2, monoLogos: !!f.monoLogos,
+    margin: f.whiteMargin ?? 2, monoLogos: !!f.monoLogos, qrPayload,
     captions: { client: f.captions?.client || 'CLIENT/PRODUCTION', location: f.captions?.location || 'LOCATION', content: f.captions?.content || 'CONTENT' },
   };
 }
@@ -297,7 +331,25 @@ function fcInnerHtml(l0: FcLabel, c: FcCtx, w: number, h: number): string {
   </div>
   <div class="fc-ct">${wm}<div class="fc-body">${body}</div>${l.kind === 'standard' ? '' : side}</div>
   ${foot ? `<div class="fc-ft" data-zone="footer" style="height:${r1(foot)}mm;font-size:${r1(Math.min(foot * 0.5, 2.6))}mm;border-top:${line}">${esc(footText)}</div>` : ''}
+  ${fcQrHtml(l, c)}
 </div>`;
+}
+
+/** contenu du QR : code de l'article (ou lien vers sa fiche), sinon le texte libre */
+export function fcQrPayload(l: Pick<FcLabel, 'qrCode' | 'qrText'>, c: Pick<FcCtx, 'qrPayload'>): string {
+  if (l.qrCode) return c.qrPayload ? c.qrPayload(l.qrCode) : l.qrCode;
+  return (l.qrText || '').trim();
+}
+
+function fcQrHtml(l: FcLabel, c: FcCtx): string {
+  if (!l.qr?.on) return '';
+  const text = fcQrPayload(l, c);
+  if (!text) return '';
+  const q = fcQrClamp(l.qr, l.size);
+  let svg = '';
+  try { svg = qrSvg(text, 100, 0); } catch { return ''; }
+  // fond blanc et marge blanche : lisible au scanner sur toutes les couleurs de fond
+  return `<div class="fc-qr" data-zone="qr" style="left:${q.x}%;top:${q.y}%;width:${q.size}mm;height:${q.size}mm;padding:${r1(q.size * 0.06)}mm">${svg.replace(/width="100" height="100"/, 'width="100%" height="100%"')}</div>`;
 }
 
 export const FC_CSS = `.fc{position:relative;box-sizing:border-box;display:flex;flex-direction:column;overflow:hidden;color:#000;font-family:Calibri,Carlito,Arial,Helvetica,sans-serif;line-height:1.15;text-align:left}
@@ -329,6 +381,7 @@ export const FC_CSS = `.fc{position:relative;box-sizing:border-box;display:flex;
 .fc-std{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2mm;text-align:center}
 .fc-stdt{font-family:Arial,Helvetica,sans-serif;font-weight:900;letter-spacing:-.01em;line-height:1;display:flex;align-items:center;gap:.25em;max-width:100%;overflow:hidden}
 .fc-stdp{justify-content:center;gap:3mm}
+.fc-qr{position:absolute;z-index:3;background:#fff;box-sizing:border-box;line-height:0}.fc-qr svg{display:block;width:100%;height:100%}
 .fc-ft{display:flex;align-items:center;justify-content:center;white-space:nowrap;overflow:hidden;flex:none}`;
 
 // ——— Regroupement sur A4 ———

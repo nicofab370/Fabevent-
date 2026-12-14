@@ -3,12 +3,13 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Empty, NumInput, PageHead, useSettings } from '../components/ui';
 import { db } from '../db';
-import { uid } from '../utils';
+import { save, uid } from '../utils';
+import { qrLinkFor } from '../publicCard';
 import { autoFetchLogos, saveFc } from '../components/FcSettingsPanel';
 import type { Equipment } from '../types';
 import { FcLabelEditor, FcPagePreview, FcPreview, FcStyles } from '../components/FcLabelEditor';
 import {
-  FC_KINDS, FC_SIZES, brandKey, fcBrands, fcCtx, fcLabelFrom, fcLinesFrom, fcPrintHtml, newFcLabelWith, packFc,
+  FC_KINDS, FC_SIZES, brandKey, fcBrands, fcCtx, fcCode, fcLabelFrom, fcLinesFrom, fcPrintHtml, newFcLabelWith, packFc,
   type FcKind, type FcLabel,
 } from '../flightLabels';
 
@@ -17,7 +18,7 @@ const setQueue = (fn: (q: FcLabel[]) => FcLabel[]) => saveFc((f) => ({ ...f, que
 /** Étiquettes de flight case : file d'impression mémorisée, regroupée sur des pages A4 avec traits de coupe. */
 export default function FlightLabels() {
   const settings = useSettings();
-  const ctx = fcCtx(settings);
+  const ctx = fcCtx(settings, qrLinkFor(settings));
   const fc = settings.fcLabels || {};
   const queue = useMemo(() => fc.queue || [], [fc.queue]);
   const equipment = useLiveQuery(() => db.equipment.toArray(), []);
@@ -69,7 +70,7 @@ export default function FlightLabels() {
     if (!e) { alert('L\'article d\'origine n\'existe plus.'); return undefined; }
     const lines = fcLinesFrom(e, equipment || []);
     const b = fcBrands({ lines });
-    return { ...l, lines, titleBrand: b.length === 1 ? b[0] : l.titleBrand };
+    return { ...l, lines, qrCode: fcCode(e), titleBrand: b.length === 1 ? b[0] : l.titleBrand };
   };
 
   const print = () => {
@@ -80,7 +81,17 @@ export default function FlightLabels() {
     w.document.close();
     setTimeout(() => w.print(), 400);
     setPrinted(active.map((l) => l.id));
+    // un article sans code-barres reçoit le code imprimé dans son QR (sinon le scan ne le retrouverait pas)
+    void (async () => {
+      for (const l of active) {
+        if (!l.qr?.on || !l.equipmentId || !l.qrCode) continue;
+        const e = await db.equipment.get(l.equipmentId);
+        if (e && !e.barcode && fcCode(e) === l.qrCode) await save(db.equipment, { ...e, barcode: l.qrCode });
+      }
+    })();
   };
+  const kits = useMemo(() => (equipment || []).filter((e) => e.isKit && !e.archived).sort((a, b) => a.name.localeCompare(b.name, 'fr')), [equipment]);
+  const [allKits, setAllKits] = useState(false);
 
   return (
     <>
@@ -111,6 +122,15 @@ export default function FlightLabels() {
               </button></li>
             ))}
           </ul>
+        )}
+        {!q.trim() && kits.length > 0 && (
+          <div className="fc-kits">
+            <span className="muted small">Kits et flights :</span>
+            {(allKits ? kits : kits.slice(0, 8)).map((e) => (
+              <button key={e.id} className="chip" onClick={() => setEditing({ l: fromEquipment(e), isNew: true })}>{e.name}</button>
+            ))}
+            {kits.length > 8 && <button className="ghost small" onClick={() => setAllKits(!allKits)}>{allKits ? 'Moins' : `Tous (${kits.length})`}</button>}
+          </div>
         )}
         <div className="toolbar" style={{ marginTop: 8, marginBottom: 0 }}>
           <button className="secondary small" onClick={() => setEditing({ l: base('contenu'), isNew: true })}>+ À remplir ici</button>
