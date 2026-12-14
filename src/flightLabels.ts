@@ -87,7 +87,12 @@ export interface FcSettings {
   whiteMargin?: number;
   /** logos des marques imprimés en noir (en blanc sur fond foncé) */
   monoLogos?: boolean;
+  /** réglages repris par chaque nouvelle étiquette */
+  defaults?: Partial<FcDefaults>;
 }
+
+/** réglages des nouvelles étiquettes (Modèles de documents → Étiquettes flight case) */
+export type FcDefaults = Pick<FcLabel, 'size' | 'logoId' | 'color' | 'accent' | 'bg' | 'checks' | 'brandRow' | 'watermark' | 'wmOpacity' | 'footer'>;
 
 export const brandKey = (b?: string) => (b || '').trim().toLowerCase().replace(/\s+/g, ' ');
 const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
@@ -98,6 +103,25 @@ export function newFcLabel(kind: FcKind = 'contenu', id = Math.random().toString
     id, kind, size: '177x127', copies: 1, title: kind === 'standard' ? 'FRAGILE' : '', lines: [], checks: true, brandRow: 'auto',
     watermark: 'none', wmOpacity: 0.1, pictos: kind === 'standard' ? ['fragile', 'haut'] : [], color: '#000000', accent: '#000000', bg: '#ffffff',
   };
+}
+
+/** réglages des nouvelles étiquettes, complétés par les valeurs d'origine */
+export function fcDefaults(f: FcSettings = {}): FcDefaults {
+  const n = newFcLabel();
+  const d = f.defaults || {};
+  return {
+    size: d.size || n.size, logoId: d.logoId, color: d.color || n.color, accent: d.accent || n.accent, bg: d.bg || n.bg,
+    checks: d.checks ?? n.checks, brandRow: d.brandRow || n.brandRow, watermark: d.watermark && d.watermark !== 'image' ? d.watermark : 'none',
+    wmOpacity: d.wmOpacity ?? n.wmOpacity, footer: d.footer,
+  };
+}
+
+/** nouvelle étiquette avec les réglages par défaut */
+export function newFcLabelWith(f: FcSettings | undefined, kind: FcKind, id?: string): FcLabel {
+  const d = fcDefaults(f);
+  const l = { ...newFcLabel(kind, id), ...d };
+  if (d.footer === undefined) delete l.footer;
+  return l;
 }
 
 /** marques présentes dans le contenu (ordre d'apparition) */
