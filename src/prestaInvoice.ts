@@ -1,13 +1,13 @@
 import { db, getSettings, nextNumber } from './db';
 import { createDocument } from './documents';
-import { effectiveRules, prestaEnd, prestaTotals, type PrestaLine } from './prestations';
-import type { Contact, Doc, Prestation, Settings } from './types';
-import { round2, save } from './utils';
+import { effectiveRules, prestaDayHours, prestaEnd, prestaTotals, type PrestaLine } from './prestations';
+import type { Contact, Doc, PrestaDay, Prestation, Settings } from './types';
+import { round2, save, toLocalInput } from './utils';
 
 /*
- * Facture de mes prestations (technicien freelance) : un projet FabEvent « Prestation technicien – client – mois »
- * porte une ligne refacturée (ProjectCost) par ligne de prestaTotals, avec son taux de TVA (21 % prestation et
- * trajet, 0 % frais et forfait repas refacturés TTC) ; la facture est ensuite générée par createDocument, comme
+ * Facture de mes prestations (technicien freelance) : un projet FabEvent « Prestation technicien – client – mois »,
+ * rempli comme un projet ordinaire (fillPrestaProject : équipe avec les horaires, transport, frais supplémentaires),
+ * dans lequel on peut ajouter du matériel ; la facture est ensuite générée par createDocument, comme
  * n'importe quelle facture (numérotation, communication structurée, Peppol), puis les prestas passent « facturées ».
  */
 
@@ -68,6 +68,110 @@ export function prestaInvoiceName(prestas: Prestation[], contact: Pick<Contact, 
   return ['Prestation technicien', contact?.company?.trim(), when].filter(Boolean).join(' – ');
 }
 
+/** Horaires d'un jour de presta : début et fin (AAAA-MM-JJTHH:MM), fin le lendemain si elle précède le début. */
+function dayWindow(d: PrestaDay, hours: number): [string, string] {
+  const st = d.start?.slice(0, 5) || '08:00';
+  const a = `${d.date}T${st}`;
+  let b: string;
+  // heures saisies directement (prioritaires sur début/fin) : fin = début + heures + pause
+  if (d.hours != null && d.hours > 0) b = toLocalInput(new Date(new Date(a).getTime() + (d.hours * 60 + (d.breakMinutes || 0)) * 60000));
+  else if (d.end && d.end.slice(0, 5) !== st) {
+    b = `${d.date}T${d.end.slice(0, 5)}`;
+    if (b < a) b = toLocalInput(new Date(new Date(`${d.date}T${d.end.slice(0, 5)}`).getTime() + 86400000));
+  } else b = toLocalInput(new Date(new Date(a).getTime() + Math.max(hours, 1) * 3600000));
+  return [a, b];
+}
+
+/** Véhicule utilisé pour les trajets facturés de mes prestations (créé au besoin, sans forfait journalier). */
+export const PRESTA_VEHICLE_ID = 'vehicule-prestations';
+async function prestaVehicle(): Promise<string> {
+  if (!(await db.vehicles.get(PRESTA_VEHICLE_ID))) {
+    await save(db.vehicles, { id: PRESTA_VEHICLE_ID, name: 'Véhicule personnel', dailyPrice: 0, notes: 'Trajets facturés de mes prestations (prix au km selon le client).' });
+  }
+  return PRESTA_VEHICLE_ID;
+}
+
+/** Moi, le technicien des prestas : affecté aux postes (sinon « à pourvoir »), créé au besoin au nom de ma société. */
+export const PRESTA_PERSON_ID = 'moi-prestations';
+async function prestaPerson(settings: Settings): Promise<string> {
+  if (!(await db.people.get(PRESTA_PERSON_ID))) {
+    await save(db.people, { id: PRESTA_PERSON_ID, name: settings.company?.name?.trim() || 'Moi', dailyRate: 0, external: false, notes: 'Moi, pour mes prestations de technicien (factures « Mes prestations »).' });
+  }
+  return PRESTA_PERSON_ID;
+}
+
+/**
+ * Remplit le projet d'une facture de prestas comme un projet ordinaire (on peut ensuite y ajouter du matériel) :
+ *  - une salle par presta (titre, lieu, dates) ;
+ *  - équipe : un poste « Technicien » par jour, avec les vrais horaires ; montant figé selon les règles du client
+ *    (forfait journée + heures sup. réparties sur les jours, ou heures × taux horaire, ou montant libre) ;
+ *  - transport : un trajet par jour facturé (km et prix au km) ;
+ *  - frais supplémentaires : parking, repas, autres frais (refacturés TTC, TVA 0 %) et lignes ajoutées à la main.
+ */
+async function fillPrestaProject(projectId: string, sorted: Prestation[], contact: Contact | undefined, settings: Settings, extras: ExtraInvoiceLine[]) {
+  const many = sorted.length > 1;
+  let costN = 0;
+  const cost = (label: string, qty: number, price: number, total: number, vat: number) => save(db.costs, {
+    id: `${projectId}-${String(++costN).padStart(3, '0')}`, projectId, label, qty, price, billable: true, billVatRate: vat,
+    // frais avancés (parking, repas) : ce sont aussi mes coûts
+    amount: vat === 0 ? total : 0, category: 'Mes prestations',
+  });
+  for (const [order, p] of sorted.entries()) {
+    const rules = effectiveRules(contact, p, settings);
+    const t = prestaTotals(p, rules, settings);
+    const pEnd = prestaEnd(p) || p.end || p.start;
+    const sub = await save(db.subprojects, {
+      projectId, name: p.title || 'Prestation', venue: p.location?.trim() || undefined, status: 'termine',
+      start: p.start, end: pEnd < p.start ? p.start : pEnd, order,
+    });
+    const days = [...(p.days || [])].sort((a, b) => a.date.localeCompare(b.date));
+    const hoursOf = days.map((d) => prestaDayHours(d, rules.roundMinutes));
+    const base = { projectId, subprojectId: sub.id, billable: true, final: true };
+    const personId = await prestaPerson(settings);
+    const prefix = many ? `${p.title || 'Prestation'} (${dateFr(p.start.slice(0, 10))}) — ` : '';
+    // heures sup. du forfait : réparties sur les jours où elles ont été faites (le dernier prend l'arrondi)
+    const ot = t.lignes.find((l) => l.kind === 'heures_sup');
+    const otHours = days.map((_, i) => (rules.rateMode === 'forfait' ? Math.max(0, hoursOf[i] - rules.dayHours) : 0));
+    const otAmount = days.map((_, i) => (ot ? round2(otHours[i] * ot.prixUnitaire) : 0));
+    const lastOt = otHours.map((h) => h > 0).lastIndexOf(true);
+    if (ot && lastOt >= 0) otAmount[lastOt] = round2(otAmount[lastOt] + ot.totalHT - otAmount.reduce((a, x) => a + x, 0));
+    for (const l of t.lignes) {
+      if (l.kind === 'heures_sup') continue;
+      const i = l.date ? days.findIndex((d) => d.date === l.date) : -1;
+      const d = i >= 0 ? days[i] : undefined;
+      if (l.kind === 'jour' && d) {
+        const [a, b] = dayWindow(d, hoursOf[i]);
+        const price = round2(l.totalHT + otAmount[i]);
+        if (!price) continue;
+        await save(db.crew, {
+          ...base, personId, function: d.label ? `Technicien – ${d.label}` : 'Technicien', start: a, end: b,
+          rateUnit: l.unité === 'h' ? 'heure' : 'jour', rate: l.prixUnitaire, fixedPrice: price,
+          ...(l.unité === 'h' ? { fixedHours: l.quantité } : {}), ...(otHours[i] ? { fixedOvertime: round2(otHours[i]) } : {}),
+          notes: prefix + l.libellé,
+        });
+      } else if (l.kind === 'libre') {
+        if (!l.totalHT) continue;
+        await save(db.crew, { ...base, personId, function: 'Technicien', start: p.start, end: pEnd < p.start ? p.start : pEnd, rateUnit: 'jour', rate: l.totalHT, fixedPrice: l.totalHT, notes: prefix + l.libellé });
+      } else if (l.kind === 'trajet') {
+        if (!l.totalHT) continue;
+        const [a, b] = d ? dayWindow(d, hoursOf[i]) : [p.start, pEnd];
+        await save(db.vehicleAssignments, {
+          ...base, driverId: personId, vehicleId: await prestaVehicle(), start: a, end: b, km: l.quantité, kmManual: true, perKm: l.prixUnitaire,
+          trips: d?.trips ?? 1, price: l.totalHT, notes: prefix + l.libellé,
+        });
+      } else if (l.totalHT) {
+        // repas, parking et autres frais : frais supplémentaires
+        await cost(prefix + l.libellé, l.quantité, l.prixUnitaire, l.totalHT, l.tva);
+      }
+    }
+  }
+  for (const x of extras) {
+    const qty = Number(x.qty) || 0, price = Number(x.price) || 0;
+    if (!price || !qty) continue;
+    await cost(x.label.trim() || 'Divers', qty, price, round2(qty * price), Number(x.vat) || 0);
+  }
+}
+
 /**
  * Crée la facture d'un groupe de prestas « complétées » d'un même client (une presta, ou le récap d'un mois) :
  * projet + lignes refacturées, facture (createDocument), puis prestas « facturées » liées à la facture.
@@ -101,26 +205,43 @@ export async function createPrestaInvoice(prestaIds: string[], opts: { monthly?:
     tags: ['Mes prestations'],
     notes: sorted.map((p) => `${dateFr(p.start.slice(0, 10))} · ${p.title}${p.location ? ` · ${p.location}` : ''}`).join('\n'),
   });
-  await save(db.subprojects, { projectId: project.id, name: 'Principal', venue: project.venue, status: 'termine', start: project.start, end: project.end, order: 0 });
-  // une ligne refacturée par ligne de la presta ; identifiants triables : l'ordre des lignes est gardé sur la facture
-  let i = 0;
-  for (const l of inv.lignes) {
-    if (!l.totalHT) continue;
-    await save(db.costs, {
-      id: `${project.id}-${String(++i).padStart(3, '0')}`, projectId: project.id, label: l.libellé,
-      qty: l.quantité, price: l.prixUnitaire, billable: true, billVatRate: l.tva,
-      // frais avancés (parking, repas) : ce sont aussi mes coûts ; la prestation, elle, ne coûte rien
-      amount: l.tva === 0 ? l.totalHT : 0, category: 'Mes prestations',
-    });
-  }
+  await fillPrestaProject(project.id, sorted, contact, settings, opts.extras || []);
   const doc = await createDocument(project.id, 'facture');
   if (Math.abs(doc.snapshot.totalHT - inv.totalHT) > 0.005) {
     throw new Error(`Le total de la facture (${doc.snapshot.totalHT} € HT) diffère de celui des prestations (${inv.totalHT} € HT) : facture laissée en brouillon, vérifie-la.`);
   }
-  // pas de salle vide sur la facture ; les lignes sont présentées comme la prestation, pas comme des « frais supplémentaires »
-  const snapshot = { ...doc.snapshot, subprojects: doc.snapshot.subprojects.filter((sp) => sp.equipment.length || sp.crew.length || sp.vehicles.length), extrasTitle: 'Prestations' };
-  await db.docs.update(doc.id, { snapshot });
   const now = new Date().toISOString();
   await db.prestations.bulkPut(prestas.map((p) => ({ ...p, status: 'facturee' as const, docId: doc.id, updatedAt: now })));
-  return { ...doc, snapshot };
+  return doc;
+}
+
+/**
+ * Défaire la facture de prestas : les prestas reviennent « complétées » (à facturer), prêtes pour une nouvelle facture.
+ *  - facture encore en brouillon (pas envoyée) : elle est supprimée, avec le projet créé pour elle s'il ne sert à rien
+ *    d'autre (le serveur garde toutes les versions : récupérable) ;
+ *  - facture déjà envoyée ou payée : une facture envoyée ne s'efface pas (numérotation, comptabilité) → un avoir
+ *    total l'annule, puis les prestas reviennent à facturer.
+ * Renvoie l'avoir créé, le cas échéant (à ouvrir / envoyer au client).
+ */
+export async function undoPrestaInvoice(docId: string): Promise<{ credit?: Doc; prestas: number }> {
+  const doc = await db.docs.get(docId);
+  const prestas = (await db.prestations.where('status').equals('facturee').toArray()).filter((p) => p.docId === docId);
+  let credit: Doc | undefined;
+  if (doc && doc.status === 'brouillon') {
+    await db.docs.delete(doc.id);
+    const project = await db.projects.get(doc.projectId);
+    const others = await db.docs.where({ projectId: doc.projectId }).count();
+    if (project && !others && (project.tags || []).includes('Mes prestations')) {
+      await db.costs.where({ projectId: project.id }).delete();
+      await db.crew.where({ projectId: project.id }).delete();
+      await db.vehicleAssignments.where({ projectId: project.id }).delete();
+      await db.subprojects.where({ projectId: project.id }).delete();
+      await db.projects.delete(project.id);
+    }
+  } else if (doc) {
+    credit = await createDocument(doc.projectId, 'avoir', { invoiceId: doc.id, note: `Annule la facture ${doc.number}.` });
+  }
+  const now = new Date().toISOString();
+  await db.prestations.bulkPut(prestas.map((p) => { const n: Prestation = { ...p, status: 'completee', updatedAt: now }; delete n.docId; return n; }));
+  return { credit, prestas: prestas.length };
 }

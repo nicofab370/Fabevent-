@@ -293,6 +293,12 @@ export default function Projects() {
           <BulkSet label="Changer le type" options={types.map((t) => [t.name, t.name])} onApply={async (name) => {
             for (const id of sel.ids) await db.projects.update(id, { typeName: name, updatedAt: new Date().toISOString() });
           }} />
+          {!showTemplates && <button className="secondary small" title="Déjà facturés en dehors de FabEvent (ex. dans Rentman avant l'import) : plus proposés « à facturer »" onClick={async () => {
+            if (!confirm(`Marquer ${sel.size} projet(s) comme déjà facturé(s) en dehors de FabEvent ?\nIls ne seront plus proposés « à facturer » (réversible dans l'onglet Finances du projet).`)) return;
+            const now = new Date().toISOString();
+            await db.transaction('rw', db.projects, async () => { for (const id of sel.ids) await db.projects.update(id, { externalInvoiced: true, updatedAt: now }); });
+            sel.clear();
+          }}>Marquer facturés</button>}
           <button className="secondary small" onClick={() => csv(filtered.filter((p) => sel.has(p.id)))}>Exporter (CSV)</button>
           <button className="danger small" onClick={async () => {
             const invoiced = new Set((await db.docs.where('projectId').anyOf(sel.ids).toArray()).filter((d) => INVOICE_TYPES.includes(d.type)).map((d) => d.projectId));

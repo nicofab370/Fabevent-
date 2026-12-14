@@ -229,7 +229,8 @@ async function buildSnapshot(projectId: string, type: DocType, only?: { include?
     company: s.company,
     client,
     project: { number: project.number, name: project.name, venue: project.venue, start: project.start, end: project.end, notes: project.notes, discount: project.discount, externalRef: project.externalRef },
-    subprojects: snapSubs,
+    // projet « Mes prestations » : pas de salle vide (presta sans montant) sur le document
+    subprojects: (project.tags || []).includes('Mes prestations') ? snapSubs.filter((sp) => sp.equipment.length || sp.crew.length || sp.vehicles.length) : snapSubs,
     extras: isPacking || !extras.length ? undefined : extras,
     totalHT, discountAmount, partDiscounts: partDiscounts.length ? partDiscounts : undefined, vatRate, vat, vatBreakdown, totalTTC: round2(totalHT + vat), vatRegime: regime, vatMention, lang, customFields,
     issuedAt: issued.toISOString(),
@@ -368,6 +369,31 @@ export async function createDocument(projectId: string, type: DocType, opts: Doc
     priceMode: opts.priceMode,
   });
 }
+
+/**
+ * Met à jour un document encore en brouillon avec le contenu actuel du projet (matériel, équipe, transport, frais
+ * ajoutés depuis) : même numéro, même communication de paiement. Pas pour une facture d'acompte, un avoir ou un rappel
+ * (montants saisis), ni pour un document déjà envoyé.
+ */
+export async function refreshDocument(docId: string): Promise<Doc> {
+  const doc = await db.docs.get(docId);
+  if (!doc) throw new Error('Document introuvable');
+  if (doc.status !== 'brouillon') throw new Error('Seul un brouillon peut être mis à jour.');
+  if (!REFRESHABLE.includes(doc.type)) throw new Error('Ce type de document ne se met pas à jour depuis le projet.');
+  const only = doc.subprojectIds?.length ? { include: doc.subprojectIds } : undefined;
+  const fresh = await buildSnapshot(doc.projectId, doc.type, only);
+  const snapshot: DocSnapshot = {
+    ...fresh,
+    payment: doc.snapshot.payment, partialInvoices: doc.snapshot.partialInvoices, partialRooms: doc.snapshot.partialRooms,
+    deposits: doc.type === 'facture' ? depositsToDeduct(await db.docs.where({ projectId: doc.projectId }).toArray()) : undefined,
+  };
+  if (snapshot.deposits && !snapshot.deposits.length) delete snapshot.deposits;
+  await db.docs.update(doc.id, { snapshot });
+  return { ...doc, snapshot };
+}
+
+/** Documents qu'on peut mettre à jour depuis le projet tant qu'ils sont en brouillon. */
+export const REFRESHABLE: DocType[] = ['devis', 'facture', 'bon_sortie', 'feuille_route', 'contrat'];
 
 /** Change le statut du projet et de ses salles non annulées (sans autre effet). */
 export async function setStatusDeep(projectId: string, status: ProjectStatus, onlyFrom?: ProjectStatus[]) {

@@ -50,9 +50,24 @@ installTableColumns();
 
 // Nouvelle version en ligne : bannière « Mettre à jour » au lieu d'un rechargement d'office, qui ferait perdre
 // une saisie en cours (formulaire de presta, paramètres…) pas encore enregistrée
+/*
+ * Mises à jour : un onglet resté ouvert des jours (ordinateur) ne recharge jamais la page, et le navigateur ne cherche
+ * alors pas de nouvelle version d'elle-même — l'appli pouvait rester bloquée sur une vieille version. On vérifie donc
+ * toutes les 30 minutes et à chaque retour sur l'onglet ; « Plus tard » repropose la mise à jour 2 heures après.
+ */
+let showUpdate = () => {};
 const updateSW = registerSW({
   immediate: true,
-  onNeedRefresh() {
+  onRegisteredSW(_url, reg) {
+    if (!reg) return;
+    const check = () => { if (navigator.onLine) void reg.update().catch(() => undefined); };
+    setInterval(check, 30 * 60 * 1000);
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check(); });
+    window.addEventListener('online', check);
+  },
+  onNeedRefresh() { showUpdate(); },
+});
+showUpdate = () => {
     if (document.getElementById('update-banner')) return;
     const bar = document.createElement('div');
     bar.id = 'update-banner';
@@ -65,11 +80,10 @@ const updateSW = registerSW({
     go.onclick = () => { go.disabled = true; void updateSW(true); };
     const later = document.createElement('button');
     later.type = 'button'; later.className = 'secondary'; later.textContent = 'Plus tard';
-    later.onclick = () => bar.remove();
+    later.onclick = () => { bar.remove(); setTimeout(showUpdate, 2 * 60 * 60 * 1000); };
     bar.append(txt, go, later);
     document.body.append(bar);
-  },
-});
+};
 
 // La base de démo se remplit automatiquement à sa première ouverture
 if (currentWorkspace() === DEMO_WORKSPACE && (await db.projects.count()) === 0) {

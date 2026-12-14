@@ -6,7 +6,7 @@ import { htmlToPdf, safeFileName } from '../pdf';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { DOC_CSS, DocRender } from '../components/DocRender';
 import { Modal, PageHead } from '../components/ui';
-import { setStatusDeep } from '../documents';
+import { refreshDocument, setStatusDeep } from '../documents';
 import { db, getSettings } from '../db';
 import { createDocument } from '../documents';
 import type { Doc, DocStatus, SnapshotSub } from '../types';
@@ -204,13 +204,19 @@ export default function DocumentView() {
             <button className="secondary" onClick={async () => nav('/documents/' + (await createDocument(doc.projectId, 'rappel', { invoiceId: doc.id })).id)}>Envoyer un rappel</button>
           )}
           {!isInvoice && <button className="secondary" onClick={async () => nav('/documents/' + (await createDocument(doc.projectId, doc.type)).id)}>Régénérer (nouvelle version)</button>}
+          {doc.type === 'facture' && doc.status === 'brouillon' && (
+            <button className="secondary" title="Reprend le contenu actuel du projet (matériel, équipe, transport, frais ajoutés depuis) ; même numéro de facture" onClick={async () => {
+              try { await refreshDocument(doc.id); } catch (e) { alert((e as Error).message); }
+            }}>Mettre à jour depuis le projet</button>
+          )}
           {doc.snapshot.subprojects.length > 1 && (
             <button className="secondary" title="Changer l'ordre des salles (sous-projets) dans ce document : l'ordre choisi s'affiche, s'imprime, s'exporte et s'envoie tel quel" onClick={() => setOrdering(true)}>Ordre des salles</button>
           )}
         </PageHead>
         <div className="info">
           Document figé le {fmtDate(doc.createdAt)} : il ne change plus même si le projet évolue.
-          {isInvoice && ' Une facture ne se modifie pas : pour la corriger, crée un avoir puis une nouvelle facture.'}
+          {isInvoice && doc.type === 'facture' && doc.status === 'brouillon' && <> Encore en brouillon : ajoute du matériel ou des frais dans le <Link to={'/projets/' + doc.projectId}>projet</Link>, puis « Mettre à jour depuis le projet ».</>}
+          {isInvoice && doc.status !== 'brouillon' && ' Une facture ne se modifie pas : pour la corriger, crée un avoir puis une nouvelle facture.'}
           {siblings.length > 1 && <> Autres versions : {siblings.filter((d) => d.id !== doc.id).map((d) => (
             <Link key={d.id} to={'/documents/' + d.id} style={{ marginRight: 8 }}>{d.number} v{d.version} ({fmtDate(d.createdAt, false)})</Link>
           ))}</>}

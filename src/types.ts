@@ -770,6 +770,15 @@ export interface CrewAssignment extends Base {
   /** unité du coût saisi à la main (sinon celle du poste) */
   costUnit?: 'jour' | 'heure';
   billable: boolean;
+  /**
+   * montant facturé figé (facture « Mes prestations » : forfait du client + heures sup. selon ses règles) ;
+   * absent = calculé depuis le tarif et les horaires
+   */
+  fixedPrice?: number;
+  /** heures sup. comprises dans le montant figé (affichées sur la facture) */
+  fixedOvertime?: number;
+  /** heures facturées (pauses déduites, arrondi) quand elles diffèrent des horaires */
+  fixedHours?: number;
   notes?: string;
   /** détails du poste envoyés au technicien confirmé */
   detailsSentAt?: string;
