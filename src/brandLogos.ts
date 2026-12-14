@@ -129,34 +129,92 @@ export async function logoFromBlob(blob: Blob, max = 600): Promise<{ src: string
   } finally { URL.revokeObjectURL(url); }
 }
 
-export interface LogoCandidate { title: string; thumb: string; url: string }
+/** official : logo déclaré sur Wikidata pour la marque */
+export interface LogoCandidate { title: string; thumb: string; url: string; official?: boolean }
 
-/** Logos trouvés sur Wikimedia Commons pour une marque (fichiers dont le nom contient la marque et « logo »). */
-export async function searchBrandLogos(brand: string, limit = 6): Promise<LogoCandidate[]> {
-  const b = brand.trim();
-  if (!b) return [];
-  const p = new URLSearchParams({
-    action: 'query', format: 'json', origin: '*', generator: 'search', gsrnamespace: '6', gsrlimit: '20',
-    gsrsearch: `${b} logo`, prop: 'imageinfo', iiprop: 'url|mime', iiurlwidth: '320',
-  });
+type CommonsPage = { title: string; index?: number; imageinfo?: { url: string; thumburl?: string; mime: string }[] };
+const normName = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]/g, '');
+
+async function getJson<T>(url: string): Promise<T> {
   let r: Response;
-  try { r = await fetch('https://commons.wikimedia.org/w/api.php?' + p.toString()); }
+  try { r = await fetch(url); }
   catch { throw new Error('Pas de connexion à Wikimedia : réessaie plus tard ou importe le logo.'); }
   if (r.status === 429) throw new Error('Wikimedia limite les recherches : réessaie dans une minute.');
   if (!r.ok) throw new Error('Wikimedia indisponible (' + r.status + ')');
-  const d = await r.json() as { query?: { pages?: Record<string, { title: string; index?: number; imageinfo?: { url: string; thumburl?: string; mime: string }[] }> } };
-  const norm = (s: string) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]/g, '');
-  const nb = norm(b);
-  const list = Object.values(d.query?.pages || {})
-    .sort((x, y) => (x.index || 0) - (y.index || 0))
-    .filter((p) => { const t = norm(p.title); const ii = p.imageinfo?.[0]; return !!ii && /svg|png/.test(ii.mime) && t.includes(nb) && t.includes('logo'); })
-    // les SVG d'abord (nets à toutes les tailles)
-    .sort((x, y) => Number(!/svg/.test(x.imageinfo![0].mime)) - Number(!/svg/.test(y.imageinfo![0].mime)))
+  return r.json() as Promise<T>;
+}
+
+const COMMONS = 'https://commons.wikimedia.org/w/api.php?';
+const imgProps = { prop: 'imageinfo', iiprop: 'url|mime', iiurlwidth: '320', format: 'json', origin: '*' };
+
+/** Logo officiel déclaré sur Wikidata (propriété P154 « logo ») des fiches qui portent ce nom. */
+async function wikidataLogoFiles(b: string): Promise<string[]> {
+  const W = 'https://www.wikidata.org/w/api.php?';
+  const found = new Set<string>();
+  for (const language of ['fr', 'en']) {
+    const s = await getJson<{ search?: { id: string; label?: string; match?: { text?: string } }[] }>(W + new URLSearchParams({
+      action: 'wbsearchentities', search: b, language, uselang: language, type: 'item', limit: '7', format: 'json', origin: '*',
+    }));
+    const ids = (s.search || []).map((x) => x.id);
+    if (!ids.length) continue;
+    const e = await getJson<{ entities?: Record<string, { claims?: { P154?: { mainsnak?: { datavalue?: { value?: string } } }[] } }> }>(W + new URLSearchParams({
+      action: 'wbgetentities', ids: ids.join('|'), props: 'claims', format: 'json', origin: '*',
+    }));
+    for (const id of ids) for (const c of e.entities?.[id]?.claims?.P154 || []) {
+      const v = c.mainsnak?.datavalue?.value; if (v) found.add(v);
+    }
+    if (found.size) break;
+  }
+  return [...found];
+}
+
+/**
+ * Cherche des logos de la marque, dans cet ordre :
+ * 1. le logo officiel indiqué sur Wikidata (le plus fiable, c'est celui des pages Wikipédia) ;
+ * 2. les fichiers de Wikimedia Commons dont le NOM contient la marque (recherche dans les titres, puis dans tout le texte),
+ *    ceux qui disent « logo » ou « wordmark » d'abord.
+ */
+export async function searchBrandLogos(brand: string, limit = 6): Promise<LogoCandidate[]> {
+  const b = brand.trim();
+  if (!b) return [];
+  const nb = normName(b);
+  // les fichiers officiels de Wikidata (une erreur ici n'empêche pas la recherche sur Commons)
+  let official: string[] = [];
+  try { official = await wikidataLogoFiles(b); } catch { /* on continue avec Commons */ }
+  const pages: (CommonsPage & { rank: number })[] = [];
+  if (official.length) {
+    const d = await getJson<{ query?: { pages?: Record<string, CommonsPage> } }>(COMMONS + new URLSearchParams({
+      action: 'query', titles: official.map((f) => 'File:' + f).join('|'), ...imgProps,
+    }));
+    for (const p of Object.values(d.query?.pages || {})) pages.push({ ...p, rank: 0 });
+  }
+  const words = b.replace(/["']/g, ' ').trim();
+  for (const [i, q] of [`intitle:"${words}"`, `${words} logo`].entries()) {
+    const d = await getJson<{ query?: { pages?: Record<string, CommonsPage> } }>(COMMONS + new URLSearchParams({
+      action: 'query', generator: 'search', gsrnamespace: '6', gsrlimit: '40', gsrsearch: q, ...imgProps,
+    }));
+    const got = Object.values(d.query?.pages || {}).sort((x, y) => (x.index || 0) - (y.index || 0));
+    for (const p of got) {
+      const t = normName(p.title.replace(/^File:/, ''));
+      if (!t.includes(nb)) continue;
+      pages.push({ ...p, rank: (/logo|wordmark|signet|emblem/.test(t) ? 1 : 3) + i });
+    }
+    if (pages.filter((p) => p.rank <= 1).length >= limit) break;
+  }
+  const seen = new Set<string>();
+  const list = pages
+    .filter((p) => { const ii = p.imageinfo?.[0]; return !!ii && /svg|png|gif|webp/.test(ii.mime); })
+    .map((p, i) => ({ p, i }))
+    // logo officiel, puis « logo » dans le nom, puis le reste ; les SVG d'abord à rang égal
+    .sort((x, y) => x.p.rank - y.p.rank || Number(!/svg/.test(x.p.imageinfo![0].mime)) - Number(!/svg/.test(y.p.imageinfo![0].mime)) || x.i - y.i)
+    .filter(({ p }) => { const u = p.imageinfo![0].url; if (seen.has(u)) return false; seen.add(u); return true; })
     .slice(0, Math.max(limit, 8))
-    .map((p) => ({ title: p.title.replace(/^File:/, '').replace(/\.[a-z]+$/i, ''), thumb: p.imageinfo![0].thumburl || p.imageinfo![0].url, url: p.imageinfo![0].url }));
-  // logos sur fond blanc ou sans fond d'abord (ordre de Wikimedia gardé à égalité)
+    .map(({ p }) => ({ title: p.title.replace(/^File:/, '').replace(/\.[a-z]+$/i, ''), thumb: p.imageinfo![0].thumburl || p.imageinfo![0].url, url: p.imageinfo![0].url, official: p.rank === 0 }));
+  // logos sur fond blanc ou sans fond d'abord, le logo officiel reste devant
   const scored = await Promise.all(list.map(async (c, i) => ({ c, i, light: await thumbLightBorder(c.thumb) })));
-  return scored.sort((a, b) => Number(b.light >= 0.9) - Number(a.light >= 0.9) || a.i - b.i).slice(0, limit).map((x) => x.c);
+  return scored
+    .sort((a, b) => Number(b.c.official) - Number(a.c.official) || Number(b.light >= 0.9) - Number(a.light >= 0.9) || a.i - b.i)
+    .slice(0, limit).map((x) => x.c);
 }
 
 /** part de bord clair de la vignette (1 si elle ne peut pas être lue : on ne pénalise pas) */

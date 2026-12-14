@@ -35,7 +35,8 @@ export async function autoFetchLogos(brands: string[], force = false) {
     if (cur[k]) continue;
     try {
       const [c] = await searchBrandLogos(b, 1);
-      if (!c) { missed.push(b); continue; }
+      // automatiquement : seulement le logo officiel ou un fichier nommé « logo » (sinon on laisse choisir)
+      if (!c || !(c.official || /logo|wordmark|signet/i.test(c.title))) { missed.push(b); continue; }
       const { src } = await fetchBrandLogo(c);
       await saveFc((f) => ({ ...f, brandLogos: { ...f.brandLogos, [k]: f.brandLogos?.[k] || src } }));
       found.push(b);
@@ -151,7 +152,7 @@ export function FcSettingsPanel() {
             </div>
             {cands?.brand === name && (
               cands.list.length
-                ? <div className="fc-cands">{cands.list.map((c) => <button key={c.url} className="fc-cand" title={c.title} aria-label={`Choisir ${c.title}`} onClick={() => void pick(name, c)}><img src={c.thumb} alt={c.title} loading="lazy" /></button>)}
+                ? <div className="fc-cands">{cands.list.map((c) => <button key={c.url} className="fc-cand" title={c.title} aria-label={`Choisir ${c.title}`} onClick={() => void pick(name, c)}><img src={c.thumb} alt={c.title} loading="lazy" />{c.official && <span className="fc-off">officiel</span>}</button>)}
                   <button className="ghost small" onClick={() => setCands(null)}>Fermer</button></div>
                 : <small className="muted">{cands.error || 'Aucun logo trouvé sur Wikimedia : importe-le depuis un fichier.'}</small>
             )}

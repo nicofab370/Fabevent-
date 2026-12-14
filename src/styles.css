@@ -1798,6 +1798,8 @@ label.btn.disabled { opacity: .5; pointer-events: none; }
 .fc-cands { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 4px; width: 100%; }
 .fc-cand { background: #fff; border: 1px solid var(--border); padding: 6px; width: 120px; height: 64px; justify-content: center; }
 .fc-cand img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.fc-cand { position: relative; }
+.fc-off { position: absolute; left: 2px; bottom: 2px; font-size: 10px; line-height: 1; padding: 2px 4px; border-radius: 4px; background: #1b7f3b; color: #fff; }
 .fc-brand-row { display: flex; flex-direction: column; gap: 4px; border-bottom: 1px solid var(--border); padding-bottom: 6px; }
 .fc-defaults { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
 .fc-def-prev .fc { box-shadow: 0 1px 4px rgba(0,0,0,.18); }

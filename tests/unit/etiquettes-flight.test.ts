@@ -227,3 +227,32 @@ describe('numéro d\'exemplaire', () => {
     expect(fcLabelHtml({ ...l, unitNo: undefined }, fcCtx({} as never))).not.toContain('fc-no"');
   });
 });
+
+describe('recherche des logos de marque', () => {
+  it('met le logo officiel (Wikidata) devant, garde les fichiers sans « logo » dans le nom', async () => {
+    const { searchBrandLogos } = await import('../../src/brandLogos');
+    const calls: string[] = [];
+    const page = (title: string, i: number, mime = 'image/svg+xml') => ({ title, index: i, imageinfo: [{ url: 'u/' + title, thumburl: 't/' + title, mime }] });
+    const fetchMock = async (u: string) => {
+      calls.push(u);
+      const q = new URL(u).searchParams;
+      let body: unknown = {};
+      if (q.get('action') === 'wbsearchentities') body = { search: [{ id: 'Q1' }, { id: 'Q2' }] };
+      else if (q.get('action') === 'wbgetentities') body = { entities: { Q1: {}, Q2: { claims: { P154: [{ mainsnak: { datavalue: { value: 'Robe Lighting logo 2020.svg' } } }] } } } };
+      else if (q.get('titles')) body = { query: { pages: { a: page('File:Robe Lighting logo 2020.svg', 0) } } };
+      else if (q.get('gsrsearch')?.startsWith('intitle:')) body = { query: { pages: {
+        b: page('File:Robe lighting.svg', 1), c: page('File:Photo robe rouge.jpg', 2, 'image/jpeg'), d: page('File:Robe Lighting logo 2020.svg', 3), e: page('File:Autre.svg', 4),
+      } } };
+      else body = { query: { pages: {} } };
+      return new Response(JSON.stringify(body), { status: 200 });
+    };
+    const old = globalThis.fetch;
+    globalThis.fetch = fetchMock as typeof fetch;
+    try {
+      const r = await searchBrandLogos('Robe Lighting', 6);
+      expect(r[0]).toMatchObject({ title: 'Robe Lighting logo 2020', official: true });
+      expect(r.map((c) => c.title)).toEqual(['Robe Lighting logo 2020', 'Robe lighting']);
+      expect(calls.some((c) => c.includes('intitle'))).toBe(true);
+    } finally { globalThis.fetch = old; }
+  });
+});
