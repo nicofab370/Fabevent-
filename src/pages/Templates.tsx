@@ -1,6 +1,7 @@
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import MailTemplates from './MailTemplates';
 import LabelTemplatesTab from './LabelTemplatesTab';
+import { FcSettingsPanel } from '../components/FcSettingsPanel';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useRef, useState } from 'react';
 import { DOC_CSS, DocRender, ROOM_PARTS, roomOrderOf } from '../components/DocRender';
@@ -56,19 +57,30 @@ function sampleDoc(type: DocType, company: Doc['snapshot']['company'], footer: s
   };
 }
 
+/** onglet « Étiquettes flight case » : tous ses réglages, avec un lien vers la file d'impression */
+function FcFlightTab() {
+  return (
+    <>
+      <p className="muted">Étiquettes de flight case imprimées sur A4 et découpées. La file d'impression est sur la page <Link to="/etiquettes-flight">Étiquettes flight case</Link>.</p>
+      <FcSettingsPanel />
+    </>
+  );
+}
+
 /** Modèles : documents (devis, factures…), mails et étiquettes, en onglets. */
 export default function Templates() {
   const [params, setParams] = useSearchParams();
   const o = params.get('onglet');
-  const tab = o === 'mails' || o === 'etiquettes' ? o : 'documents';
+  const tab = o === 'mails' || o === 'etiquettes' || o === 'flight' ? o : 'documents';
   return (
     <>
       <div className="tabs" role="tablist" style={{ marginBottom: 12 }}>
         <button role="tab" className={tab === 'documents' ? 'on' : ''} onClick={() => setParams({})}>Documents</button>
         <button role="tab" className={tab === 'mails' ? 'on' : ''} onClick={() => setParams({ onglet: 'mails' })}>Mails</button>
         <button role="tab" className={tab === 'etiquettes' ? 'on' : ''} onClick={() => setParams({ onglet: 'etiquettes' })}>Étiquettes</button>
+        <button role="tab" className={tab === 'flight' ? 'on' : ''} onClick={() => setParams({ onglet: 'flight' })}>Étiquettes flight case</button>
       </div>
-      {tab === 'mails' ? <MailTemplates /> : tab === 'etiquettes' ? <LabelTemplatesTab /> : <DocTemplates />}
+      {tab === 'mails' ? <MailTemplates /> : tab === 'etiquettes' ? <LabelTemplatesTab /> : tab === 'flight' ? <FcFlightTab /> : <DocTemplates />}
     </>
   );
 }

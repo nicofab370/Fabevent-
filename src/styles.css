@@ -1799,3 +1799,6 @@ label.btn.disabled { opacity: .5; pointer-events: none; }
 .fc-cand { background: #fff; border: 1px solid var(--border); padding: 6px; width: 120px; height: 64px; justify-content: center; }
 .fc-cand img { max-width: 100%; max-height: 100%; object-fit: contain; }
 .fc-brand-row { display: flex; flex-direction: column; gap: 4px; border-bottom: 1px solid var(--border); padding-bottom: 6px; }
+.fc-defaults { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.fc-def-prev .fc { box-shadow: 0 1px 4px rgba(0,0,0,.18); }
+@media (max-width: 760px) { .fc-defaults { grid-template-columns: minmax(0, 1fr); } }
