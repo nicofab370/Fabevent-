@@ -18,7 +18,7 @@ const PX_MM = 96 / 25.4;
 const r2 = (n: number) => Math.round(n * 100) / 100;
 const newId = () => Math.random().toString(36).slice(2, 10);
 const rad = (d: number) => (d * Math.PI) / 180;
-const TYPE_LABELS: Record<LabelElement['type'], string> = { texte: 'Texte', qr: 'QR code', 'code-barres': 'Code-barres', logo: 'Logo', cadre: 'Cadre / trait', liste: 'Liste de contenu', picto: 'Picto', image: 'Image', 'logo-marque': 'Logo de marque' };
+const TYPE_LABELS: Record<LabelElement['type'], string> = { texte: 'Texte', qr: 'QR code', 'code-barres': 'Code-barres', logo: 'Logo', cadre: 'Cadre / trait' };
 
 /** taille visible (boîte englobante) d'un élément tourné */
 function bbox(e: LabelElement) {

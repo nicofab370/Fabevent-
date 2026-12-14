@@ -69,16 +69,7 @@ export interface LabelTemplate {
    * planche A4 (plusieurs étiquettes par page), rouleau d'étiquettes prédécoupées (une par page),
    * ou ruban continu d'étiqueteuse (h = largeur du ruban, w = longueur coupée)
    */
-  sheet: 'a4' | 'rouleau' | 'ruban' | 'libre';
-  /**
-   * usage du modèle (classement dans les listes) : étiquette de matériel (défaut) ou de flight case
-   * (sheet 'libre' : papier A4 normal découpé, étiquettes de toutes tailles regroupées par labelPacking)
-   */
-  family?: 'materiel' | 'flight';
-  /** flight case : sorte d'étiquette (identité, identité + contenu, mot générique, vide à remplir à la main, libre) */
-  kind?: 'identite' | 'contenu' | 'generique' | 'vide' | 'libre';
-  /** couleur de fond de l'étiquette (#rrggbb ; défaut blanc) */
-  bg?: string;
+  sheet: 'a4' | 'rouleau' | 'ruban';
   /** machine : impression directe en USB pour la PT-P750W, pilote de l'ordinateur pour les autres */
   device?: LabelDevice;
   /** taille d'une étiquette (mm) ; ruban : w = longueur, h = largeur du ruban */
@@ -138,7 +129,7 @@ export interface LabelTemplate {
  */
 export interface LabelElement {
   id: string;
-  type: 'texte' | 'qr' | 'code-barres' | 'logo' | 'cadre' | 'liste' | 'picto' | 'image' | 'logo-marque';
+  type: 'texte' | 'qr' | 'code-barres' | 'logo' | 'cadre';
   x: number;
   y: number;
   w: number;
@@ -162,26 +153,10 @@ export interface LabelElement {
   stroke?: number;
   fill?: boolean;
   radius?: number;
-  /* ----- couleurs (#rrggbb) : absentes = noir sur blanc comme avant ----- */
-  /** texte, picto, QR / code-barres, trait du cadre */
-  color?: string;
-  /** fond de la zone (texte, liste, picto) ; cadre rempli : couleur du remplissage */
-  bg?: string;
-  /** picto de manutention (labelPictos) */
-  picto?: import('./labelPictos').PictoId;
-  /** image importée (data URL, déjà réduite) */
-  src?: string;
-  /** liste de contenu : nombre de colonnes au plus (défaut 2 ; une seule si la liste est courte), quantités affichées (défaut oui) */
-  cols?: number;
-  showQty?: boolean;
-  /** logo de marque : tous les logos des marques du contenu côte à côte (sinon celui de {marque}) */
-  multi?: boolean;
 }
 
 export interface SheetLabel {
   code: string; title: string; sub?: string; serial?: string; contents?: string; category?: string; location?: string;
-  /** flight case : contenu détaillé (élément « liste »), avec la marque de chaque article (élément « logo-marque ») */
-  items?: { name: string; qty: number; brand?: string }[];
   /** variables de l'article pour l'éditeur graphique ({marque}, {poids}…) */
   vars?: Record<string, string>;
 }
@@ -214,24 +189,6 @@ export const LABEL_VARS: { key: string; label: string; example: string }[] = [
   { key: 'societe', label: 'Nom de la société', example: 'Ma société' },
   { key: 'date', label: 'Date d’impression', example: new Date().toLocaleDateString('fr-BE') },
 ];
-/**
- * File d'attente d'impression (Paramètres, synchronisée) : étiquettes de toutes tailles ajoutées au fil de l'eau,
- * regroupées sur le moins de pages A4 possible au moment d'imprimer (labelPacking).
- */
-export interface LabelQueueItem {
-  id: string;
-  templateId: string;
-  /** données imprimées (modifiables avant d'imprimer) ; `vars` porte aussi les textes saisis des étiquettes libres */
-  label: SheetLabel;
-  copies: number;
-  /** article d'origine (flight case), s'il y en a un */
-  equipmentId?: string;
-  addedAt: string;
-}
-
-/** Logo d'une marque (Paramètres → logos des marques), clé = marque en minuscules sans espaces autour. */
-export const brandKey = (brand: string) => brand.trim().toLowerCase();
-
 /** valeurs d'exemple (aperçu sans article choisi) */
 export const exampleVars = (): Record<string, string> => Object.fromEntries(LABEL_VARS.map((v) => [v.key, v.example]));
 
