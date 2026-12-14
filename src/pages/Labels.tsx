@@ -97,6 +97,7 @@ export default function Labels() {
   return (
     <>
       <PageHead title="Étiquettes QR">
+        <Link className="btn secondary" to="/etiquettes-flight">Étiquettes flight case</Link>
         <LabelFormatSelect value={tpl ? tpl.id : 'ptouch'} onChange={pickFormat} mine={mine} hidden={settings.labelHidden} />
         {tpl && <button disabled={!total} onClick={print}>Imprimer {total || ''} étiquette(s)</button>}
       </PageHead>
