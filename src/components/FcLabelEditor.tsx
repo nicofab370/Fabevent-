@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import { Field, Modal, NumInput } from './ui';
 import { resizeImage } from '../image';
 import {
-  FC_CSS, FC_KINDS, FC_PAGE_CSS, FC_SIZES, PICTOS, fcBrands, fcDims, fcLabelHtml, fcPageHtml, pictoSvg,
+  FC_CSS, FC_KINDS, fcColors, FC_PAGE_CSS, FC_SIZES, PICTOS, fcBrands, fcDims, fcLabelHtml, fcPageHtml, pictoSvg,
   type FcCtx, type FcKind, type FcLabel, type FcPlaced, type FcSize, type FcWatermark, type PictoId,
 } from '../flightLabels';
 
@@ -220,6 +220,12 @@ export function FcLabelEditor({ initial, ctx, brands, onSave, onClose, onDelete,
               <label>Fond <input type="color" value={l.bg} onChange={(e) => set({ bg: e.target.value })} /></label>
               <button className="ghost small" onClick={() => set({ color: '#000000', accent: '#000000', bg: '#ffffff' })}>Noir et blanc</button>
             </div>
+            {(() => {
+              const k = fcColors(l);
+              const msg = [!k.accentOk && 'la couleur du titre', !k.frameOk && 'la couleur du cadre'].filter(Boolean);
+              return msg.length ? <small className="fc-warn">Contraste trop faible avec le fond pour {msg.join(' et ')} : remplacée par {k.dark ? 'du blanc' : 'du noir'} à l'impression.</small>
+                : k.dark ? <small className="muted">Fond foncé : texte et logos des marques imprimés en blanc.</small> : null;
+            })()}
           </Section>
 
           <div id="fc-f-footer" className={cls('fc-f-footer')}>

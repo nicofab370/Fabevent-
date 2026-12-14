@@ -5,6 +5,7 @@ import { Empty, NumInput, PageHead, useSettings } from '../components/ui';
 import { db, getSettings } from '../db';
 import { uid } from '../utils';
 import { resizeImage } from '../image';
+import { fetchBrandLogo, logoFromBlob, searchBrandLogos, type LogoCandidate } from '../brandLogos';
 import type { Equipment } from '../types';
 import { FcLabelEditor, FcPagePreview, FcPreview, FcStyles } from '../components/FcLabelEditor';
 import {
@@ -17,6 +18,33 @@ async function saveFc(fn: (f: FcSettings) => FcSettings) {
   await db.settings.put({ ...s, fcLabels: fn(s.fcLabels || {}) });
 }
 const setQueue = (fn: (q: FcLabel[]) => FcLabel[]) => saveFc((f) => ({ ...f, queue: fn(f.queue || []) }));
+
+/** marques déjà cherchées pendant cette session (pas de nouvelle recherche à chaque enregistrement) */
+const tried = new Set<string>();
+
+/**
+ * Cherche sur Wikimedia le logo des marques qui n'en ont pas et garde le premier trouvé
+ * (assombri s'il est trop clair pour le papier). Silencieux hors ligne.
+ */
+async function autoFetchLogos(brands: string[], force = false) {
+  const found: string[] = [], missed: string[] = [];
+  let error = '';
+  for (const b of brands) {
+    const k = brandKey(b);
+    if (!k || (!force && tried.has(k))) continue;
+    tried.add(k);
+    const cur = (await getSettings()).fcLabels?.brandLogos || {};
+    if (cur[k]) continue;
+    try {
+      const [c] = await searchBrandLogos(b, 1);
+      if (!c) { missed.push(b); continue; }
+      const { src } = await fetchBrandLogo(c);
+      await saveFc((f) => ({ ...f, brandLogos: { ...f.brandLogos, [k]: f.brandLogos?.[k] || src } }));
+      found.push(b);
+    } catch (e) { missed.push(b); error = (e as Error).message; }
+  }
+  return { found, missed, error };
+}
 
 /** Étiquettes de flight case : file d'impression mémorisée, regroupée sur des pages A4 avec traits de coupe. */
 export default function FlightLabels() {
@@ -71,6 +99,8 @@ export default function FlightLabels() {
   const saveLabel = async (l: FcLabel) => {
     await setQueue((list) => (list.some((x) => x.id === l.id) ? list.map((x) => (x.id === l.id ? l : x)) : [...list, l]));
     setEditing(null);
+    // logos des marques du contenu : cherchés automatiquement s'ils manquent
+    if (l.kind === 'contenu') void autoFetchLogos([l.titleBrand || '', ...fcBrands(l)].filter((b) => b.trim() && !ctx.brandLogos[brandKey(b)]));
   };
   const reload = (l: FcLabel) => {
     const e = equipment?.find((x) => x.id === l.equipmentId);
@@ -184,12 +214,35 @@ function LogosAndBrands({ fc, brands, queue }: { fc: FcSettings; brands: string[
   const used = new Map<string, string>();
   for (const l of queue) for (const b of [l.titleBrand, ...fcBrands(l)]) if (b?.trim()) used.set(brandKey(b), b.trim());
   for (const k of Object.keys(bl)) if (!used.has(k)) used.set(k, brands.find((b) => brandKey(b) === k) || k);
+  const [extra, setExtra] = useState<string[]>([]);
+  for (const b of extra) if (!used.has(brandKey(b))) used.set(brandKey(b), b);
   const list = [...used.entries()].sort((a, b) => a[1].localeCompare(b[1], 'fr'));
-  const setBrandLogo = async (b: string, f?: File) => {
+  const [busy, setBusy] = useState('');
+  const [cands, setCands] = useState<{ brand: string; list: LogoCandidate[]; error?: string } | null>(null);
+  const [note, setNote] = useState('');
+  const setBrandLogo = async (b: string, f?: Blob) => {
     if (!f || !b.trim()) return;
-    const src = await resizeImage(f, 600, true);
+    const { src, darkened } = await logoFromBlob(f);
     await saveFc((x) => ({ ...x, brandLogos: { ...x.brandLogos, [brandKey(b)]: src } }));
+    setNote(darkened ? `Logo ${b} trop clair pour le papier : assombri pour rester lisible.` : '');
   };
+  const search = async (brand: string) => {
+    setBusy(brand); setCands(null);
+    try { setCands({ brand, list: await searchBrandLogos(brand) }); }
+    catch (e) { setCands({ brand, list: [], error: (e as Error).message }); }
+    finally { setBusy(''); }
+  };
+  const pick = async (brand: string, c: LogoCandidate) => {
+    setBusy(brand);
+    try {
+      const r = await fetch(c.url);
+      if (!r.ok) throw new Error('Téléchargement impossible (' + r.status + ')');
+      await setBrandLogo(brand, await r.blob());
+      setCands(null);
+    } catch (e) { alert((e as Error).message); }
+    finally { setBusy(''); }
+  };
+  const missing = list.filter(([k]) => !bl[k]).map(([, n]) => n);
 
   return (
     <details className="card fc-logos">
@@ -219,20 +272,42 @@ function LogosAndBrands({ fc, brands, queue }: { fc: FcSettings; brands: string[
 
       <h3>Logos des marques du contenu</h3>
       <p className="muted">Affichés devant le titre (flight d'une seule marque), dans la bande du bas (plusieurs marques) et en filigrane. Sans logo, le nom de la marque est écrit.</p>
+      <label className="check-row"><input type="checkbox" checked={!!fc.monoLogos} onChange={(e) => void saveFc((f) => ({ ...f, monoLogos: e.target.checked || undefined }))} /> Imprimer les logos des marques en noir (sobre, lisible sur toute imprimante)</label>
+      {missing.length > 0 && (
+        <div className="toolbar" style={{ margin: '6px 0' }}>
+          <button className="secondary small" disabled={!!busy} onClick={async () => {
+            setBusy('*');
+            const r = await autoFetchLogos(missing, true);
+            setBusy('');
+            setNote(r.found.length ? `Logos trouvés : ${r.found.join(', ')}.${r.missed.length ? ` Rien de sûr pour : ${r.missed.join(', ')} (bouton « Chercher » pour choisir).` : ''}` : `Aucun logo trouvé automatiquement${r.error ? ` (${r.error})` : ''}.`);
+          }}>{busy === '*' ? 'Recherche…' : `Chercher les logos manquants (${missing.length})`}</button>
+        </div>
+      )}
+      {note && <p className="info">{note}</p>}
       <div className="fc-brand-list">
         {list.map(([k, name]) => (
-          <div key={k} className="fc-brand">
-            <span className="fc-brand-n">{name}</span>
-            {bl[k] ? <img src={bl[k]} alt={name} /> : <span className="muted small">pas de logo</span>}
-            <label className="btn secondary small">{bl[k] ? 'Changer' : 'Importer'}<input type="file" accept="image/*" hidden aria-label={`Logo ${name}`} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; void setBrandLogo(name, f); }} /></label>
-            {bl[k] && <button className="ghost small" aria-label={`Retirer le logo ${name}`} onClick={() => void saveFc((x) => { const b = { ...x.brandLogos }; delete b[k]; return { ...x, brandLogos: b }; })}>✕</button>}
+          <div key={k} className="fc-brand-row">
+            <div className="fc-brand">
+              <span className="fc-brand-n">{name}</span>
+              {bl[k] ? <img src={bl[k]} alt={name} style={fc.monoLogos ? { filter: 'brightness(0)' } : undefined} /> : <span className="muted small">pas de logo</span>}
+              <button className="secondary small" disabled={!!busy} onClick={() => void search(name)}>{busy === name ? 'Recherche…' : 'Chercher'}</button>
+              <label className="btn secondary small">Importer<input type="file" accept="image/*" hidden aria-label={`Logo ${name}`} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; void setBrandLogo(name, f); }} /></label>
+              {bl[k] && <button className="ghost small" aria-label={`Retirer le logo ${name}`} onClick={() => void saveFc((x) => { const b = { ...x.brandLogos }; delete b[k]; return { ...x, brandLogos: b }; })}>✕</button>}
+            </div>
+            {cands?.brand === name && (
+              cands.list.length
+                ? <div className="fc-cands">{cands.list.map((c) => <button key={c.url} className="fc-cand" title={c.title} aria-label={`Choisir ${c.title}`} onClick={() => void pick(name, c)}><img src={c.thumb} alt={c.title} loading="lazy" /></button>)}
+                  <button className="ghost small" onClick={() => setCands(null)}>Fermer</button></div>
+                : <small className="muted">{cands.error || 'Aucun logo trouvé sur Wikimedia : importe-le depuis un fichier.'}</small>
+            )}
           </div>
         ))}
       </div>
       <div className="toolbar" style={{ marginTop: 8 }}>
         <input list="fc-all-brands" placeholder="Autre marque…" value={newBrand} onChange={(e) => setNewBrand(e.target.value)} aria-label="Nom de la marque" />
         <datalist id="fc-all-brands">{brands.map((b) => <option key={b} value={b} />)}</datalist>
-        <label className={'btn secondary small' + (newBrand.trim() ? '' : ' disabled')}>Importer son logo
+        <button className="secondary small" disabled={!newBrand.trim() || !!busy} onClick={() => { const b = newBrand.trim(); setNewBrand(''); void search(b).then(() => undefined); setExtra((x) => [...x, b]); }}>Chercher</button>
+        <label className={'btn secondary small' + (newBrand.trim() ? '' : ' disabled')}>Importer
           <input type="file" accept="image/*" hidden disabled={!newBrand.trim()} aria-label="Logo de la marque" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; void setBrandLogo(newBrand, f).then(() => setNewBrand('')); }} />
         </label>
       </div>

@@ -6,6 +6,7 @@
  * sur les pages (rotation au besoin) avec des traits de coupe aux coins.
  */
 import type { Equipment, Settings } from './types';
+import { hexContrast, isDark } from './brandLogos';
 
 export type FcSize = '108x60' | '130x85' | '177x127' | '210x150' | '290x190';
 export const FC_SIZES: { id: FcSize; w: number; h: number; label: string }[] = [
@@ -84,6 +85,8 @@ export interface FcSettings {
   captions?: { client?: string; location?: string; content?: string };
   /** marge blanche entre le trait de coupe et le cadre (mm), 2 par défaut */
   whiteMargin?: number;
+  /** logos des marques imprimés en noir (en blanc sur fond foncé) */
+  monoLogos?: boolean;
 }
 
 export const brandKey = (b?: string) => (b || '').trim().toLowerCase().replace(/\s+/g, ' ');
@@ -140,6 +143,7 @@ export interface FcCtx {
   captions: { client: string; location: string; content: string };
   /** marge blanche autour du cadre (mm) */
   margin?: number;
+  monoLogos?: boolean;
 }
 
 export function fcCtx(s: Settings): FcCtx {
@@ -148,7 +152,7 @@ export function fcCtx(s: Settings): FcCtx {
   return {
     logos: f.logos || [], companyLogo: c.logo, companyName: c.name || '', brandLogos: f.brandLogos || {},
     footer: f.footer ?? [c.name, c.email, c.phone, c.vatNumber].filter(Boolean).join('  -  '),
-    margin: f.whiteMargin ?? 2,
+    margin: f.whiteMargin ?? 2, monoLogos: !!f.monoLogos,
     captions: { client: f.captions?.client || 'CLIENT/PRODUCTION', location: f.captions?.location || 'LOCATION', content: f.captions?.content || 'CONTENT' },
   };
 }
@@ -159,10 +163,27 @@ export function fcLogoSrc(l: FcLabel, c: FcCtx): string | undefined {
   return (l.logoId && c.logos.find((x) => x.id === l.logoId)?.src) || c.logos[0]?.src || c.companyLogo;
 }
 
-const brandHtml = (b: string, c: FcCtx, color: string, h = '1em') => {
+const brandHtml = (b: string, c: FcCtx, color: string, h = '1em', filter = '') => {
   const src = c.brandLogos[brandKey(b)];
-  return src ? `<img class="fc-bl" src="${esc(src)}" alt="${esc(b)}" style="height:${h}">` : `<span class="fc-bt" style="color:${esc(color)}">${esc(b)}</span>`;
+  return src ? `<img class="fc-bl" src="${esc(src)}" alt="${esc(b)}" style="height:${h}${filter ? `;filter:${filter}` : ''}">` : `<span class="fc-bt" style="color:${esc(color)}">${esc(b)}</span>`;
 };
+
+/**
+ * Couleurs réellement imprimées, toujours lisibles : texte noir (blanc sur fond foncé) ;
+ * une couleur de titre ou de cadre trop proche du fond est remplacée par la couleur du texte.
+ */
+export function fcColors(l: Pick<FcLabel, 'bg' | 'accent' | 'color'>, monoLogos = false) {
+  const dark = isDark(l.bg);
+  const ink = dark ? '#ffffff' : '#000000';
+  const accentOk = hexContrast(l.accent, l.bg) >= 3;
+  const frameOk = hexContrast(l.color, l.bg) >= 3;
+  return {
+    ink, dark, accent: accentOk ? l.accent : ink, frame: frameOk ? l.color : ink, accentOk, frameOk,
+    /** sur fond foncé les logos passent en blanc ; « logos en noir » les met en noir */
+    logoFilter: dark ? 'brightness(0) invert(1)' : monoLogos ? 'brightness(0)' : '',
+    muted: dark ? '#cfcfcf' : '#444444',
+  };
+}
 
 /** HTML d'une étiquette (dimensions en mm). */
 export function fcLabelHtml(l: FcLabel, c: FcCtx): string {
@@ -172,7 +193,10 @@ export function fcLabelHtml(l: FcLabel, c: FcCtx): string {
   return m ? `<div class="fc-out" style="width:${W}mm;height:${H}mm;padding:${r1(m)}mm">${inner}</div>` : inner;
 }
 
-function fcInnerHtml(l: FcLabel, c: FcCtx, w: number, h: number): string {
+function fcInnerHtml(l0: FcLabel, c: FcCtx, w: number, h: number): string {
+  const k = fcColors(l0, c.monoLogos);
+  const l: FcLabel = { ...l0, accent: k.accent, color: k.frame };
+  const lf = k.logoFilter;
   const top = h * 0.3;
   const footText = l.footer ?? c.footer;
   const foot = footText ? Math.max(4, h * 0.045) : 0;
@@ -187,7 +211,7 @@ function fcInnerHtml(l: FcLabel, c: FcCtx, w: number, h: number): string {
   const wmSrc = l.watermark === 'logo' ? logo
     : l.watermark === 'marque' ? c.brandLogos[brandKey(l.titleBrand || brands[0])]
       : l.watermark === 'image' ? l.image : undefined;
-  const wm = wmSrc ? `<img class="fc-wm" src="${esc(wmSrc)}" alt="" style="opacity:${Math.min(0.4, Math.max(0.03, l.wmOpacity || 0.1))}">` : '';
+  const wm = wmSrc ? `<img class="fc-wm" src="${esc(wmSrc)}" alt="" style="opacity:${Math.min(0.4, Math.max(0.03, l.wmOpacity || 0.1))}${l.watermark === 'marque' && lf ? `;filter:${lf}` : ''}">` : '';
   const pictoSize = small ? fs * 2.4 : fs * 2.8;
   const pictos = l.pictos.length
     ? `<div class="fc-pictos" data-zone="pictos">${l.pictos.map((p) => `<span style="width:${r1(pictoSize)}mm;height:${r1(pictoSize)}mm">${pictoSvg(p, l.color)}</span>`).join('')}</div>` : '';
@@ -208,7 +232,7 @@ function fcInnerHtml(l: FcLabel, c: FcCtx, w: number, h: number): string {
   if (l.kind === 'standard') {
     const bigFs = Math.min((h - top - foot) * 0.32, (w * 0.85) / Math.max(4, l.title.length) * 1.7);
     body = `<div class="fc-std" data-zone="title" style="color:${esc(l.accent)}">
-      <div class="fc-stdt" style="font-size:${r1(bigFs)}mm">${l.titleBrand ? brandHtml(l.titleBrand, c, l.accent) + ' ' : ''}${esc(l.title)}</div>
+      <div class="fc-stdt" style="font-size:${r1(bigFs)}mm">${l.titleBrand ? brandHtml(l.titleBrand, c, l.accent, '1em', lf) + ' ' : ''}${esc(l.title)}</div>
       ${l.pictos.length ? `<div class="fc-pictos fc-stdp">${l.pictos.map((p) => `<span style="width:${r1(bigFs * 0.9)}mm;height:${r1(bigFs * 0.9)}mm">${pictoSvg(p, l.color)}</span>`).join('')}</div>` : ''}
       ${l.image ? `<img class="fc-img" src="${esc(l.image)}" alt="" style="max-height:${r1((h - top - foot) * 0.35)}mm">` : ''}
     </div>`;
@@ -232,14 +256,14 @@ function fcInnerHtml(l: FcLabel, c: FcCtx, w: number, h: number): string {
     const tables = Array.from({ length: cols }, (_, i) => `<table class="fc-qt" style="font-size:${r1(f)}mm">${th}${rows.slice(i * per, i * per + per).join('')}</table>`).join('');
     const titleIn = blank
       ? `<span class="fc-blankt"></span>`
-      : `${l.titleBrand ? brandHtml(l.titleBrand, c, l.accent) : ''}<span>${esc(l.title)}</span>`;
+      : `${l.titleBrand ? brandHtml(l.titleBrand, c, l.accent, '1em', lf) : ''}<span>${esc(l.title)}</span>`;
     body = `<div class="fc-head"><span class="fc-t">${esc(c.captions.content)}</span>${!blank && total ? `<span class="fc-tot">${total} pièce${total > 1 ? 's' : ''}</span>` : ''}</div>
       <div class="fc-main" data-zone="title" style="font-size:${r1(fs * titleK)}mm;color:${esc(l.accent)}">${titleIn}</div>
       <div class="fc-tabs" data-zone="lines">${tables}</div>
-      ${showRow ? `<div class="fc-brrow" data-zone="brands" style="font-size:${r1(fs * 1.05)}mm;border-top-color:${esc(l.color)}">${brands.map((b) => brandHtml(b, c, '#444', '1.25em')).join('')}</div>` : ''}`;
+      ${showRow ? `<div class="fc-brrow" data-zone="brands" style="font-size:${r1(fs * 1.05)}mm;border-top-color:${esc(l.color)}">${brands.map((b) => brandHtml(b, c, k.muted, '1.25em', lf)).join('')}</div>` : ''}`;
   }
 
-  return `<div class="fc" style="width:${w}mm;height:${h}mm;font-size:${r1(fs)}mm;border:${r1(Math.max(0.5, h * 0.0055))}mm solid ${esc(l.color)};background:${esc(l.bg)}">
+  return `<div class="fc" style="width:${w}mm;height:${h}mm;font-size:${r1(fs)}mm;border:${r1(Math.max(0.5, h * 0.0055))}mm solid ${esc(l.color)};background:${esc(l.bg)};color:${k.ink}">
   <div class="fc-top" style="height:${r1(top)}mm;border-bottom:${line}">
     <div class="fc-lc" data-zone="logo" style="border-right:${line}">${logoCell}</div>
     <div class="fc-rc">
@@ -262,16 +286,16 @@ export const FC_CSS = `.fc{position:relative;box-sizing:border-box;display:flex;
 .fc-ct{position:relative;flex:1;min-height:0;display:flex;padding:.6mm 1.4mm}
 .fc-body{position:relative;z-index:1;flex:1;min-width:0;display:flex;flex-direction:column}
 .fc-wm{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);max-width:75%;max-height:80%;object-fit:contain;z-index:0;pointer-events:none}
-.fc-head{display:flex;justify-content:space-between;align-items:baseline}.fc-tot{font-weight:700;color:#444;font-size:.9em}
+.fc-head{display:flex;justify-content:space-between;align-items:baseline}.fc-tot{font-weight:700;opacity:.75;font-size:.9em}
 .fc-main{display:flex;align-items:baseline;gap:.35em;font-weight:900;font-family:Arial,Helvetica,sans-serif;letter-spacing:-.01em;margin:1.2mm 0 1mm 1.5mm;line-height:1.05;white-space:nowrap;overflow:hidden}
 .fc-main span{overflow:hidden;text-overflow:ellipsis}.fc-main img.fc-bl{align-self:center}
-.fc-blankt{flex:1;border-bottom:.25mm dotted #888;height:1em}
+.fc-blankt{flex:1;border-bottom:.25mm dotted rgba(128,128,128,.9);height:1em}
 .fc-tabs{display:flex;gap:6mm;margin-left:1.5mm;min-height:0;overflow:hidden}
 .fc-qt{border-collapse:collapse;flex:1;align-self:flex-start}
-.fc-qt th{font:700 2.1mm Arial,sans-serif;letter-spacing:.06em;color:#444;width:7mm;padding:0 0 .4mm}.fc-qt th:first-child,.fc-qt th:nth-child(2){width:auto}
-.fc-qt td{padding:.55mm 0;border-bottom:.2mm solid #ddd;line-height:1.2}
+.fc-qt th{font:700 2.1mm Arial,sans-serif;letter-spacing:.06em;opacity:.75;width:7mm;padding:0 0 .4mm}.fc-qt th:first-child,.fc-qt th:nth-child(2){width:auto}
+.fc-qt td{padding:.55mm 0;border-bottom:.2mm solid rgba(128,128,128,.4);line-height:1.2}
 .fc-q{font-weight:700;text-align:right;padding-right:2mm!important;width:9mm;white-space:nowrap}.fc-n{padding-right:2mm!important;overflow-wrap:anywhere}
-.fc-blank{border-bottom:.2mm dotted #999!important;color:#999;height:1.2em}
+.fc-blank{border-bottom:.2mm dotted rgba(128,128,128,.9)!important;color:rgba(128,128,128,.9);height:1.2em}
 .fc-b{width:7mm}.fc-b i{display:block;width:3.6mm;height:3.6mm;border:.3mm solid #000;border-radius:.5mm;margin:auto}
 .fc-brrow{margin-top:auto;border-top:.25mm solid #ccc;padding:1mm 0 .3mm;display:flex;justify-content:space-around;align-items:center;gap:2mm;overflow:hidden}
 .fc-bl{height:1em;max-width:30mm;object-fit:contain;vertical-align:middle}.fc-bt{font-family:Arial,sans-serif;font-weight:900;letter-spacing:-.02em;white-space:nowrap}

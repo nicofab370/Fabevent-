@@ -1,0 +1,126 @@
+/*
+ * Logos des marques pour les étiquettes de flight case :
+ * - lisibilité : un logo trop clair (ex. Shure vert fluo) est assombri en gardant sa teinte ;
+ * - recherche automatique sur Wikimedia Commons (depuis l'appareil, sans serveur).
+ */
+
+/** luminance relative (WCAG) d'une couleur sRGB 0–255 */
+export function luminance(r: number, g: number, b: number): number {
+  const c = (v: number) => { const s = v / 255; return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; };
+  return 0.2126 * c(r) + 0.7152 * c(g) + 0.0722 * c(b);
+}
+export const contrastRatio = (l1: number, l2: number) => (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+
+export function hexLum(hex: string): number {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
+  if (!m) return 1;
+  const n = parseInt(m[1], 16);
+  return luminance((n >> 16) & 255, (n >> 8) & 255, n & 255);
+}
+/** contraste entre deux couleurs « #rrggbb » */
+export const hexContrast = (a: string, b: string) => contrastRatio(hexLum(a), hexLum(b));
+/** fond foncé : texte et logos en clair */
+export const isDark = (hex: string) => hexLum(hex) < 0.18;
+
+const toLin = (v: number) => { const s = v / 255; return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; };
+const toSrgb = (l: number) => Math.round(255 * (l <= 0.0031308 ? l * 12.92 : 1.055 * l ** (1 / 2.4) - 0.055));
+
+/** luminance visée pour l'encre : contraste ≥ 4,5:1 sur papier blanc */
+const TARGET = 0.17;
+
+/**
+ * Rend un logo lisible sur papier blanc : si l'encre (pixels visibles, hors fond blanc) est trop claire,
+ * toute l'image est assombrie dans la même proportion (la teinte est gardée, les bords restent lisses).
+ * Modifie `px` (RGBA) en place ; renvoie true si l'image a été changée.
+ */
+export function darkenForPaper(px: Uint8ClampedArray): boolean {
+  const lums: number[] = [];
+  for (let i = 0; i < px.length; i += 4) {
+    if (px[i + 3] < 128) continue;
+    const l = luminance(px[i], px[i + 1], px[i + 2]);
+    if (l < 0.9) lums.push(l);
+  }
+  if (lums.length < 20) return false;
+  lums.sort((a, b) => a - b);
+  const med = lums[Math.floor(lums.length / 2)];
+  if (contrastRatio(med, 1) >= 3) return false;
+  const k = TARGET / med;
+  for (let i = 0; i < px.length; i += 4) {
+    if (px[i + 3] === 0) continue;
+    const l = luminance(px[i], px[i + 1], px[i + 2]);
+    if (px[i + 3] >= 128 && l >= 0.9) continue; // fond blanc d'une image opaque
+    px[i] = toSrgb(toLin(px[i]) * k); px[i + 1] = toSrgb(toLin(px[i + 1]) * k); px[i + 2] = toSrgb(toLin(px[i + 2]) * k);
+  }
+  return true;
+}
+
+/** donne une taille à un SVG qui n'a qu'une viewBox (sinon il se dessine en 0 × 0 ou 150 × 150) */
+export function sizedSvg(svg: string, w = 1000): string {
+  const vb = /viewBox\s*=\s*["']\s*[-\d.]+[\s,]+[-\d.]+[\s,]+([\d.]+)[\s,]+([\d.]+)/i.exec(svg);
+  if (!vb) return svg;
+  const h = Math.round(w * Number(vb[2]) / Number(vb[1]));
+  return svg.replace(/<svg\b([^>]*)>/i, (_, a: string) => `<svg${a.replace(/\s(width|height)\s*=\s*["'][^"']*["']/gi, '')} width="${w}" height="${h}">`);
+}
+
+/** Image (fichier, blob) → PNG réduit, rogné, assombri au besoin. */
+export async function logoFromBlob(blob: Blob, max = 600): Promise<{ src: string; darkened: boolean }> {
+  let b = blob;
+  if (blob.type.includes('svg')) b = new Blob([sizedSvg(await blob.text())], { type: 'image/svg+xml' });
+  const url = URL.createObjectURL(b);
+  try {
+    const img = await new Promise<HTMLImageElement>((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('Image illisible')); i.src = url; });
+    const k = Math.min(1, max / Math.max(img.naturalWidth || max, img.naturalHeight || max));
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round((img.naturalWidth || max) * k)); c.height = Math.max(1, Math.round((img.naturalHeight || max / 3) * k));
+    const ctx = c.getContext('2d')!;
+    ctx.drawImage(img, 0, 0, c.width, c.height);
+    const data = ctx.getImageData(0, 0, c.width, c.height);
+    const darkened = darkenForPaper(data.data);
+    // rognage des bords vides (transparents ou blancs)
+    let x0 = c.width, y0 = c.height, x1 = -1, y1 = -1;
+    for (let y = 0; y < c.height; y++) for (let x = 0; x < c.width; x++) {
+      const o = (y * c.width + x) * 4, d = data.data;
+      if (d[o + 3] > 16 && luminance(d[o], d[o + 1], d[o + 2]) < 0.95) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    }
+    ctx.putImageData(data, 0, 0);
+    if (x1 < 0) return { src: c.toDataURL('image/png'), darkened };
+    const p = 2, out = document.createElement('canvas');
+    out.width = x1 - x0 + 1 + 2 * p; out.height = y1 - y0 + 1 + 2 * p;
+    out.getContext('2d')!.drawImage(c, x0, y0, x1 - x0 + 1, y1 - y0 + 1, p, p, x1 - x0 + 1, y1 - y0 + 1);
+    return { src: out.toDataURL('image/png'), darkened };
+  } finally { URL.revokeObjectURL(url); }
+}
+
+export interface LogoCandidate { title: string; thumb: string; url: string }
+
+/** Logos trouvés sur Wikimedia Commons pour une marque (fichiers dont le nom contient la marque et « logo »). */
+export async function searchBrandLogos(brand: string, limit = 6): Promise<LogoCandidate[]> {
+  const b = brand.trim();
+  if (!b) return [];
+  const p = new URLSearchParams({
+    action: 'query', format: 'json', origin: '*', generator: 'search', gsrnamespace: '6', gsrlimit: '20',
+    gsrsearch: `${b} logo`, prop: 'imageinfo', iiprop: 'url|mime', iiurlwidth: '320',
+  });
+  let r: Response;
+  try { r = await fetch('https://commons.wikimedia.org/w/api.php?' + p.toString()); }
+  catch { throw new Error('Pas de connexion à Wikimedia : réessaie plus tard ou importe le logo.'); }
+  if (r.status === 429) throw new Error('Wikimedia limite les recherches : réessaie dans une minute.');
+  if (!r.ok) throw new Error('Wikimedia indisponible (' + r.status + ')');
+  const d = await r.json() as { query?: { pages?: Record<string, { title: string; index?: number; imageinfo?: { url: string; thumburl?: string; mime: string }[] }> } };
+  const norm = (s: string) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]/g, '');
+  const nb = norm(b);
+  return Object.values(d.query?.pages || {})
+    .sort((x, y) => (x.index || 0) - (y.index || 0))
+    .filter((p) => { const t = norm(p.title); const ii = p.imageinfo?.[0]; return !!ii && /svg|png/.test(ii.mime) && t.includes(nb) && t.includes('logo'); })
+    // les SVG d'abord (nets à toutes les tailles)
+    .sort((x, y) => Number(!/svg/.test(x.imageinfo![0].mime)) - Number(!/svg/.test(y.imageinfo![0].mime)))
+    .slice(0, limit)
+    .map((p) => ({ title: p.title.replace(/^File:/, '').replace(/\.[a-z]+$/i, ''), thumb: p.imageinfo![0].thumburl || p.imageinfo![0].url, url: p.imageinfo![0].url }));
+}
+
+/** Télécharge un logo trouvé et le prépare pour l'impression. */
+export async function fetchBrandLogo(c: LogoCandidate) {
+  const r = await fetch(c.url);
+  if (!r.ok) throw new Error('Téléchargement impossible (' + r.status + ')');
+  return logoFromBlob(await r.blob());
+}

@@ -1794,3 +1794,8 @@ label.btn.disabled { opacity: .5; pointer-events: none; }
   .fc-editor { grid-template-columns: minmax(0, 1fr); }
   .fc-page-prev { width: calc(50% - 6px); }
 }
+.fc-warn { display: block; color: var(--danger, #b42318); margin-top: 6px; }
+.fc-cands { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 4px; width: 100%; }
+.fc-cand { background: #fff; border: 1px solid var(--border); padding: 6px; width: 120px; height: 64px; justify-content: center; }
+.fc-cand img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.fc-brand-row { display: flex; flex-direction: column; gap: 4px; border-bottom: 1px solid var(--border); padding-bottom: 6px; }

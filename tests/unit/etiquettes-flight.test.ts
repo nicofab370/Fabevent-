@@ -96,3 +96,36 @@ describe('étiquettes flight case : marge blanche', () => {
     expect(fcLabelHtml(lab('177x127'), { ...c0, margin: 0 })).toMatch(/^<div class="fc" style="width:177mm;height:127mm/);
   });
 });
+
+describe('étiquettes flight case : contrastes', () => {
+  it('un logo vert fluo est assombri, sa teinte gardée ; un logo noir ne bouge pas', async () => {
+    const { darkenForPaper, luminance, contrastRatio } = await import('../../src/brandLogos');
+    const px = (r: number, g: number, b: number, n = 400) => { const a = new Uint8ClampedArray(n * 4); for (let i = 0; i < n; i++) a.set([r, g, b, 255], i * 4); return a; };
+    const neon = px(180, 230, 40);
+    expect(darkenForPaper(neon)).toBe(true);
+    const l = luminance(neon[0], neon[1], neon[2]);
+    expect(contrastRatio(l, 1)).toBeGreaterThanOrEqual(4.4);
+    expect(neon[1]).toBeGreaterThan(neon[0]); // toujours vert
+    const black = px(10, 10, 10);
+    expect(darkenForPaper(black)).toBe(false);
+    expect(black[0]).toBe(10);
+    // fond blanc opaque gardé blanc
+    const mix = new Uint8ClampedArray([...px(255, 255, 255, 300), ...px(180, 230, 40, 100)]);
+    darkenForPaper(mix);
+    expect(mix[0]).toBe(255);
+  });
+  it('couleurs illisibles remplacées, fond foncé = texte et logos en blanc', async () => {
+    const { fcColors } = await import('../../src/flightLabels');
+    const a = fcColors({ bg: '#ffffff', accent: '#ffff00', color: '#000000' });
+    expect(a.accent).toBe('#000000'); expect(a.accentOk).toBe(false);
+    const b = fcColors({ bg: '#111111', accent: '#000000', color: '#000000' });
+    expect(b.ink).toBe('#ffffff'); expect(b.frame).toBe('#ffffff'); expect(b.logoFilter).toContain('invert');
+    expect(fcColors({ bg: '#ffffff', accent: '#e2231a', color: '#000' + '000' }, true).logoFilter).toBe('brightness(0)');
+    expect(fcColors({ bg: '#ffffff', accent: '#e2231a', color: '#000000' }).accent).toBe('#e2231a');
+  });
+  it('un SVG sans taille en reçoit une', async () => {
+    const { sizedSvg } = await import('../../src/brandLogos');
+    expect(sizedSvg('<svg xmlns="x" viewBox="0 0 200 50"><g/></svg>', 800)).toContain('width="800" height="200"');
+    expect(sizedSvg('<svg width="10pt" height="5pt" viewBox="0 0 2000 777">')).toContain('width="1000" height="389"');
+  });
+});
