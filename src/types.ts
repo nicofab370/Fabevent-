@@ -1356,6 +1356,8 @@ export interface Settings {
   publicCardKey?: string;
   /** modèles d'étiquettes créés par l'utilisateur (planches A4, rouleaux) */
   labelTemplates?: import('./labelTemplates').LabelTemplate[];
+  /** étiquettes de flight case : file d'impression, variantes de mon logo, logos des marques */
+  fcLabels?: import('./flightLabels').FcSettings;
   /** modèle d'étiquette proposé d'office sur la page Étiquettes */
   labelDefault?: string;
   /** modèles d'étiquettes standard masqués (inutiles pour cette société) */

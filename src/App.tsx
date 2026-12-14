@@ -25,6 +25,7 @@ import Reports from './pages/Reports';
 import Subrentals, { SubrentalDetail } from './pages/Subrentals';
 import Inventory from './pages/Inventory';
 import Labels from './pages/Labels';
+import FlightLabels from './pages/FlightLabels';
 import Templates from './pages/Templates';
 import Transfers from './pages/Transfers';
 import Warehouse from './pages/Warehouse';
@@ -303,6 +304,7 @@ export default function App() {
           <Route path="/transferts" element={<Transfers />} />
           <Route path="/modeles" element={<Templates />} />
           <Route path="/etiquettes" element={<Labels />} />
+          <Route path="/etiquettes-flight" element={<FlightLabels />} />
           <Route path="/inventaire" element={<Inventory />} />
           <Route path="/import" element={<Navigate to="/parametres?rubrique=imports" replace />} />
           <Route path="/parametres" element={<SettingsPage />} />
