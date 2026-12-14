@@ -13,7 +13,7 @@ import { ContactForm } from './Contacts';
 import { db, getSettings } from '../db';
 import { drivingRoute, drivingRouteTo, googleMapsUrl, locate, parsePlace, placeText, searchPlaces, type PlaceHit, type PlaceInfo } from '../geo';
 import { effectiveRules, prestaDayHours, roundLabel, prestaPerKm, prestasToInvoice, prestaTotals, statusAfterEnd, travelDestination, PRESTA_VAT, knownPlaceAddress, pastKm, findPlace, freezeRules, type PrestaLine } from '../prestations';
-import { createPrestaInvoice, EXTRA_VAT_RATES, prestaInvoiceLines, type ExtraInvoiceLine } from '../prestaInvoice';
+import { createPrestaInvoice, EXTRA_VAT_RATES, prestaInvoiceLines, undoPrestaInvoice, type ExtraInvoiceLine } from '../prestaInvoice';
 import type { ClientPrestaRules, Contact, Doc, PrestaDay, PrestaExpenseType, Prestation, PrestaStatus, Settings } from '../types';
 import { PRESTA_EXPENSE_LABELS, PRESTA_RATE_LABELS, PRESTA_STATUS_LABELS, PRESTA_TRAVEL_LABELS } from '../types';
 import { money, save, uid } from '../utils';
@@ -151,20 +151,49 @@ export async function deletePresta(p: Prestation): Promise<boolean> {
   const name = `« ${p.title || 'Prestation'} » du ${new Date(p.start.slice(0, 10) + 'T12:00').toLocaleDateString('fr-BE')}`;
   const warn = p.status === 'facturee' ? '\n\nElle est déjà facturée : la facture, elle, n\'est pas supprimée.' : '';
   if (!confirm(`Supprimer la presta ${name} ?${warn}`)) return false;
-  if (p.source === 'agenda' && p.agendaUid) await save(db.prestations, { ...p, status: 'ignoree', removed: true });
-  else await db.prestations.delete(p.id);
+  await removePresta(p);
   return true;
 }
 
-function PrestaRow({ p, contact, settings, toSend }: { p: Prestation; contact?: Contact; settings: Settings; toSend?: boolean }) {
+/**
+ * Défaire une ou plusieurs factures de prestas (après confirmation) : les prestas reviennent « à facturer ».
+ * Brouillon : la facture est supprimée. Envoyée ou payée : un avoir total l'annule (ouvert ensuite, à envoyer au client).
+ * Renvoie l'id du dernier avoir créé (ou undefined), null si annulé.
+ */
+async function undoInvoices(docIds: string[]): Promise<string | undefined | null> {
+  const docs = (await db.docs.bulkGet(docIds)).filter((d): d is Doc => !!d);
+  const sent = docs.filter((d) => d.status !== 'brouillon');
+  const names = docs.map((d) => d.number).join(', ') || 'la facture';
+  const msg = sent.length
+    ? `Défaire ${names} ?\n\n${sent.map((d) => d.number).join(', ')} ${sent.length > 1 ? 'ont déjà été envoyées' : 'a déjà été envoyée'} : une facture envoyée ne s'efface pas, un AVOIR total est créé pour l'annuler (à envoyer au client).${sent.length < docs.length ? ' Les brouillons sont simplement supprimés.' : ''}\n\nLes prestas reviennent dans « Complétées (à facturer) ».`
+    : `Défaire ${names} ?\n\nLa facture (brouillon, pas encore envoyée) est supprimée et les prestas reviennent dans « Complétées (à facturer) ».`;
+  if (!confirm(msg)) return null;
+  let credit: string | undefined;
+  for (const d of docs) { const r = await undoPrestaInvoice(d.id); if (r.credit) credit = r.credit.id; }
+  return credit;
+}
+
+/**
+ * Supprime une presta (sans demander). Venue d'un agenda (le mien ou celui d'une société) : gardée masquée, sinon la
+ * prochaine lecture de l'agenda la recréerait. Récupérable dans « Prestas supprimées ».
+ */
+async function removePresta(p: Prestation) {
+  if (p.agendaUid || p.agendaLinks?.length) await save(db.prestations, { ...p, status: 'ignoree', removed: true, agendaAuto: undefined });
+  else await db.prestations.delete(p.id);
+}
+
+function PrestaRow({ p, contact, settings, toSend, selected, onSelect }: { p: Prestation; contact?: Contact; settings: Settings; toSend?: boolean; selected?: boolean; onSelect?: () => void }) {
   const nav = useNavigate();
+  const selecting = !!onSelect;
   const date = p.days?.length ? [...p.days].sort((a, b) => a.date.localeCompare(b.date))[0].date : p.start.slice(0, 10);
   const nDays = p.days?.length || 1;
   const billed = p.status === 'completee' || p.status === 'facturee';
   const d = new Date(`${date}T12:00`);
   return (
-    <div className="presta-row-wrap">
-    <button type="button" className={'presta-item' + (p.status === 'a_completer' ? ' todo' : '')} onClick={() => nav('/prestations/' + p.id)} aria-label={`Modifier ${p.title || 'la prestation'}`}>
+    <div className={'presta-row-wrap' + (selected ? ' selected' : '')}>
+    <button type="button" className={'presta-item' + (p.status === 'a_completer' ? ' todo' : '')} onClick={() => (selecting ? onSelect!() : nav('/prestations/' + p.id))}
+      aria-label={selecting ? `${selected ? 'Désélectionner' : 'Sélectionner'} ${p.title || 'la prestation'}` : `Modifier ${p.title || 'la prestation'}`} aria-pressed={selecting ? !!selected : undefined}>
+      {selecting && <span className={'presta-check' + (selected ? ' on' : '')} aria-hidden="true">{selected && <Icon name="check" />}</span>}
       <span className="presta-date"><b>{d.getDate()}</b><small>{d.toLocaleDateString('fr-BE', { month: 'short' })}</small></span>
       <span className="presta-main">
         <strong>{p.title || 'Prestation'}</strong>
@@ -176,9 +205,9 @@ function PrestaRow({ p, contact, settings, toSend }: { p: Prestation; contact?: 
         {billed && contact ? money(totalsOf(p, contact, settings).totalTTC) : p.status === 'a_completer' ? <span className="avail ko">Compléter</span> : ''}
         {p.status === 'facturee' && (toSend ? <span className="badge presta-tosend">À envoyer</span> : <span className="badge">Facturée</span>)}
       </span>
-      <Icon name="edit" />
+      {!selecting && <Icon name="edit" />}
     </button>
-    <button type="button" className="ghost presta-row-del" onClick={() => void deletePresta(p)} aria-label={`Supprimer ${p.title || 'la prestation'}`} title="Supprimer"><Icon name="trash" /></button>
+    {!selecting && <button type="button" className="ghost presta-row-del" onClick={() => void deletePresta(p)} aria-label={`Supprimer ${p.title || 'la prestation'}`} title="Supprimer"><Icon name="trash" /></button>}
     </div>
   );
 }
@@ -333,6 +362,7 @@ function ToSend({ prestas, docs, contacts }: { prestas: Prestation[]; docs: Map<
               <div className="presta-group-actions">
                 <button type="button" className="secondary" onClick={() => nav('/documents/' + doc.id)}>Ouvrir la facture</button>
                 <button type="button" onClick={() => void sent(doc)}><Icon name="check" />Marquer envoyée</button>
+                <button type="button" className="ghost" onClick={() => void undoInvoices([doc.id])}><Icon name="reset" />Défaire</button>
               </div>
             </div>
           );
@@ -482,6 +512,18 @@ function PrestaList() {
   const all = (prestas || []).filter((p) => !p.removed);
   const cMap = new Map(contacts.map((c) => [c.id, c]));
   const docs = useInvoiceDocs(prestas);
+  /** sélection de plusieurs prestas (suppression en une fois) */
+  const [picked, setPicked] = useState<Set<string> | null>(null);
+  useEffect(() => { setPicked(null); }, [params.get('filtre')]); // eslint-disable-line react-hooks/exhaustive-deps
+  const toggle = (id: string) => setPicked((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const removeMany = async (ids: string[]) => {
+    const ps = all.filter((p) => ids.includes(p.id));
+    if (!ps.length) return;
+    const billed = ps.filter((p) => p.status === 'facturee').length;
+    if (!confirm(`Supprimer ${ps.length} presta${ps.length > 1 ? 's' : ''} ?${billed ? `\n\n${billed} déjà facturée${billed > 1 ? 's' : ''} : les factures, elles, ne sont pas supprimées.` : ''}\n\nRécupérables ensuite dans « Prestas supprimées ».`)) return;
+    for (const p of ps) await removePresta(p);
+    setPicked(null);
+  };
   const inFilter = (p: Prestation, f: Filter) => (f === 'a_envoyer' ? isToSend(p, docs) : f === 'facturee' ? p.status === 'facturee' && !isToSend(p, docs) : p.status === f);
   const count = (f: Filter) => all.filter((p) => inFilter(p, f)).length;
   const asked = params.get('filtre') as Filter | 'calendrier' | null;
@@ -523,7 +565,32 @@ function PrestaList() {
       ) : !list.length ? (
         <Empty>{filter === 'a_completer' ? 'Rien à compléter : tout est à jour.' : filter === 'planifiee' ? 'Aucune presta prévue. Ajoute-en une avec « + Presta ».' : 'Aucune presta ici.'}</Empty>
       ) : (
-        <div className="presta-list">{list.map((p) => <PrestaRow key={p.id} p={p} contact={p.contactId ? cMap.get(p.contactId) : undefined} settings={settings} toSend={isToSend(p, docs)} />)}</div>
+        <>
+          <div className="presta-select-bar">
+            {picked === null ? (
+              <button type="button" className="ghost small" onClick={() => setPicked(new Set())}><Icon name="checklist" />Sélectionner</button>
+            ) : (
+              <>
+                <button type="button" className="ghost small" onClick={() => setPicked(picked.size === list.length ? new Set() : new Set(list.map((p) => p.id)))}>
+                  {picked.size === list.length ? 'Tout désélectionner' : `Tout sélectionner (${list.length})`}
+                </button>
+                {(filter === 'facturee' || filter === 'a_envoyer') && !calendar && (() => {
+                  const ids = [...new Set(all.filter((p) => picked.has(p.id) && p.docId).map((p) => p.docId!))];
+                  return <button type="button" className="secondary small" disabled={!ids.length} onClick={async () => {
+                    const credit = await undoInvoices(ids);
+                    if (credit === null) return;
+                    setPicked(null);
+                    if (credit) nav('/documents/' + credit);
+                  }}><Icon name="reset" />Défaire la facture{ids.length > 1 ? `s (${ids.length})` : ''}</button>;
+                })()}
+                <button type="button" className="danger small" disabled={!picked.size} onClick={() => void removeMany([...picked])}><Icon name="trash" />Supprimer{picked.size ? ` (${picked.size})` : ''}</button>
+                <button type="button" className="secondary small" onClick={() => setPicked(null)}>Annuler</button>
+              </>
+            )}
+          </div>
+          <div className="presta-list">{list.map((p) => <PrestaRow key={p.id} p={p} contact={p.contactId ? cMap.get(p.contactId) : undefined} settings={settings} toSend={isToSend(p, docs)}
+            selected={picked?.has(p.id)} onSelect={picked ? () => toggle(p.id) : undefined} />)}</div>
+        </>
       )}
       {/* d'abord mes prestas récentes (ci-dessus), puis les jobs de l'agenda à trier, puis ce qui reste à facturer */}
       <div style={{ marginTop: 16 }}><AgendaInbox /></div>
@@ -984,6 +1051,15 @@ function PrestaForm({ id }: { id: string }) {
           <button type="button" className="secondary presta-big" disabled={busy} onClick={() => void finish(true)}><Icon name="receipt" />Enregistrer et faire la facture</button>
         )}
         {invoiced && p.docId && <Link className="btn secondary presta-big" to={'/documents/' + p.docId}>Voir la facture</Link>}
+        {invoiced && p.docId && (
+          <button type="button" className="secondary presta-big" disabled={busy} onClick={async () => {
+            const credit = await undoInvoices([p.docId!]);
+            if (credit === null) return;
+            const fresh = await db.prestations.get(p.id);
+            if (fresh) setP(withDays(fresh));
+            if (credit) nav('/documents/' + credit);
+          }}><Icon name="reset" />Défaire la facture</button>
+        )}
       </div>
       <div className="presta-actions-more">
         <div className="row">

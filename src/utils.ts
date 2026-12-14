@@ -672,8 +672,19 @@ function hoursPerDay(start: string, end: string): number[] {
  * des heures au-delà du seuil journalier. Le trajet est compté s'il est inclus.
  */
 export function crewAmount(
-  c: { start: string; end: string; rate: number; cost?: number; costUnit?: 'jour' | 'heure'; rateUnit?: 'jour' | 'heure'; travel?: boolean },
+  c: { start: string; end: string; rate: number; cost?: number; costUnit?: 'jour' | 'heure'; rateUnit?: 'jour' | 'heure'; travel?: boolean; fixedPrice?: number; fixedOvertime?: number; fixedHours?: number },
   s: Pick<Settings, 'overtimeAfter' | 'overtimeRate'>, travelMinutes = 0, costFallback: number | CostProfile = 0,
+): CrewAmount {
+  const a = crewAmountRaw(c, s, travelMinutes, costFallback);
+  // poste « Mes prestations » : montant calculé selon les règles du client (forfait, heures sup.) et figé
+  if (c.fixedPrice == null) return a;
+  const hours = c.fixedHours ?? a.hours;
+  return { ...a, overtime: c.fixedOvertime || 0, billed: round2(c.fixedPrice), ...(a.unit === 'heure' ? { hours, qty: hours } : {}) };
+}
+
+function crewAmountRaw(
+  c: { start: string; end: string; rate: number; cost?: number; costUnit?: 'jour' | 'heure'; rateUnit?: 'jour' | 'heure'; travel?: boolean },
+  s: Pick<Settings, 'overtimeAfter' | 'overtimeRate'>, travelMinutes: number, costFallback: number | CostProfile,
 ): CrewAmount {
   const k = 1 + (s.overtimeRate ?? 50) / 100;
   const [a, b] = crewWindow(c, travelMinutes);
