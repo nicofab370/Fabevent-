@@ -227,3 +227,50 @@ describe('numéro d\'exemplaire', () => {
     expect(fcLabelHtml({ ...l, unitNo: undefined }, fcCtx({} as never))).not.toContain('fc-no"');
   });
 });
+
+describe('recherche des logos de marque', () => {
+  it('met le logo officiel (Wikidata) devant, garde les fichiers sans « logo » dans le nom', async () => {
+    const { searchBrandLogos } = await import('../../src/brandLogos');
+    const calls: string[] = [];
+    const page = (title: string, i: number, mime = 'image/svg+xml') => ({ title, index: i, imageinfo: [{ url: 'u/' + title, thumburl: 't/' + title, mime }] });
+    const fetchMock = async (u: string) => {
+      calls.push(u);
+      const q = new URL(u).searchParams;
+      let body: unknown = {};
+      if (q.get('action') === 'wbsearchentities') body = { search: [{ id: 'Q1' }, { id: 'Q2' }] };
+      else if (q.get('action') === 'wbgetentities') body = { entities: { Q1: {}, Q2: { claims: { P154: [{ mainsnak: { datavalue: { value: 'Robe Lighting logo 2020.svg' } } }] } } } };
+      else if (q.get('titles')) body = { query: { pages: { a: page('File:Robe Lighting logo 2020.svg', 0) } } };
+      else if (q.get('gsrsearch')?.startsWith('intitle:')) body = { query: { pages: {
+        b: page('File:Robe lighting.svg', 1), c: page('File:Photo robe rouge.jpg', 2, 'image/jpeg'), d: page('File:Robe Lighting logo 2020.svg', 3), e: page('File:Autre.svg', 4),
+      } } };
+      else body = { query: { pages: {} } };
+      return new Response(JSON.stringify(body), { status: 200 });
+    };
+    const old = globalThis.fetch;
+    globalThis.fetch = fetchMock as typeof fetch;
+    try {
+      const r = await searchBrandLogos('Robe Lighting', 6);
+      expect(r[0]).toMatchObject({ title: 'Robe Lighting logo 2020', official: true });
+      expect(r.map((c) => c.title)).toEqual(['Robe Lighting logo 2020', 'Robe lighting']);
+      expect(calls.some((c) => c.includes('intitle'))).toBe(true);
+    } finally { globalThis.fetch = old; }
+  });
+});
+
+describe('modèle par taille', () => {
+  it('une taille peut avoir son propre modèle, appliqué aux nouvelles étiquettes et au changement de taille', async () => {
+    const { fcDefaults, newFcLabelWith, fcResize, fcHasSizeTemplate } = await import('../../src/flightLabels');
+    const f = { defaults: { size: '177x127' as const, color: '#000000', checks: true }, bySize: { '108x60': { checks: false, color: '#ff0000' } } };
+    expect(fcDefaults(f).checks).toBe(true);
+    expect(fcDefaults(f, '108x60')).toMatchObject({ size: '108x60', checks: false, color: '#ff0000' });
+    expect(fcDefaults(f, '130x85')).toMatchObject({ size: '130x85', checks: true, color: '#000000' });
+    expect(newFcLabelWith(f, 'contenu', 'a')).toMatchObject({ size: '177x127', checks: true });
+    expect(newFcLabelWith(f, 'contenu', 'a', '108x60')).toMatchObject({ size: '108x60', checks: false });
+    const l = { ...newFcLabelWith(f, 'contenu', 'a'), title: 'PC', accent: '#123456' };
+    const small = fcResize(f, l, '108x60');
+    expect(small).toMatchObject({ size: '108x60', checks: false, color: '#ff0000', title: 'PC', accent: '#123456' });
+    expect(fcResize(f, small, '177x127')).toMatchObject({ checks: true, color: '#000000', accent: '#123456' });
+    expect(fcHasSizeTemplate(f, '108x60')).toBe(true);
+    expect(fcHasSizeTemplate(f, '130x85')).toBe(false);
+  });
+});

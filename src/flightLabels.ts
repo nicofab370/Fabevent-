@@ -104,10 +104,15 @@ export interface FcSettings {
   monoLogos?: boolean;
   /** réglages repris par chaque nouvelle étiquette */
   defaults?: Partial<FcDefaults>;
+  /** modèle propre à une taille : remplace le modèle commun pour les réglages indiqués */
+  bySize?: Partial<Record<FcSize, Partial<FcStyle>>>;
 }
 
 /** réglages des nouvelles étiquettes (Modèles de documents → Étiquettes flight case) */
 export type FcDefaults = Pick<FcLabel, 'size' | 'logoId' | 'color' | 'accent' | 'bg' | 'checks' | 'brandRow' | 'watermark' | 'wmOpacity' | 'footer' | 'qr'>;
+/** ce qu'un modèle de taille peut changer (tout sauf la taille) */
+export type FcStyle = Omit<FcDefaults, 'size'>;
+export const FC_STYLE_KEYS: (keyof FcStyle)[] = ['logoId', 'color', 'accent', 'bg', 'checks', 'brandRow', 'watermark', 'wmOpacity', 'footer', 'qr'];
 
 export const brandKey = (b?: string) => (b || '').trim().toLowerCase().replace(/\s+/g, ' ');
 const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
@@ -120,20 +125,41 @@ export function newFcLabel(kind: FcKind = 'contenu', id = Math.random().toString
   };
 }
 
-/** réglages des nouvelles étiquettes, complétés par les valeurs d'origine */
-export function fcDefaults(f: FcSettings = {}): FcDefaults {
+/** réglages des nouvelles étiquettes, complétés par les valeurs d'origine ; avec une taille : son modèle par-dessus */
+export function fcDefaults(f: FcSettings = {}, size?: FcSize): FcDefaults {
   const n = newFcLabel();
-  const d = f.defaults || {};
+  const own = size ? f.bySize?.[size] : undefined;
+  const d: Partial<FcDefaults> = { ...(f.defaults || {}), ...(own || {}), ...(size ? { size } : {}) };
   return {
     size: d.size || n.size, logoId: d.logoId, color: d.color || n.color, accent: d.accent || n.accent, bg: d.bg || n.bg,
     checks: d.checks ?? n.checks, brandRow: d.brandRow || n.brandRow, watermark: d.watermark && d.watermark !== 'image' ? d.watermark : 'none',
-    wmOpacity: d.wmOpacity ?? n.wmOpacity, footer: d.footer, qr: d.qr,
+    wmOpacity: d.wmOpacity ?? n.wmOpacity, footer: d.footer, qr: d.qr && fcQrClamp(d.qr, d.size || n.size),
   };
 }
 
+/** la taille a-t-elle son propre modèle ? */
+export const fcHasSizeTemplate = (f: FcSettings | undefined, size: FcSize) => !!f?.bySize?.[size] && Object.keys(f.bySize[size]!).length > 0;
+
+/**
+ * Changement de taille d'une étiquette : les réglages propres à l'ancienne ou à la nouvelle taille
+ * sont remplacés par ceux du modèle de la nouvelle taille (le reste de l'étiquette est gardé).
+ */
+export function fcResize(f: FcSettings | undefined, l: FcLabel, size: FcSize): FcLabel {
+  const keys = new Set<keyof FcStyle>([...Object.keys(f?.bySize?.[l.size] || {}), ...Object.keys(f?.bySize?.[size] || {})] as (keyof FcStyle)[]);
+  const d = fcDefaults(f, size);
+  const out: FcLabel = { ...l, size };
+  for (const k of keys) {
+    if (!FC_STYLE_KEYS.includes(k)) continue;
+    if (d[k] === undefined) delete (out as unknown as Record<string, unknown>)[k];
+    else (out as unknown as Record<string, unknown>)[k] = d[k];
+  }
+  if (out.qr) out.qr = fcQrClamp(out.qr, size);
+  return out;
+}
+
 /** nouvelle étiquette avec les réglages par défaut */
-export function newFcLabelWith(f: FcSettings | undefined, kind: FcKind, id?: string): FcLabel {
-  const d = fcDefaults(f);
+export function newFcLabelWith(f: FcSettings | undefined, kind: FcKind, id?: string, size?: FcSize): FcLabel {
+  const d = fcDefaults(f, size || f?.defaults?.size);
   const l = { ...newFcLabel(kind, id), ...d };
   if (d.footer === undefined) delete l.footer;
   if (!d.qr) delete l.qr;
@@ -335,8 +361,18 @@ function fcInnerHtml(l0: FcLabel, c: FcCtx, w: number, h: number): string {
   const img = l.image && l.watermark !== 'image' ? `<img class="fc-img" data-zone="image" src="${esc(l.image)}" alt="">` : '';
   const side = pictos || img ? `<div class="fc-side" style="width:${r1(Math.max(pictoSize + 2, w * 0.2))}mm">${img}${pictos}</div>` : '';
 
+  // QR : le contenu s'écarte de lui (jamais de texte caché dessous)
+  const qb = fcQrBox(l, c, w, h);
+  const qrSide = qb && (qb.x0 + qb.x1) / 2 > w / 2 ? 'r' : 'l';
+  /** place à laisser du côté du QR, depuis le bord de l'étiquette (mm) */
+  const qrRes = qb ? (qrSide === 'r' ? w - qb.x0 : qb.x1) + 1 : 0;
+  const hits = (y0: number, y1: number) => !!qb && qb.y0 < y1 - 0.2 && qb.y1 > y0 + 0.2;
+  const padQ = (inset: number) => `padding-${qrSide === 'r' ? 'right' : 'left'}:${r1(Math.max(0, qrRes - inset))}mm`;
+  const topHit = hits(0, top);
+  const footHit = foot > 0 && hits(h - foot, h);
+
   // Client / Location : réduits pour tenir, sur 2 lignes au besoin
-  const cellW = w * 0.54 - 2.8 - 0.5;
+  const cellW = w * 0.54 - 2.8 - 0.5 - (topHit && qrSide === 'r' ? Math.max(0, qrRes - 1.4) : 0);
   const cellValue = (v?: string) => {
     if (!v) return '<span class="fc-v"></span>';
     const f = fitText(v, fs, cellW, 0, 2, 0.75);
@@ -349,26 +385,46 @@ function fcInnerHtml(l0: FcLabel, c: FcCtx, w: number, h: number): string {
   const titleK = small ? 1.5 : 1.85;
   // titre : réduit pour tenir sur la largeur, sinon sur 2 lignes (plus jamais coupé)
   const sideW = side ? Math.max(pictoSize + 2, w * 0.2) + 1.5 : 0;
-  const titleW = w - 2 * 1.4 - 1.5 - sideW - 1;
+  const titleW0 = w - 2 * 1.4 - 1.5 - sideW - 1;
   const brandEm = l.titleBrand ? (c.brandLogos[brandKey(l.titleBrand)] && l0.watermark !== 'marque' ? 3.6 : textEm(l.titleBrand)) + 0.35 : 0;
   const tt = fcTitle(l);
   const noTxt = l.unitNo?.trim() ? `#${l.unitNo.trim().replace(/^#/, '')}` : '';
-  const tfit = l.kind === 'contenu' ? fitText(tt.main + (noTxt ? ' ' + noTxt : ''), fs * titleK, titleW, brandEm, 2) : { size: fs * titleK, lines: 1 };
-  // description : en dessous, environ moitié moins grande, jamais plus petite que la liste
-  const sfit = l.kind === 'contenu' && tt.sub ? fitText(tt.sub, Math.max(fs, tfit.size * 0.55), titleW, 0, 2, 0.8) : undefined;
-  const titleH = l.kind === 'standard' ? 0 : tfit.size * 1.1 * tfit.lines + 2.3 + (sfit ? sfit.size * 1.15 * sfit.lines + 0.3 : 0);
+  const ctTop = top + 0.6;
+  const headHit = hits(ctTop, ctTop + headH);
+  const fitTitle = (tw: number) => {
+    const tfit = l.kind === 'contenu' ? fitText(tt.main + (noTxt ? ' ' + noTxt : ''), fs * titleK, tw, brandEm, 2) : { size: fs * titleK, lines: 1 };
+    // description : en dessous, environ moitié moins grande, jamais plus petite que la liste
+    const sfit = l.kind === 'contenu' && tt.sub ? fitText(tt.sub, Math.max(fs, tfit.size * 0.55), tw, 0, 2, 0.8) : undefined;
+    const titleH = l.kind === 'standard' ? 0 : tfit.size * 1.1 * tfit.lines + 2.3 + (sfit ? sfit.size * 1.15 * sfit.lines + 0.3 : 0);
+    return { tfit, sfit, titleH };
+  };
+  // titre en pleine largeur si le QR est plus bas, sinon il se rétrécit à côté du QR
+  let ft = fitTitle(titleW0);
+  const titleHit = l.kind === 'contenu' && hits(ctTop + headH, ctTop + headH + ft.titleH);
+  // pictos/image à droite et QR à droite : toute la colonne se décale
+  const ctHit = !!side && l.kind !== 'standard' && qrSide === 'r' && hits(ctTop, h - foot);
+  const qrInBody = qrRes - 1.4 - (qrSide === 'r' ? sideW : 0);
+  if (titleHit && !ctHit) ft = fitTitle(titleW0 - Math.max(0, qrInBody));
+  else if (ctHit) ft = fitTitle(titleW0 - Math.max(0, qrRes - 1.4));
+  const { tfit, sfit, titleH } = ft;
   const showRow = l.kind === 'contenu' && (l.brandRow === 'on' || (l.brandRow === 'auto' && brands.length > 1));
   const rowBrandH = showRow ? fs * 1.3 + 2 : 0;
   const thH = l.checks ? 2.8 : 0;
   const listH = avail - headH - titleH - rowBrandH - thH - 0.5;
+  const listY0 = ctTop + headH + titleH, rowY0 = h - foot - rowBrandH - 0.6;
+  const listHit = !ctHit && hits(listY0, rowY0);
+  const rowHit = !ctHit && showRow && hits(rowY0, h - foot);
+  const bodyPad = (hit: boolean) => (hit ? ` style="${padQ(1.4 + (qrSide === 'r' ? sideW : 0))}"` : '');
+  const stdHit = l.kind === 'standard' && hits(ctTop, h - foot);
 
   let body = '';
   if (l.kind === 'standard') {
     const stdBrandEm = l.titleBrand ? (c.brandLogos[brandKey(l.titleBrand)] && l.watermark !== 'marque' ? 3.6 : textEm(l.titleBrand)) + 0.25 : 0;
-    const sfit = fitText(l.title, (h - top - foot) * 0.32, w * 0.9, stdBrandEm, 2, 0.6);
+    const stdPad = stdHit ? Math.max(0, qrRes - 1.4) : 0;
+    const sfit = fitText(l.title + (noTxt ? ' ' + noTxt : ''), (h - top - foot) * 0.32, Math.min(w * 0.9, w - 2 * 1.4 - 2 * stdPad), stdBrandEm, 2, 0.6);
     const bigFs = sfit.size;
-    body = `<div class="fc-std" data-zone="title" style="color:${esc(l.accent)}">
-      <div class="fc-stdt" style="font-size:${r1(bigFs)}mm">${l.titleBrand ? brandHtml(l.titleBrand, c, l.accent, '1em', lf, brandAsText) + ' ' : ''}${esc(l.title)}</div>
+    body = `<div class="fc-std" data-zone="title" style="color:${esc(l.accent)}${stdPad ? `;padding:0 ${r1(stdPad)}mm` : ''}">
+      <div class="fc-stdt" style="font-size:${r1(bigFs)}mm">${l.titleBrand ? brandHtml(l.titleBrand, c, l.accent, '1em', lf, brandAsText) + ' ' : ''}<span>${esc(l.title)}${noTxt ? ` <b class="fc-no">${esc(noTxt)}</b>` : ''}</span></div>
       ${l.pictos.length ? `<div class="fc-pictos fc-stdp">${l.pictos.map((p) => `<span style="width:${r1(bigFs * 0.9)}mm;height:${r1(bigFs * 0.9)}mm">${pictoSvg(p, l.color)}</span>`).join('')}</div>` : ''}
       ${l.image ? `<img class="fc-img" src="${esc(l.image)}" alt="" style="max-height:${r1((h - top - foot) * 0.35)}mm">` : ''}
     </div>`;
@@ -376,40 +432,72 @@ function fcInnerHtml(l0: FcLabel, c: FcCtx, w: number, h: number): string {
     const blank = l.kind === 'vierge';
     const rowH = (f: number) => f * 1.2 + 1.3;
     let cols = 1, f = fs, n = l.lines.length;
+    // largeur de la liste (moins la colonne des pictos et la place du QR)
+    const listW = w - 2 * 1.4 - 1.5 - sideW - (listHit ? Math.max(0, qrInBody) : 0) - (ctHit ? Math.max(0, qrRes - 1.4) : 0);
+    /** hauteur de la liste en tenant compte des noms qui passent sur plusieurs lignes */
+    /** côté des cases OUT/IN : suit la taille du texte */
+    const boxMm = (size: number) => Math.max(1.8, Math.min(3.6, size * 1.15));
+    /** marge haute/basse d'une ligne : se resserre quand le texte est petit */
+    const padMm = (size: number) => Math.min(0.55, size * 0.22);
+    const listHeight = (k: number, size: number) => {
+      const per = Math.ceil(n / k);
+      const colW = (listW - 6 * (k - 1)) / k - 9 - 2 - (l.checks ? 14 : 0);
+      let worst = 0;
+      for (let c0 = 0; c0 < k; c0++) {
+        let hh = 0;
+        for (const x of l.lines.slice(c0 * per, c0 * per + per)) {
+          const nl = colW > 0 ? Math.max(1, Math.ceil((textEm(x.name || ' ', false) * size) / (colW * 0.92))) : 3;
+          hh += Math.max(size * 1.2 * nl, l.checks ? boxMm(size) + 0.2 : 0) + 2 * padMm(size) + 0.2;
+        }
+        worst = Math.max(worst, hh);
+      }
+      return worst;
+    };
+    /** plus grande taille qui tient (jusqu'à 1,2 mm si vraiment nécessaire) */
+    const bestSize = (k: number) => {
+      let size = Math.min(fs, (listH / Math.max(1, Math.ceil(n / k)) - 1.3) / 1.2);
+      while (size > 1.2 && listHeight(k, size) > listH) size -= 0.05;
+      return { size: Math.max(1.2, size), fits: listHeight(k, Math.max(1.2, size)) <= listH + 0.01 };
+    };
     if (blank) n = Math.max(2, Math.floor(listH / rowH(fs)));
     else {
-      f = Math.min(fs, (listH / Math.max(1, n) - 1.3) / 1.2);
-      if ((n > 5 && !small) || (f < fs * 0.8 && n > 3 && w >= 120)) { cols = 2; f = Math.min(fs, (listH / Math.ceil(n / 2) - 1.3) / 1.2); }
-      f = Math.max(1.6, f);
+      const one = bestSize(1);
+      f = one.size;
+      if (n > 1 && (n > 5 || f < fs * 0.8 || !one.fits)) {
+        const two = bestSize(2);
+        // 2 colonnes si c'est plus lisible, ou si une seule ne tient pas
+        if ((two.fits && !one.fits) || two.size > f + 0.3 || (n > 5 && !small && two.size >= f - 0.05)) { cols = 2; f = two.size; }
+      }
     }
     const total = l.lines.reduce((a, x) => a + (x.qty || 0), 0);
-    const box = l.checks ? `<td class="fc-b"><i style="border-color:${esc(l.color)}"></i></td><td class="fc-b"><i style="border-color:${esc(l.color)}"></i></td>` : '';
+    const bx = r1(boxMm(f));
+    const box = l.checks ? `<td class="fc-b"><i style="border-color:${esc(l.color)};width:${bx}mm;height:${bx}mm"></i></td><td class="fc-b"><i style="border-color:${esc(l.color)};width:${bx}mm;height:${bx}mm"></i></td>` : '';
     const rows = blank
       ? Array.from({ length: n }, () => `<tr><td class="fc-q fc-blank">×</td><td class="fc-n fc-blank"></td>${box}</tr>`)
       : l.lines.map((x) => `<tr><td class="fc-q">${esc(x.qty)} ×</td><td class="fc-n">${esc(x.name)}</td>${box}</tr>`);
     const per = Math.ceil(rows.length / cols);
     const th = l.checks ? `<tr><th></th><th></th><th>OUT</th><th>IN</th></tr>` : '';
-    const tables = Array.from({ length: cols }, (_, i) => `<table class="fc-qt" style="font-size:${r1(f)}mm">${th}${rows.slice(i * per, i * per + per).join('')}</table>`).join('');
+    const tables = Array.from({ length: cols }, (_, i) => `<table class="fc-qt" style="font-size:${r1(f)}mm;--fc-p:${r1(padMm(f))}mm">${th}${rows.slice(i * per, i * per + per).join('')}</table>`).join('');
     const titleIn = blank
       ? `<span class="fc-blankt"></span>`
       : `${l.titleBrand ? brandHtml(l.titleBrand, c, l.accent, '1em', lf, brandAsText) : ''}<span>${esc(tt.main)}${noTxt ? ` <b class="fc-no">${esc(noTxt)}</b>` : ''}</span>`;
-    body = `<div class="fc-head"><span class="fc-t">${esc(c.captions.content)}</span>${!blank && total ? `<span class="fc-tot">${total} pièce${total > 1 ? 's' : ''}</span>` : ''}</div>
-      <div class="fc-main${tfit.lines > 1 ? ' fc-main2' : ''}${sfit ? ' fc-hassub' : ''}" data-zone="title" style="font-size:${r1(tfit.size)}mm;color:${esc(l.accent)}">${titleIn}</div>
-      ${sfit ? `<div class="fc-sub${sfit.lines > 1 ? ' fc-sub2' : ''}" data-zone="title" style="font-size:${r1(sfit.size)}mm">${esc(tt.sub)}</div>` : ''}
-      <div class="fc-tabs" data-zone="lines">${tables}</div>
-      ${showRow ? `<div class="fc-brrow" data-zone="brands" style="font-size:${r1(fs * 1.05)}mm;border-top-color:${esc(l.color)}">${brands.map((b) => brandHtml(b, c, k.muted, '1.25em', lf)).join('')}</div>` : ''}`;
+    body = `<div class="fc-head"${bodyPad(headHit)}><span class="fc-t">${esc(c.captions.content)}</span>${!blank && total ? `<span class="fc-tot">${total} pièce${total > 1 ? 's' : ''}</span>` : ''}</div>
+      <div class="fc-main${tfit.lines > 1 ? ' fc-main2' : ''}${sfit ? ' fc-hassub' : ''}" data-zone="title" style="${titleHit && !ctHit ? padQ(1.4 + (qrSide === 'r' ? sideW : 0)) + ';' : ''}font-size:${r1(tfit.size)}mm;color:${esc(l.accent)}">${titleIn}</div>
+      ${sfit ? `<div class="fc-sub${sfit.lines > 1 ? ' fc-sub2' : ''}" data-zone="title" style="${titleHit && !ctHit ? padQ(1.4 + (qrSide === 'r' ? sideW : 0)) + ';' : ''}font-size:${r1(sfit.size)}mm">${esc(tt.sub)}</div>` : ''}
+      <div class="fc-tabs" data-zone="lines"${bodyPad(listHit)}>${tables}</div>
+      ${showRow ? `<div class="fc-brrow" data-zone="brands" style="${rowHit ? padQ(1.4 + (qrSide === 'r' ? sideW : 0)) + ';' : ''}font-size:${r1(fs * 1.05)}mm;border-top-color:${esc(l.color)}">${brands.map((b) => brandHtml(b, c, k.muted, '1.25em', lf)).join('')}</div>` : ''}`;
   }
 
   return `<div class="fc" style="width:${w}mm;height:${h}mm;font-size:${r1(fs)}mm;border:${r1(Math.max(0.5, h * 0.0055))}mm solid ${esc(l.color)};background:${esc(l.bg)};color:${k.ink}">
   <div class="fc-top" style="height:${r1(top)}mm;border-bottom:${line}">
-    <div class="fc-lc" data-zone="logo" style="border-right:${line}">${logoCell}</div>
-    <div class="fc-rc">
+    <div class="fc-lc" data-zone="logo" style="border-right:${line}${topHit && qrSide === 'l' ? `;${padQ(0)}` : ''}">${logoCell}</div>
+    <div class="fc-rc"${topHit && qrSide === 'r' ? ` style="${padQ(0)}"` : ''}>
       <div class="fc-c" data-zone="client" style="border-bottom:${line}"><span class="fc-t">${esc(c.captions.client)}</span>${cellValue(l.client)}</div>
       <div class="fc-c" data-zone="location"><span class="fc-t">${esc(c.captions.location)}</span>${cellValue(l.location)}</div>
     </div>
   </div>
-  <div class="fc-ct">${wm}<div class="fc-body">${body}</div>${l.kind === 'standard' ? '' : side}</div>
-  ${foot ? `<div class="fc-ft" data-zone="footer" style="height:${r1(foot)}mm;font-size:${r1(Math.min(foot * 0.5, 2.6))}mm;border-top:${line}">${esc(footText)}</div>` : ''}
+  <div class="fc-ct"${ctHit ? ` style="${padQ(0)}"` : ''}>${wm}<div class="fc-body">${body}</div>${l.kind === 'standard' ? '' : side}</div>
+  ${foot ? `<div class="fc-ft" data-zone="footer" style="height:${r1(foot)}mm;font-size:${r1(Math.min(foot * 0.5, 2.6))}mm;border-top:${line}${footHit ? `;${padQ(0)}` : ''}">${esc(footText)}</div>` : ''}
   ${fcQrHtml(l, c)}
 </div>`;
 }
@@ -418,6 +506,14 @@ function fcInnerHtml(l0: FcLabel, c: FcCtx, w: number, h: number): string {
 export function fcQrPayload(l: Pick<FcLabel, 'qrCode' | 'qrText'>, c: Pick<FcCtx, 'qrPayload'>): string {
   if (l.qrCode) return c.qrPayload ? c.qrPayload(l.qrCode) : l.qrCode;
   return (l.qrText || '').trim();
+}
+
+/** emplacement du QR imprimé (mm, depuis le coin haut-gauche de l'étiquette), ou rien */
+export function fcQrBox(l: FcLabel, c: FcCtx, w: number, h: number) {
+  if (!l.qr?.on || !fcQrPayload(l, c)) return undefined;
+  const q = fcQrClamp(l.qr, l.size);
+  const x0 = (q.x / 100) * w, y0 = (q.y / 100) * h;
+  return { x0, y0, x1: x0 + q.size, y1: y0 + q.size };
 }
 
 function fcQrHtml(l: FcLabel, c: FcCtx): string {
@@ -442,16 +538,16 @@ export const FC_CSS = `.fc{position:relative;box-sizing:border-box;display:flex;
 .fc-ct{position:relative;flex:1;min-height:0;display:flex;padding:.6mm 1.4mm}
 .fc-body{position:relative;z-index:1;flex:1;min-width:0;display:flex;flex-direction:column}
 .fc-wm{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);max-width:75%;max-height:80%;object-fit:contain;z-index:0;pointer-events:none}
-.fc-head{display:flex;justify-content:space-between;align-items:baseline}.fc-tot{font-weight:700;opacity:.75;font-size:.9em}
-.fc-main{display:flex;align-items:baseline;gap:.35em;font-weight:900;font-family:Arial,Helvetica,sans-serif;letter-spacing:-.01em;margin:1.2mm 0 1mm 1.5mm;line-height:1.05;white-space:nowrap;overflow:hidden}
+.fc-head{flex:none;display:flex;justify-content:space-between;align-items:baseline}.fc-tot{font-weight:700;opacity:.75;font-size:.9em}
+.fc-main{flex:none;display:flex;align-items:baseline;gap:.35em;font-weight:900;font-family:Arial,Helvetica,sans-serif;letter-spacing:-.01em;margin:1.2mm 0 1mm 1.5mm;line-height:1.05;white-space:nowrap;overflow:hidden}
 .fc-main span{overflow:hidden}.fc-main img.fc-bl{align-self:center;flex:none}
-.fc-no{white-space:nowrap}.fc-main.fc-hassub{margin-bottom:.2mm}.fc-sub{margin:0 0 1mm 1.5mm;font-weight:400;line-height:1.15;white-space:nowrap;overflow:hidden;opacity:.85}.fc-sub2{white-space:normal;overflow-wrap:anywhere}
+.fc-no{white-space:nowrap}.fc-main.fc-hassub{margin-bottom:.2mm}.fc-sub{flex:none;margin:0 0 1mm 1.5mm;font-weight:400;line-height:1.15;white-space:nowrap;overflow:hidden;opacity:.85}.fc-sub2{white-space:normal;overflow-wrap:anywhere}
 .fc-main2{white-space:normal;align-items:center;line-height:1.08}.fc-main2 span{overflow-wrap:anywhere}
 .fc-blankt{flex:1;border-bottom:.25mm dotted rgba(128,128,128,.9);height:1em}
 .fc-tabs{display:flex;gap:6mm;margin-left:1.5mm;min-height:0;overflow:hidden}
 .fc-qt{border-collapse:collapse;flex:1;align-self:flex-start}
 .fc-qt th{font:700 2.1mm Arial,sans-serif;letter-spacing:.06em;opacity:.75;width:7mm;padding:0 0 .4mm}.fc-qt th:first-child,.fc-qt th:nth-child(2){width:auto}
-.fc-qt td{padding:.55mm 0;border-bottom:.2mm solid rgba(128,128,128,.4);line-height:1.2}
+.fc-qt td{padding:var(--fc-p,.55mm) 0;border-bottom:.2mm solid rgba(128,128,128,.4);line-height:1.2}
 .fc-q{font-weight:700;text-align:right;padding-right:2mm!important;width:9mm;white-space:nowrap}.fc-n{padding-right:2mm!important;overflow-wrap:anywhere}
 .fc-blank{border-bottom:.2mm dotted rgba(128,128,128,.9)!important;color:rgba(128,128,128,.9);height:1.2em}
 .fc-b{width:7mm}.fc-b i{display:block;width:3.6mm;height:3.6mm;border:.3mm solid #000;border-radius:.5mm;margin:auto}

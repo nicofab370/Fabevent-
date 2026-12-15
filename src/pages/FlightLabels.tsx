@@ -9,7 +9,7 @@ import { autoFetchLogos, saveFc } from '../components/FcSettingsPanel';
 import type { Equipment } from '../types';
 import { FcLabelEditor, FcPagePreview, FcPreview, FcStyles } from '../components/FcLabelEditor';
 import {
-  FC_KINDS, FC_SIZES, brandKey, fcBrands, fcCtx, fcCode, fcLabelFrom, fcLinesFrom, fcPrintHtml, newFcLabelWith, packFc,
+  FC_KINDS, FC_SIZES, brandKey, fcBrands, fcCtx, fcCode, fcLabelFrom, fcLinesFrom, fcPrintHtml, fcResize, newFcLabelWith, packFc,
   type FcKind, type FcLabel,
 } from '../flightLabels';
 
@@ -192,6 +192,7 @@ export default function FlightLabels() {
       {editing && (
         <FcLabelEditor initial={editing.l} ctx={ctx} brands={brands} onClose={() => setEditing(null)} onSave={(l) => void saveLabel(l)}
           units={unitsOf(editing.l.equipmentId)}
+          resize={(l, size) => fcResize(fc, l, size)}
           onSaveAll={editing.isNew ? async (list) => { await setQueue((q) => [...q, ...list]); setEditing(null); } : undefined}
           onReload={reload}
           onDelete={editing.isNew ? undefined : async () => { await setQueue((list) => list.filter((x) => x.id !== editing.l.id)); setEditing(null); }} />

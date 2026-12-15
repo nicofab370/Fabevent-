@@ -8,7 +8,7 @@ import { resizeImage } from '../image';
 import { fetchBrandLogo, logoFromBlob, searchBrandLogos, type LogoCandidate } from '../brandLogos';
 import { FcPreview, FcStyles } from './FcLabelEditor';
 import {
-  FC_SIZES, brandKey, fcBrands, fcCtx, fcDefaults, fcQrAt, newFcLabel,
+  FC_SIZES, brandKey, fcBrands, fcCtx, fcDefaults, fcDims, fcHasSizeTemplate, fcQrAt, newFcLabel,
   type FcCtx, type FcDefaults as FcDefaultValues, type FcLabel, type FcSettings, type FcSize, type FcWatermark,
 } from '../flightLabels';
 
@@ -35,7 +35,8 @@ export async function autoFetchLogos(brands: string[], force = false) {
     if (cur[k]) continue;
     try {
       const [c] = await searchBrandLogos(b, 1);
-      if (!c) { missed.push(b); continue; }
+      // automatiquement : seulement le logo officiel ou un fichier nommé « logo » (sinon on laisse choisir)
+      if (!c || !(c.official || /logo|wordmark|signet/i.test(c.title))) { missed.push(b); continue; }
       const { src } = await fetchBrandLogo(c);
       await saveFc((f) => ({ ...f, brandLogos: { ...f.brandLogos, [k]: f.brandLogos?.[k] || src } }));
       found.push(b);
@@ -151,7 +152,7 @@ export function FcSettingsPanel() {
             </div>
             {cands?.brand === name && (
               cands.list.length
-                ? <div className="fc-cands">{cands.list.map((c) => <button key={c.url} className="fc-cand" title={c.title} aria-label={`Choisir ${c.title}`} onClick={() => void pick(name, c)}><img src={c.thumb} alt={c.title} loading="lazy" /></button>)}
+                ? <div className="fc-cands">{cands.list.map((c) => <button key={c.url} className="fc-cand" title={c.title} aria-label={`Choisir ${c.title}`} onClick={() => void pick(name, c)}><img src={c.thumb} alt={c.title} loading="lazy" />{c.official && <span className="fc-off">officiel</span>}</button>)}
                   <button className="ghost small" onClick={() => setCands(null)}>Fermer</button></div>
                 : <small className="muted">{cands.error || 'Aucun logo trouvé sur Wikimedia : importe-le depuis un fichier.'}</small>
             )}
@@ -190,8 +191,20 @@ export function FcSettingsPanel() {
 
 /** Réglages appliqués à chaque nouvelle étiquette (modifiables ensuite étiquette par étiquette). */
 function FcDefaults({ fc, ctx }: { fc: FcSettings; ctx: FcCtx }) {
-  const d = fcDefaults(fc);
-  const set = (p: Partial<FcDefaultValues>) => void saveFc((f) => ({ ...f, defaults: { ...fcDefaults(f), ...p } }));
+  /** '' = modèle commun, sinon le modèle d'une taille */
+  const [tab, setTab] = useState<FcSize | ''>('');
+  const d = tab ? fcDefaults(fc, tab) : fcDefaults(fc);
+  const own = tab ? fc.bySize?.[tab] || {} : {};
+  const set = (p: Partial<FcDefaultValues>) => void saveFc((f) => {
+    if (!tab) return { ...f, defaults: { ...fcDefaults(f), ...p } };
+    // modèle de taille : on ne garde que ce qui diffère du modèle commun
+    const common = fcDefaults({ ...f, bySize: undefined }, tab);
+    const next: Record<string, unknown> = { ...(f.bySize?.[tab] || {}), ...p };
+    for (const k of Object.keys(p)) if (JSON.stringify(next[k]) === JSON.stringify(common[k as keyof FcDefaultValues])) delete next[k];
+    return { ...f, bySize: { ...f.bySize, [tab]: next } };
+  });
+  const resetSize = () => void saveFc((f) => { const b = { ...f.bySize }; if (tab) delete b[tab]; return { ...f, bySize: b }; });
+  const mark = (k: keyof FcDefaultValues) => (tab && k in own ? ' ●' : '');
   const sample: FcLabel = {
     ...newFcLabel('contenu', 'exemple'), ...d, title: 'L13', titleBrand: 'Lenovo', client: 'Festival (exemple)', location: 'Scène B', qrCode: 'F-I-0001',
     lines: [{ qty: 1, name: 'Lenovo L13', brand: 'Lenovo' }, { qty: 1, name: 'Alim USB C 65 W', brand: 'Lenovo' }, { qty: 1, name: 'Dock USB C', brand: 'Lenovo' }, { qty: 1, name: 'Câble HDMI 2 m' }],
@@ -199,28 +212,45 @@ function FcDefaults({ fc, ctx }: { fc: FcSettings; ctx: FcCtx }) {
   return (
     <div className="card">
       <h2>Nouvelles étiquettes</h2>
-      <p className="muted" style={{ marginTop: 0 }}>Réglages repris par chaque nouvelle étiquette ; chacune reste modifiable dans la file d'impression.</p>
+      <p className="muted" style={{ marginTop: 0 }}>Réglages repris par chaque nouvelle étiquette ; chacune reste modifiable dans la file d'impression. Chaque taille peut avoir son propre modèle.</p>
+      <div className="fc-size-tabs" role="tablist" aria-label="Modèle">
+        <button role="tab" aria-selected={!tab} className={!tab ? 'chip on' : 'chip'} onClick={() => setTab('')}>Commun</button>
+        {FC_SIZES.map((x) => (
+          <button key={x.id} role="tab" aria-selected={tab === x.id} className={tab === x.id ? 'chip on' : 'chip'} onClick={() => setTab(x.id)}>
+            {x.w}×{x.h}{fcHasSizeTemplate(fc, x.id) ? ' ●' : ''}
+          </button>
+        ))}
+      </div>
+      {tab && (
+        <p className="muted small" style={{ margin: '4px 0 8px' }}>
+          {fcHasSizeTemplate(fc, tab)
+            ? <>Modèle propre au {tab.replace('x', ' × ')} mm (● = différent du modèle commun). <button className="ghost small" onClick={resetSize}>Revenir au modèle commun</button></>
+            : <>Le {tab.replace('x', ' × ')} mm suit le modèle commun : un réglage changé ici ne vaudra que pour cette taille.</>}
+        </p>
+      )}
       <div className="fc-defaults">
         <div className="fc-def-prev"><FcPreview label={sample} ctx={ctx} max={420} /></div>
         <div className="form">
-          <Field label="Taille">
-            <select value={d.size} onChange={(e) => set({ size: e.target.value as FcSize })}>
-              {FC_SIZES.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
-            </select>
-          </Field>
-          <Field label="Mon logo">
+          {!tab && (
+            <Field label="Taille par défaut">
+              <select value={d.size} onChange={(e) => set({ size: e.target.value as FcSize })}>
+                {FC_SIZES.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
+              </select>
+            </Field>
+          )}
+          <Field label={'Mon logo' + mark('logoId')}>
             <select value={d.logoId || ''} onChange={(e) => set({ logoId: e.target.value || undefined })}>
               <option value="">{ctx.logos[0] ? `${ctx.logos[0].name} (par défaut)` : ctx.companyLogo ? 'Logo de la société' : 'Nom de la société'}</option>
               {ctx.logos.slice(1).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
               <option value="none">Aucun logo</option>
             </select>
           </Field>
-          <Field label="Bande des logos de marques">
+          <Field label={'Bande des logos de marques' + mark('brandRow')}>
             <select value={d.brandRow} onChange={(e) => set({ brandRow: e.target.value as FcLabel['brandRow'] })}>
               <option value="auto">Auto : si plusieurs marques</option><option value="on">Toujours</option><option value="off">Jamais</option>
             </select>
           </Field>
-          <Field label="Filigrane">
+          <Field label={'Filigrane' + mark('watermark')}>
             <select value={d.watermark} onChange={(e) => set({ watermark: e.target.value as FcWatermark })}>
               <option value="none">Aucun</option><option value="logo">Mon logo</option><option value="marque">Logo de la marque du contenu</option>
             </select>
@@ -231,14 +261,20 @@ function FcDefaults({ fc, ctx }: { fc: FcSettings; ctx: FcCtx }) {
             </Field>
           )}
           <div className="fc-colors">
-            <label>Cadre <input type="color" value={d.color} onChange={(e) => set({ color: e.target.value })} /></label>
-            <label>Titre <input type="color" value={d.accent} onChange={(e) => set({ accent: e.target.value })} /></label>
-            <label>Fond <input type="color" value={d.bg} onChange={(e) => set({ bg: e.target.value })} /></label>
+            <label>Cadre{mark('color')} <input type="color" value={d.color} onChange={(e) => set({ color: e.target.value })} /></label>
+            <label>Titre{mark('accent')} <input type="color" value={d.accent} onChange={(e) => set({ accent: e.target.value })} /></label>
+            <label>Fond{mark('bg')} <input type="color" value={d.bg} onChange={(e) => set({ bg: e.target.value })} /></label>
             <button className="ghost small" onClick={() => set({ color: '#000000', accent: '#000000', bg: '#ffffff' })}>Noir et blanc</button>
           </div>
-          <label className="check-row"><input type="checkbox" checked={d.checks} onChange={(e) => set({ checks: e.target.checked })} /> Cases OUT / IN</label>
-          <label className="check-row"><input type="checkbox" checked={d.footer !== ''} onChange={(e) => set({ footer: e.target.checked ? undefined : '' })} /> Pied de page</label>
-          <label className="check-row"><input type="checkbox" checked={!!d.qr?.on} onChange={(e) => set({ qr: e.target.checked ? fcQrAt(d.size, 'bas-droite') : undefined })} /> QR code de l'article ou du kit (en bas à droite, déplaçable sur chaque étiquette)</label>
+          <label className="check-row"><input type="checkbox" checked={d.checks} onChange={(e) => set({ checks: e.target.checked })} /> Cases OUT / IN{mark('checks')}</label>
+          <label className="check-row"><input type="checkbox" checked={d.footer !== ''} onChange={(e) => set({ footer: e.target.checked ? undefined : '' })} /> Pied de page{mark('footer')}</label>
+          <label className="check-row"><input type="checkbox" checked={!!d.qr?.on} onChange={(e) => set({ qr: e.target.checked ? fcQrAt(tab || d.size, 'bas-droite') : undefined })} /> QR code de l'article ou du kit (en bas à droite, déplaçable sur chaque étiquette){mark('qr')}</label>
+          {d.qr?.on && tab && (
+            <Field label={`Taille du QR (${Math.round(d.qr.size)} mm)`}>
+              <input type="range" min={10} max={Math.min(60, Math.round(Math.min(...fcDims(tab)) - 4))} value={Math.round(d.qr.size)} aria-label="Taille du QR code"
+                onChange={(e) => set({ qr: fcQrAt(tab, 'bas-droite', Number(e.target.value)) })} />
+            </Field>
+          )}
         </div>
       </div>
     </div>

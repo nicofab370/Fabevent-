@@ -1798,6 +1798,8 @@ label.btn.disabled { opacity: .5; pointer-events: none; }
 .fc-cands { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 4px; width: 100%; }
 .fc-cand { background: #fff; border: 1px solid var(--border); padding: 6px; width: 120px; height: 64px; justify-content: center; }
 .fc-cand img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.fc-cand { position: relative; }
+.fc-off { position: absolute; left: 2px; bottom: 2px; font-size: 10px; line-height: 1; padding: 2px 4px; border-radius: 4px; background: #1b7f3b; color: #fff; }
 .fc-brand-row { display: flex; flex-direction: column; gap: 4px; border-bottom: 1px solid var(--border); padding-bottom: 6px; }
 .fc-defaults { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
 .fc-def-prev .fc { box-shadow: 0 1px 4px rgba(0,0,0,.18); }
@@ -1807,3 +1809,5 @@ label.btn.disabled { opacity: .5; pointer-events: none; }
 .fc-kits .chip { background: var(--soft); color: var(--text); border: 1px solid var(--border); font-weight: 500; font-size: 13px; padding: 4px 10px; border-radius: 999px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fc-kits { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 8px; }
 .fc-kits .chip { background: var(--soft); color: var(--text); border: 1px solid var(--border); font-weight: 500; font-size: 13px; padding: 4px 10px; border-radius: 999px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fc-unit { display: flex; gap: 6px; } .fc-unit input { width: 5.5em; flex: none; } .fc-unit select { flex: 1; min-width: 0; }
+.fc-size-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 8px; }
