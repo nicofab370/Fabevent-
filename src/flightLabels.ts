@@ -133,8 +133,20 @@ export function fcDefaults(f: FcSettings = {}, size?: FcSize): FcDefaults {
   return {
     size: d.size || n.size, logoId: d.logoId, color: d.color || n.color, accent: d.accent || n.accent, bg: d.bg || n.bg,
     checks: d.checks ?? n.checks, brandRow: d.brandRow || n.brandRow, watermark: d.watermark && d.watermark !== 'image' ? d.watermark : 'none',
-    wmOpacity: d.wmOpacity ?? n.wmOpacity, footer: d.footer, qr: d.qr && fcQrClamp(d.qr, d.size || n.size),
+    wmOpacity: d.wmOpacity ?? n.wmOpacity, footer: d.footer, qr: d.qr && fcQrClamp(qrFor(f, d.qr, own?.qr === undefined, d.size || n.size), d.size || n.size),
   };
+}
+
+/**
+ * QR du modèle commun : réglé sur la taille par défaut, il garde la même proportion
+ * sur les autres tailles (un QR de 25 mm sur une 177 × 127 fait environ 12 mm sur une 108 × 60).
+ */
+function qrFor(f: FcSettings, q: FcQr, common: boolean, size: FcSize): FcQr {
+  if (!common) return q;
+  const ref = f.defaults?.size || '177x127';
+  if (ref === size) return q;
+  const k = Math.min(...fcDims(size)) / Math.min(...fcDims(ref));
+  return { ...q, size: Math.max(10, Math.round(q.size * k)) };
 }
 
 /** la taille a-t-elle son propre modèle ? */
@@ -153,6 +165,8 @@ export function fcResize(f: FcSettings | undefined, l: FcLabel, size: FcSize): F
     if (d[k] === undefined) delete (out as unknown as Record<string, unknown>)[k];
     else (out as unknown as Record<string, unknown>)[k] = d[k];
   }
+  // QR à la taille du modèle commun : il suit la proportion de la nouvelle taille
+  if (!keys.has('qr') && l.qr && d.qr && fcDefaults(f, l.size).qr?.size === l.qr.size) out.qr = { ...l.qr, size: d.qr.size };
   if (out.qr) out.qr = fcQrClamp(out.qr, size);
   return out;
 }
@@ -523,8 +537,10 @@ function fcQrHtml(l: FcLabel, c: FcCtx): string {
   const q = fcQrClamp(l.qr, l.size);
   let svg = '';
   try { svg = qrSvg(text, 100, 0); } catch { return ''; }
-  // fond blanc et marge blanche : lisible au scanner sur toutes les couleurs de fond
-  return `<div class="fc-qr" data-zone="qr" style="left:${q.x}%;top:${q.y}%;width:${q.size}mm;height:${q.size}mm;padding:${r1(q.size * 0.06)}mm">${svg.replace(/width="100" height="100"/, 'width="100%" height="100%"')}</div>`;
+  // sur fond clair : sans fond (le filigrane reste visible, la marge autour reste vide) ;
+  // sur fond foncé ou coloré : fond blanc, sinon illisible au scanner
+  const light = !l.bg || hexContrast(l.bg, '#000000') >= 12;
+  return `<div class="fc-qr" data-zone="qr" style="background:${light ? 'transparent' : '#fff'};left:${q.x}%;top:${q.y}%;width:${q.size}mm;height:${q.size}mm;padding:${r1(q.size * 0.06)}mm">${svg.replace(/width="100" height="100"/, 'width="100%" height="100%"')}</div>`;
 }
 
 export const FC_CSS = `.fc{position:relative;box-sizing:border-box;display:flex;flex-direction:column;overflow:hidden;color:#000;font-family:Calibri,Carlito,Arial,Helvetica,sans-serif;line-height:1.15;text-align:left}

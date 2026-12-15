@@ -237,12 +237,13 @@ describe('recherche des logos de marque', () => {
       calls.push(u);
       const q = new URL(u).searchParams;
       let body: unknown = {};
-      if (q.get('action') === 'wbsearchentities') body = { search: [{ id: 'Q1' }, { id: 'Q2' }] };
+      if (q.get('action') === 'wbsearchentities') body = { search: q.get('search') === 'Robe Lighting' ? [{ id: 'Q1' }, { id: 'Q2' }] : [] };
       else if (q.get('action') === 'wbgetentities') body = { entities: { Q1: {}, Q2: { claims: { P154: [{ mainsnak: { datavalue: { value: 'Robe Lighting logo 2020.svg' } } }] } } } };
       else if (q.get('titles')) body = { query: { pages: { a: page('File:Robe Lighting logo 2020.svg', 0) } } };
       else if (q.get('gsrsearch')?.startsWith('intitle:')) body = { query: { pages: {
         b: page('File:Robe lighting.svg', 1), c: page('File:Photo robe rouge.jpg', 2, 'image/jpeg'), d: page('File:Robe Lighting logo 2020.svg', 3), e: page('File:Autre.svg', 4),
       } } };
+      else if (q.get('gsrsearch') === 'Eurolite logo' || q.get('gsrsearch') === 'intitle:"Eurolite"') body = { query: { pages: { j: page('File:Logo Eurolite.jpg', 1, 'image/jpeg') } } };
       else body = { query: { pages: {} } };
       return new Response(JSON.stringify(body), { status: 200 });
     };
@@ -253,6 +254,8 @@ describe('recherche des logos de marque', () => {
       expect(r[0]).toMatchObject({ title: 'Robe Lighting logo 2020', official: true });
       expect(r.map((c) => c.title)).toEqual(['Robe Lighting logo 2020', 'Robe lighting']);
       expect(calls.some((c) => c.includes('intitle'))).toBe(true);
+      // logo en JPG (Eurolite) : trouvé aussi
+      expect((await searchBrandLogos('Eurolite', 6)).map((c) => c.title)).toEqual(['Logo Eurolite']);
     } finally { globalThis.fetch = old; }
   });
 });
@@ -272,5 +275,21 @@ describe('modèle par taille', () => {
     expect(fcResize(f, small, '177x127')).toMatchObject({ checks: true, color: '#000000', accent: '#123456' });
     expect(fcHasSizeTemplate(f, '108x60')).toBe(true);
     expect(fcHasSizeTemplate(f, '130x85')).toBe(false);
+  });
+});
+
+describe('QR du modèle commun proportionnel', () => {
+  it('garde la même part de l\'étiquette sur chaque taille', async () => {
+    const { fcDefaults, fcResize, newFcLabelWith } = await import('../../src/flightLabels');
+    const f = { defaults: { size: '177x127' as const, qr: { on: true, x: 80, y: 70, size: 26 } } };
+    expect(fcDefaults(f).qr!.size).toBe(26);
+    expect(fcDefaults(f, '108x60').qr!.size).toBe(12);
+    expect(fcDefaults(f, '210x150').qr!.size).toBe(31);
+    // un modèle de taille garde sa propre taille de QR
+    expect(fcDefaults({ ...f, bySize: { '108x60': { qr: { on: true, x: 70, y: 60, size: 18 } } } }, '108x60').qr!.size).toBe(18);
+    const l = newFcLabelWith(f, 'contenu', 'a');
+    expect(fcResize(f, l, '108x60').qr!.size).toBe(12);
+    // QR agrandi à la main : gardé
+    expect(fcResize(f, { ...l, qr: { ...l.qr!, size: 30 } }, '210x150').qr!.size).toBe(30);
   });
 });
