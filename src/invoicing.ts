@@ -50,7 +50,7 @@ const addDays = (iso: string, n: number) => {
  * Il passe « à facturer » quelques jours avant son échéance, « en retard » une fois la date dépassée.
  */
 export function invoiceSchedule(
-  p: Pick<Project, 'start' | 'end' | 'status' | 'confirmedAt'> & { createdAt?: string }, moments: InvoiceMoment[], totalHT: number, invoicedHT: number,
+  p: Pick<Project, 'start' | 'end' | 'status' | 'confirmedAt'> & { createdAt?: string; externalInvoiced?: boolean }, moments: InvoiceMoment[], totalHT: number, invoicedHT: number,
   today = new Date().toISOString().slice(0, 10), horizonDays = 14,
 ): ScheduleRow[] {
   const confirmed = CONFIRMED.includes(p.status);
@@ -65,7 +65,8 @@ export function invoiceSchedule(
       ? (confirmed ? (p.confirmedAt || p.createdAt || p.start).slice(0, 10) : '')
       : m.trigger === 'avant' ? addDays(p.start, -(m.days || 0)) : addDays(p.end, m.days || 0);
     let state: MomentState;
-    if (invoicedHT >= cumulativeHT - 0.01 && totalHT > 0) state = 'facture';
+    // facturé en dehors de FabEvent (ex. dans Rentman) : tout est considéré comme facturé
+    if (p.externalInvoiced || (invoicedHT >= cumulativeHT - 0.01 && totalHT > 0)) state = 'facture';
     else if (!confirmed || !due) state = 'a_venir';
     else if (due < today) state = 'en_retard';
     else if (due <= addDays(today, horizonDays)) state = 'a_facturer';
@@ -116,6 +117,8 @@ interface BillingRow {
   /** évènement terminé (date de fin passée) et pas annulé */
   past: boolean;
   free: boolean;
+  /** facturé en dehors de FabEvent (ex. dans Rentman) : plus rien à facturer */
+  external: boolean;
 }
 
 /**
@@ -130,15 +133,31 @@ export function billingRecap(projects: Project[], docs: Doc[], totals: Map<strin
       const pDocs = docs.filter((d) => d.projectId === p.id);
       const total = totals.get(p.id) || 0;
       const invoiced = invoicedTotal(pDocs);
-      const reste = round2(total - invoiced);
+      const external = !!p.externalInvoiced;
+      const reste = external ? 0 : round2(total - invoiced);
       const past = !!p.end && p.end.slice(0, 10) < today && p.status !== 'annule';
-      return { project: p, client: p.clientId ? cMap.get(p.clientId) : undefined, total, invoiced, reste, past, free: !!p.free };
+      return { project: p, client: p.clientId ? cMap.get(p.clientId) : undefined, total, invoiced, reste, past, free: !!p.free, external };
     })
     .filter((r) => r.free || r.total > 0.005 || r.invoiced > 0.005 || r.reste > 0.005)
     .sort((a, b) => {
       const rank = (r: BillingRow) => (r.past && r.reste > 0.005 && !r.free ? 0 : r.reste > 0.005 && !r.free ? 1 : 2);
       return rank(a) - rank(b) || (a.project.end || '').localeCompare(b.project.end || '');
     });
+}
+
+/** Projet venu de Rentman : import complet (identifiants « rm-… ») ou import CSV (montants Rentman dans les notes). */
+export const isRentmanProject = (p: Pick<Project, 'id' | 'notes'>) =>
+  p.id.startsWith('rm-') || /Prix Rentman \(HT\)|Déjà facturé dans Rentman/.test(p.notes || '');
+
+/**
+ * Projets importés de Rentman affichés « à facturer » alors qu'ils ont été facturés dans Rentman :
+ * le total recalculé dans FabEvent diffère des factures reprises, ou la facture n'a pas été reprise.
+ * `suggested` : évènement terminé (à cocher d'office).
+ */
+export function rentmanBillingFixes(rows: BillingRow[]) {
+  return rows
+    .filter((r) => isRentmanProject(r.project) && !r.free && !r.external && r.reste > 0.005 && r.project.status !== 'annule')
+    .map((r) => ({ ...r, suggested: r.past }));
 }
 
 /** Projets confirmés avec un moment de facturation en attente (pour « À facturer »). */

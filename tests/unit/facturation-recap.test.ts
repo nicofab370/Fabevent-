@@ -64,3 +64,35 @@ describe('récap de facturation par projet (billingRecap)', () => {
     expect(rows.map((r) => r.project.id)).toEqual(['past', 'part', 'done']);
   });
 });
+
+describe('projets importés de Rentman déjà facturés là-bas', () => {
+  it('repère les projets Rentman « à facturer » et coche d’office ceux qui sont terminés', async () => {
+    const { rentmanBillingFixes, isRentmanProject } = await import('../../src/invoicing');
+    const ps = [
+      project({ id: 'rm-1', number: 'R1', end: '2026-10-01T18:00' }), // terminé, rien de facturé
+      project({ id: 'rm-2', number: 'R2', start: '2026-12-20T08:00', end: '2026-12-21T18:00' }), // à venir
+      project({ id: 'x3', number: 'R3', end: '2026-10-01T18:00', notes: 'Prix Rentman (HT) : 1200 €' }), // import CSV
+      project({ id: 'rm-4', number: 'R4', end: '2026-10-01T18:00', status: 'annule' }),
+      project({ id: 'p5', number: 'P5', end: '2026-10-01T18:00' }), // pas Rentman
+      project({ id: 'rm-6', number: 'R6', end: '2026-10-01T18:00', externalInvoiced: true }),
+    ];
+    expect(isRentmanProject(ps[2])).toBe(true);
+    expect(isRentmanProject(ps[4])).toBe(false);
+    const totals = new Map(ps.map((p) => [p.id, 1000]));
+    const rows = billingRecap(ps, [doc('rm-1', 'facture', 800)], totals, [], TODAY);
+    const fixes = rentmanBillingFixes(rows);
+    expect(fixes.map((f) => [f.project.id, f.suggested])).toEqual([['rm-1', true], ['x3', true], ['rm-2', false]].sort((a, b) => (rows.findIndex((r) => r.project.id === a[0]) - rows.findIndex((r) => r.project.id === b[0]))));
+    // marqué facturé hors FabEvent : plus rien à facturer
+    const r6 = rows.find((r) => r.project.id === 'rm-6')!;
+    expect(r6.external).toBe(true);
+    expect(r6.reste).toBe(0);
+  });
+
+  it('l’échéancier d’un projet facturé hors FabEvent est entièrement « Facturé »', async () => {
+    const { invoiceSchedule } = await import('../../src/invoicing');
+    const m = [{ id: 'a', name: 'Acompte', percent: 30, trigger: 'accord' as const }, { id: 'b', name: 'Solde', percent: 70, trigger: 'apres' as const }];
+    const p = project({ end: '2026-10-01T18:00', externalInvoiced: true });
+    expect(invoiceSchedule(p, m as never, 1000, 0, TODAY).map((r) => r.state)).toEqual(['facture', 'facture']);
+    expect(invoiceSchedule({ ...p, externalInvoiced: undefined }, m as never, 1000, 0, TODAY).map((r) => r.state)).not.toContain('facture');
+  });
+});

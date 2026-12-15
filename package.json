@@ -1,7 +1,7 @@
 {
   "name": "fabevent",
   "private": true,
-  "version": "110",
+  "version": "111",
   "type": "module",
   "scripts": {
     "dev": "vite",
