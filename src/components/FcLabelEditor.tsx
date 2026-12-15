@@ -29,7 +29,7 @@ function useWidth<T extends HTMLElement>(): [React.RefObject<T | null>, number] 
 }
 
 /** Aperçu réduit d'un contenu mesuré en mm, ajusté à la largeur disponible (max = taille réelle). */
-function Scaled({ wMm, hMm, html, max, onZone, onQrDrag }: { wMm: number; hMm: number; html: string; max?: number; onZone?: (z: string) => void; onQrDrag?: (x: number, y: number) => void }) {
+function Scaled({ wMm, hMm, html, max, onZone, onQrDrag, onQrDrop }: { wMm: number; hMm: number; html: string; max?: number; onZone?: (z: string) => void; onQrDrag?: (x: number, y: number) => void; onQrDrop?: () => void }) {
   const [ref, avail] = useWidth<HTMLDivElement>();
   const k = avail ? Math.min(1, Math.min(avail, max || avail) / (wMm * PX_PER_MM)) : 0;
   // glisser le QR code : position du coin haut-gauche en % du cadre
@@ -56,7 +56,7 @@ function Scaled({ wMm, hMm, html, max, onZone, onQrDrag }: { wMm: number; hMm: n
           g.moved = true;
           onQrDrag(((e.clientX - g.dx - r.left) / r.width) * 100, ((e.clientY - g.dy - r.top) / r.height) * 100);
         } : undefined}
-        onPointerUp={onQrDrag ? () => { moved.current = !!grab.current?.moved; grab.current = null; } : undefined}
+        onPointerUp={onQrDrag ? () => { moved.current = !!grab.current?.moved; grab.current = null; if (moved.current) onQrDrop?.(); } : undefined}
         onPointerCancel={onQrDrag ? () => { grab.current = null; } : undefined}
         onClick={onZone ? (e) => { if (moved.current) { moved.current = false; return; } const z = (e.target as HTMLElement).closest('[data-zone]')?.getAttribute('data-zone'); if (z) onZone(z); } : undefined}>
         {k > 0 && <div style={{ transform: `scale(${k})`, transformOrigin: '0 0', width: `${wMm}mm` }} dangerouslySetInnerHTML={{ __html: html }} />}
@@ -65,9 +65,9 @@ function Scaled({ wMm, hMm, html, max, onZone, onQrDrag }: { wMm: number; hMm: n
   );
 }
 
-export function FcPreview({ label, ctx, max, onZone, onQrDrag }: { label: FcLabel; ctx: FcCtx; max?: number; onZone?: (z: string) => void; onQrDrag?: (x: number, y: number) => void }) {
+export function FcPreview({ label, ctx, max, onZone, onQrDrag, onQrDrop }: { label: FcLabel; ctx: FcCtx; max?: number; onZone?: (z: string) => void; onQrDrag?: (x: number, y: number) => void; onQrDrop?: () => void }) {
   const [w, h] = fcDims(label.size);
-  return <Scaled wMm={w} hMm={h} html={fcLabelHtml(label, ctx)} max={max} onZone={onZone} onQrDrag={onQrDrag} />;
+  return <Scaled wMm={w} hMm={h} html={fcLabelHtml(label, ctx)} max={max} onZone={onZone} onQrDrag={onQrDrag} onQrDrop={onQrDrop} />;
 }
 
 export function FcPagePreview({ placed, ctx, max }: { placed: FcPlaced[]; ctx: FcCtx; max?: number }) {

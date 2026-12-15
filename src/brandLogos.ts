@@ -145,6 +145,7 @@ async function getJson<T>(url: string): Promise<T> {
 }
 
 const COMMONS = 'https://commons.wikimedia.org/w/api.php?';
+const fmt = (mime: string) => (/svg/.test(mime) ? 0 : /jpe?g/.test(mime) ? 2 : 1);
 const imgProps = { prop: 'imageinfo', iiprop: 'url|mime', iiurlwidth: '320', format: 'json', origin: '*' };
 
 /** Logo officiel déclaré sur Wikidata (propriété P154 « logo ») des fiches qui portent ce nom. */
@@ -203,10 +204,11 @@ export async function searchBrandLogos(brand: string, limit = 6): Promise<LogoCa
   }
   const seen = new Set<string>();
   const list = pages
-    .filter((p) => { const ii = p.imageinfo?.[0]; return !!ii && /svg|png|gif|webp/.test(ii.mime); })
+    .filter((p) => { const ii = p.imageinfo?.[0]; return !!ii && /svg|png|gif|webp|jpe?g/.test(ii.mime); })
     .map((p, i) => ({ p, i }))
     // logo officiel, puis « logo » dans le nom, puis le reste ; les SVG d'abord à rang égal
-    .sort((x, y) => x.p.rank - y.p.rank || Number(!/svg/.test(x.p.imageinfo![0].mime)) - Number(!/svg/.test(y.p.imageinfo![0].mime)) || x.i - y.i)
+    // à rang égal : SVG, puis PNG/GIF/WebP, puis JPG (fond blanc enlevé à l'import)
+    .sort((x, y) => x.p.rank - y.p.rank || fmt(x.p.imageinfo![0].mime) - fmt(y.p.imageinfo![0].mime) || x.i - y.i)
     .filter(({ p }) => { const u = p.imageinfo![0].url; if (seen.has(u)) return false; seen.add(u); return true; })
     .slice(0, Math.max(limit, 8))
     .map(({ p }) => ({ title: p.title.replace(/^File:/, '').replace(/\.[a-z]+$/i, ''), thumb: p.imageinfo![0].thumburl || p.imageinfo![0].url, url: p.imageinfo![0].url, official: p.rank === 0 }));

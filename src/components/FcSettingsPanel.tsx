@@ -8,7 +8,7 @@ import { resizeImage } from '../image';
 import { fetchBrandLogo, logoFromBlob, searchBrandLogos, type LogoCandidate } from '../brandLogos';
 import { FcPreview, FcStyles } from './FcLabelEditor';
 import {
-  FC_SIZES, brandKey, fcBrands, fcCtx, fcDefaults, fcDims, fcHasSizeTemplate, fcQrAt, newFcLabel,
+  FC_SIZES, brandKey, fcBrands, fcCtx, fcDefaults, fcDims, fcHasSizeTemplate, fcQrAt, fcQrClamp, newFcLabel,
   type FcCtx, type FcDefaults as FcDefaultValues, type FcLabel, type FcSettings, type FcSize, type FcWatermark,
 } from '../flightLabels';
 
@@ -205,8 +205,11 @@ function FcDefaults({ fc, ctx }: { fc: FcSettings; ctx: FcCtx }) {
   });
   const resetSize = () => void saveFc((f) => { const b = { ...f.bySize }; if (tab) delete b[tab]; return { ...f, bySize: b }; });
   const mark = (k: keyof FcDefaultValues) => (tab && k in own ? ' ●' : '');
+  // QR glissé dans l'aperçu : position locale pendant le geste, enregistrée au lâcher
+  const [dragQr, setDragQr] = useState<FcDefaultValues['qr']>();
+  const qrNow = dragQr || d.qr;
   const sample: FcLabel = {
-    ...newFcLabel('contenu', 'exemple'), ...d, title: 'L13', titleBrand: 'Lenovo', client: 'Festival (exemple)', location: 'Scène B', qrCode: 'F-I-0001',
+    ...newFcLabel('contenu', 'exemple'), ...d, qr: qrNow, title: 'L13', titleBrand: 'Lenovo', client: 'Festival (exemple)', location: 'Scène B', qrCode: 'F-I-0001',
     lines: [{ qty: 1, name: 'Lenovo L13', brand: 'Lenovo' }, { qty: 1, name: 'Alim USB C 65 W', brand: 'Lenovo' }, { qty: 1, name: 'Dock USB C', brand: 'Lenovo' }, { qty: 1, name: 'Câble HDMI 2 m' }],
   };
   return (
@@ -229,11 +232,14 @@ function FcDefaults({ fc, ctx }: { fc: FcSettings; ctx: FcCtx }) {
         </p>
       )}
       <div className="fc-defaults">
-        <div className="fc-def-prev"><FcPreview label={sample} ctx={ctx} max={420} /></div>
+        <div className="fc-def-prev"><FcPreview label={sample} ctx={ctx} max={420}
+          onQrDrag={qrNow?.on ? (x, y) => setDragQr(fcQrClamp({ ...qrNow, x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10 }, d.size)) : undefined}
+          onQrDrop={() => { if (dragQr) set({ qr: dragQr }); setTimeout(() => setDragQr(undefined), 400); }} />
+          {qrNow?.on && <small className="muted">Fais glisser le QR code pour le placer.</small>}</div>
         <div className="form">
           {!tab && (
             <Field label="Taille par défaut">
-              <select value={d.size} onChange={(e) => set({ size: e.target.value as FcSize })}>
+              <select value={d.size} onChange={(e) => { const size = e.target.value as FcSize; set({ size, ...(d.qr ? { qr: fcDefaults({ ...fc, bySize: undefined }, size).qr } : {}) }); }}>
                 {FC_SIZES.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
               </select>
             </Field>
@@ -269,10 +275,10 @@ function FcDefaults({ fc, ctx }: { fc: FcSettings; ctx: FcCtx }) {
           <label className="check-row"><input type="checkbox" checked={d.checks} onChange={(e) => set({ checks: e.target.checked })} /> Cases OUT / IN{mark('checks')}</label>
           <label className="check-row"><input type="checkbox" checked={d.footer !== ''} onChange={(e) => set({ footer: e.target.checked ? undefined : '' })} /> Pied de page{mark('footer')}</label>
           <label className="check-row"><input type="checkbox" checked={!!d.qr?.on} onChange={(e) => set({ qr: e.target.checked ? fcQrAt(tab || d.size, 'bas-droite') : undefined })} /> QR code de l'article ou du kit (en bas à droite, déplaçable sur chaque étiquette){mark('qr')}</label>
-          {d.qr?.on && tab && (
+          {d.qr?.on && (
             <Field label={`Taille du QR (${Math.round(d.qr.size)} mm)`}>
-              <input type="range" min={10} max={Math.min(60, Math.round(Math.min(...fcDims(tab)) - 4))} value={Math.round(d.qr.size)} aria-label="Taille du QR code"
-                onChange={(e) => set({ qr: fcQrAt(tab, 'bas-droite', Number(e.target.value)) })} />
+              <input type="range" min={10} max={Math.min(60, Math.round(Math.min(...fcDims(d.size)) - 4))} value={Math.round(d.qr.size)} aria-label="Taille du QR code"
+                onChange={(e) => set({ qr: fcQrClamp({ ...d.qr!, size: Number(e.target.value) }, d.size) })} />
             </Field>
           )}
         </div>
