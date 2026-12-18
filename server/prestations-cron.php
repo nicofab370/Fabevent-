@@ -236,13 +236,7 @@ foreach (array_keys(fe_all_bases()) as $ws) {
         $ok = false;
         if ($to !== '') {
             $r = fe_mail_text($to, '[FabEvent] ' . $subject, $text . "\n— FabEvent (rappel automatique « Mes prestations »)\n");
-            // dernière erreur d'envoi gardée pour Paramètres → Mes prestations (lue par push.php, réservée aux connectés)
-            $mailKey = 'presta_mail_error:' . $ws;
-            if ($r['ok']) { $ok = true; $stats['mails']++; $db->prepare('DELETE FROM meta WHERE k = ?')->execute([$mailKey]); }
-            else {
-                $stats['errors']++;
-                $db->prepare('INSERT OR REPLACE INTO meta (k, v) VALUES (?, ?)')->execute([$mailKey, json_encode(['at' => gmdate('c'), 'to' => $to, 'error' => mb_substr((string)($r['error'] ?? 'envoi refusé'), 0, 300)], JSON_UNESCAPED_UNICODE)]);
-            }
+            if ($r['ok']) { $ok = true; $stats['mails']++; } else $stats['errors']++;
         }
         if ($hasSubs) {
             [$sent] = fe_webpush_all($ws, $settings, ['title' => $subject, 'body' => strtok($text, "\n") ?: $subject, 'url' => $link, 'tag' => $tag]);

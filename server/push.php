@@ -34,10 +34,7 @@ if ($action === 'key') {
     // dernière exécution de la tâche planifiée (prestations-cron.php) : l'application n'envoie alors pas les rappels par mail
     $cronAt = '';
     try { $q = fe_db()->query("SELECT v FROM meta WHERE k = 'presta_cron_at'"); $cronAt = $q ? (string)($q->fetchColumn() ?: '') : ''; } catch (Throwable $e) { /* pas encore de table */ }
-    // dernier mail de rappel refusé par l'envoi du serveur (effacé au premier mail qui part)
-    $mailError = null;
-    try { $q = fe_db()->prepare('SELECT v FROM meta WHERE k = ?'); $q->execute(['presta_mail_error:' . $ws]); $v = $q->fetchColumn(); if ($v) $mailError = json_decode((string)$v, true); } catch (Throwable $e) { /* pas encore de table */ }
-    fe_json(200, ['key' => fe_vapid()['public'], 'dead' => fe_webpush_dead($ws), 'cronAt' => $cronAt, 'mailError' => $mailError]);
+    fe_json(200, ['key' => fe_vapid()['public'], 'dead' => fe_webpush_dead($ws), 'cronAt' => $cronAt]);
 }
 
 if ($action === 'test' && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
