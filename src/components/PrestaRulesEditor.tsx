@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import type { ClientPrestaRules, PrestaBilling, PrestaRateMode, PrestaTravelMode } from '../types';
-import { PRESTA_BILLING_LABELS, PRESTA_RATE_LABELS, PRESTA_TRAVEL_LABELS } from '../types';
+import type { ClientPrestaRules, PrestaBilling, PrestaParkingVat, PrestaRateMode, PrestaTravelMode } from '../types';
+import { PRESTA_BILLING_LABELS, PRESTA_PARKING_VAT_LABELS, PRESTA_RATE_LABELS, PRESTA_TRAVEL_LABELS } from '../types';
 import { DEFAULT_DAY_HOURS, DEFAULT_FREE_KM, generalRules } from '../prestations';
 import { drivingRoute } from '../geo';
 import { Field, useSettings } from './ui';
@@ -68,7 +68,7 @@ export function PrestaRulesEditor({ value, onChange, general }: { value?: Client
   const g: ClientPrestaRules = general ? {} : generalRules(settings);
   /** « · général » à côté d'un choix que le client ne fixe pas lui-même */
   const tag = (k: keyof ClientPrestaRules) => (!general && r[k] === undefined ? <span className="muted" style={{ fontWeight: 400 }}> · paramètres généraux</span> : null);
-  const own = (['rateMode', 'dayRate', 'dayHours', 'overtimeRate', 'hourlyRate', 'roundMinutes', 'travel', 'freeKm', 'perKm', 'mealAllowance', 'billing'] as const).filter((k) => r[k] !== undefined);
+  const own = (['rateMode', 'dayRate', 'dayHours', 'overtimeRate', 'hourlyRate', 'roundMinutes', 'travel', 'freeKm', 'perKm', 'mealAllowance', 'parkingVat', 'billing'] as const).filter((k) => r[k] !== undefined);
   const resetToGeneral = () => {
     const keep: ClientPrestaRules = {};
     for (const k of ['depotAddress', 'depotKm', 'agendaKeywords'] as const) if (r[k] !== undefined) (keep as Record<string, unknown>)[k] = r[k];
@@ -158,6 +158,17 @@ export function PrestaRulesEditor({ value, onChange, general }: { value?: Client
       </Field>
       </>}
       <Field label="Forfait repas par jour (€, refacturé tel quel)"><OptNum value={r.mealAllowance} onChange={(n) => set('mealAllowance', n)} placeholder={num(g.mealAllowance) || 'aucun'} /></Field>
+      <Field label={<>Parking refacturé{tag('parkingVat')}</>} full>
+        <ChoiceChips label="Parking refacturé" value={(r.parkingVat || g.parkingVat || 'sans') as PrestaParkingVat} options={PRESTA_PARKING_VAT_LABELS} onChange={(k) => set('parkingVat', k)} />
+        <span className="muted" style={{ fontWeight: 400 }}>
+          {(() => {
+            const v = r.parkingVat || g.parkingVat || 'sans';
+            if (v === 'comprise') return 'Ticket de 12,10 € : 10,00 € HT + 2,10 € de TVA (21 %), le client paie 12,10 €.';
+            if (v === 'en_plus') return 'Ticket de 12,10 € : 12,10 € HT + 2,54 € de TVA (21 %), le client paie 14,64 €.';
+            return 'Ticket de 12,10 € : refacturé 12,10 €, sans TVA.';
+          })()}
+        </span>
+      </Field>
       <Field label={<>Facturation{tag('billing')}</>} full>
         <ChoiceChips label="Facturation" value={(r.billing || g.billing || 'presta') as PrestaBilling} options={PRESTA_BILLING_LABELS} onChange={(k) => set('billing', k)} />
       </Field>

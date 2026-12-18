@@ -1495,6 +1495,9 @@ export type PrestaTravelMode = 'aucun' | 'complet' | 'franchise';
 export const PRESTA_TRAVEL_LABELS: Record<PrestaTravelMode, string> = { aucun: 'Pas de trajet facturé', complet: 'Aller-retour complet', franchise: 'Avec franchise' };
 /** Facturation : une facture par presta, ou un récapitulatif mensuel par client. */
 export type PrestaBilling = 'presta' | 'mois';
+/** Parking refacturé : sans TVA (tel quel), avec la TVA comprise dans le ticket (ticket ÷ 1,21 + 21 %), ou avec 21 % en plus du ticket. */
+export type PrestaParkingVat = 'sans' | 'comprise' | 'en_plus';
+export const PRESTA_PARKING_VAT_LABELS: Record<PrestaParkingVat, string> = { sans: 'Sans TVA', comprise: 'TVA comprise dans le ticket', en_plus: 'TVA en plus du ticket' };
 export const PRESTA_BILLING_LABELS: Record<PrestaBilling, string> = { presta: 'Une facture par prestation', mois: 'Récapitulatif mensuel' };
 export type PrestaSource = 'manuel' | 'agenda';
 export type PrestaExpenseType = 'parking' | 'repas' | 'autre';
@@ -1526,6 +1529,8 @@ export interface ClientPrestaRules {
   depotKm?: number;
   /** forfait repas par jour travaillé (montant TTC refacturé tel quel) ; absent ou 0 = aucun */
   mealAllowance?: number;
+  /** parking refacturé sans TVA (défaut), TVA comprise dans le ticket, ou TVA en plus du ticket */
+  parkingVat?: PrestaParkingVat;
   /** mots qui, dans le titre ou le lieu d'un événement d'agenda, désignent ce client (ex. « Forest National, AB ») */
   agendaKeywords?: string;
   /** une facture par presta (défaut) ou un récap mensuel */
