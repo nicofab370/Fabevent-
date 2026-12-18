@@ -208,9 +208,10 @@ Installation :
    - **Toutes les 5 minutes (recommandé)** : un service gratuit d'appel d'adresses, par exemple cron-job.org.
      Crée une tâche « toutes les 5 minutes » sur `https://fabri.live/fabevent/api/prestations-cron.php?key=TA-CLE`.
    - **Chez OVH directement** (une fois par heure au plus) : Hébergement → Tâches planifiées → Ajouter,
-     commande `www/fabevent/api/prestations-cron.php` (le dossier où est FabEvent, sans `https://` ni `?key=`),
-     langage PHP 8, fréquence toutes les heures. Lancé ainsi, le script n'a pas besoin de la clé. Les rappels
-     partent alors avec jusqu'à une heure de retard.
+     commande **`www/fabevent/api/cron-ovh.php`** (le dossier où est FabEvent, sans `https://` ni `?key=`),
+     langage PHP 8, fréquence toutes les heures. Ce fichier n'a pas besoin de la clé : OVH lance PHP comme une
+     requête web, sans pouvoir donner de clé. Il ne fait au plus qu'un passage toutes les 10 minutes, même appelé
+     depuis le web. Les rappels partent avec jusqu'à une heure de retard. Le rapport OVH doit afficher `{"ok":true,…}`.
    Test à la main : l'adresse doit répondre `{"ok":true,"bases":…,"reminders":…}` ; une mauvaise clé répond 403.
 3. Dans FabEvent : Paramètres → Mes prestations → adresse des rappels (sinon celle de Paramètres → Notifications).
 4. **Sur ton téléphone** : ouvre FabEvent, connecte-toi, puis Paramètres → Mes prestations →
