@@ -19,6 +19,8 @@ export interface PushInfo {
   dead: string[];
   /** dernière exécution de la tâche planifiée du serveur (ISO, '' si jamais) */
   cronAt: string;
+  /** dernier mail de rappel que le serveur n'a pas pu envoyer (effacé dès qu'un mail part) */
+  mailError?: { at: string; to?: string; error: string };
 }
 
 let cached: { at: number; v: PushInfo } | null = null;
@@ -33,7 +35,8 @@ export async function pushInfo(force = false): Promise<PushInfo | null> {
     if (!r.ok) return null;
     const j = await r.json();
     if (!j?.key) return null;
-    const v: PushInfo = { key: String(j.key), dead: Array.isArray(j.dead) ? j.dead.map(String) : [], cronAt: String(j.cronAt || '') };
+    const me = j.mailError && typeof j.mailError === 'object' ? { at: String(j.mailError.at || ''), to: j.mailError.to ? String(j.mailError.to) : undefined, error: String(j.mailError.error || '') } : undefined;
+    const v: PushInfo = { key: String(j.key), dead: Array.isArray(j.dead) ? j.dead.map(String) : [], cronAt: String(j.cronAt || ''), mailError: me };
     cached = { at: Date.now(), v };
     return v;
   } catch { return null; }
