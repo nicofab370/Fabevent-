@@ -32,7 +32,9 @@ ini_set('display_errors', '0');
  * est retrouvé en remontant depuis ce fichier jusqu'au dossier dont le parent contient « fabevent-prive »
  * (dossier des données), pour retrouver les mêmes bases que par le web.
  */
-$pcCli = PHP_SAPI === 'cli';
+// OVH lance les tâches avec PHP en mode CGI (pas « cli ») : on reconnaît aussi une exécution sans requête web
+// (un appel par le web a toujours une adresse d'origine et une méthode HTTP).
+$pcCli = PHP_SAPI === 'cli' || (empty($_SERVER['REMOTE_ADDR']) && empty($_SERVER['REQUEST_METHOD']));
 if ($pcCli && empty($_SERVER['DOCUMENT_ROOT'])) {
     for ($d = __DIR__; $d !== dirname($d); $d = dirname($d)) {
         if (is_dir(dirname($d) . '/fabevent-prive')) { $_SERVER['DOCUMENT_ROOT'] = $d; break; }
