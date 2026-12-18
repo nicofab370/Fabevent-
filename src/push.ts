@@ -41,12 +41,12 @@ export async function pushInfo(force = false): Promise<PushInfo | null> {
 
 /**
  * Le serveur envoie-t-il lui-même les rappels de prestas (mail + push) ? Oui si sa tâche planifiée a tourné dans
- * la dernière demi-heure. Règle anti-doublon : dans ce cas l'application n'envoie PAS les notifications « presta »
+ * les 90 dernières minutes (tâche toutes les 5 minutes, ou toutes les heures chez OVH). Règle anti-doublon : dans ce cas l'application n'envoie PAS les notifications « presta »
  * par mail (elle les garde dans la cloche) ; sinon elle les envoie comme les autres notifications.
  */
 export async function serverRemindersActive(): Promise<boolean> {
   const i = await pushInfo();
-  return !!i?.cronAt && Date.now() - Date.parse(i.cronAt) < 30 * 60_000;
+  return !!i?.cronAt && Date.now() - Date.parse(i.cronAt) < 90 * 60_000;
 }
 
 /** Adresse complète d'un lien interne (« /prestations/x ») de l'application. */

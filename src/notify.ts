@@ -11,7 +11,7 @@
  * « planifiee » dont la fin est passée devient « a_completer » et donne une notification (cloche + notification système
  * de l'appareil si elle est autorisée) ; un événement « à trier » terminé depuis moins de 3 jours aussi.
  * Anti-doublon avec le serveur : quand la tâche planifiée du serveur tourne (api/prestations-cron.php, vue dans la
- * dernière demi-heure), c'est ELLE qui envoie le mail et le push des prestas ; l'application n'envoie alors pas de
+ * dans les 90 dernières minutes), c'est ELLE qui envoie le mail et le push des prestas ; l'application n'envoie alors pas de
  * mail pour les notifications « presta ». La notification système locale porte le même « tag » que le push du
  * serveur : sur un même appareil, l'une remplace l'autre.
  */
