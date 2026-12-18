@@ -126,6 +126,21 @@ describe('frais et repas', () => {
     expect(r).toMatchObject({ baseHT: 300, tva: 63, frais: 30.5, totalHT: 330.5, totalTTC: 393.5 });
   });
 
+  it('parking refacturé sans TVA, TVA comprise dans le ticket, ou TVA en plus', () => {
+    const p = presta({ expenses: [{ id: 'f1', type: 'parking', amount: 12.1 }, { id: 'f2', type: 'repas', amount: 18 }] });
+    const run = (parkingVat?: 'sans' | 'comprise' | 'en_plus') => prestaTotals(p, effectiveRules(client('c1', 'A', { dayRate: 300, parkingVat }), p), settings);
+    const park = (r: ReturnType<typeof run>) => r.lignes.find((l) => l.ref === 'f1')!;
+    expect(park(run())).toMatchObject({ prixUnitaire: 12.1, tva: 0 });
+    const inc = run('comprise');
+    expect(park(inc)).toMatchObject({ prixUnitaire: 10, totalHT: 10, tva: 21 });
+    expect(inc).toMatchObject({ baseHT: 310, prestationHT: 300, tva: 65.1, frais: 18, totalTTC: 393.1 });
+    const plus = run('en_plus');
+    expect(park(plus)).toMatchObject({ prixUnitaire: 12.1, tva: 21 });
+    expect(plus).toMatchObject({ baseHT: 312.1, tva: 65.54, frais: 18 });
+    // le repas reste sans TVA
+    expect(plus.lignes.find((l) => l.ref === 'f2')).toMatchObject({ tva: 0 });
+  });
+
   it('forfait repas du client par jour (sauf jour décoché)', () => {
     const p = presta({ days: [day('2026-12-12'), day('2026-12-13'), day('2026-12-14', { meal: false })] });
     const r = prestaTotals(p, effectiveRules(client('c1', 'A', { dayRate: 300, mealAllowance: 15 }), p), settings);
