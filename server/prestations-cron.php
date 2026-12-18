@@ -39,7 +39,7 @@ ini_set('display_errors', '0');
 $pcCli = PHP_SAPI === 'cli'
     || (empty($_SERVER['REMOTE_ADDR']) && empty($_SERVER['REQUEST_METHOD']))
     || (empty($_SERVER['HTTP_HOST']) && empty($_SERVER['REQUEST_URI']));
-if ($pcCli && empty($_SERVER['DOCUMENT_ROOT'])) {
+if (empty($_SERVER['DOCUMENT_ROOT'])) {
     for ($d = __DIR__; $d !== dirname($d); $d = dirname($d)) {
         if (is_dir(dirname($d) . '/fabevent-prive')) { $_SERVER['DOCUMENT_ROOT'] = $d; break; }
     }
@@ -67,7 +67,9 @@ function pc_cron_key(): string {
 }
 $cronKey = pc_cron_key();
 $key = (string)($_GET['key'] ?? '');
-if (!$pcCli && ($cronKey === '' || $key === '' || !hash_equals($cronKey, $key))) {
+// cron-ovh.php : lancé par la tâche planifiée d'OVH, sans clé possible (voir ce fichier) ; un passage au plus toutes les 10 minutes
+$pcOvh = defined('FE_CRON_OVH');
+if (!$pcCli && !$pcOvh && ($cronKey === '' || $key === '' || !hash_equals($cronKey, $key))) {
     // sans clé donnée : petit diagnostic (mode de PHP, informations de requête présentes ; jamais leur contenu)
     $diag = $key === '' ? ['sapi' => PHP_SAPI, 'vars' => array_values(array_filter(['REMOTE_ADDR', 'REQUEST_METHOD', 'HTTP_HOST', 'REQUEST_URI'], fn($k) => !empty($_SERVER[$k])))] : [];
     fe_json(403, ['error' => 'key'] + $diag);
@@ -128,6 +130,10 @@ function pc_app_url(array $settings): string {
 $db = fe_db();
 $db->exec('CREATE TABLE IF NOT EXISTS presta_reminders (ws TEXT NOT NULL, k TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY(ws, k))');
 $db->exec('CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL)');
+if ($pcOvh && !$pcCli) {
+    $last = $db->query("SELECT v FROM meta WHERE k = 'presta_cron_at'")->fetchColumn();
+    if ($last && time() - (int)strtotime((string)$last) < 600) fe_json(200, ['ok' => true, 'skipped' => 'recent', 'last' => $last]);
+}
 $db->prepare("INSERT OR REPLACE INTO meta (k, v) VALUES ('presta_cron_at', ?)")->execute([gmdate('c')]);
 $claim = $db->prepare('INSERT OR IGNORE INTO presta_reminders (ws, k, at) VALUES (?, ?, ?)');
 $release = $db->prepare('DELETE FROM presta_reminders WHERE ws = ? AND k = ?');
