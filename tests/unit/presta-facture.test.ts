@@ -104,14 +104,14 @@ describe('facture de mes prestations', () => {
     expect(doc.snapshot.vat).toBe(expected.tva);
     expect(doc.snapshot.totalTTC).toBe(expected.totalTTC);
     expect(doc.snapshot.vatBreakdown).toEqual([{ rate: 21, ht: 407, vat: 85.47 }, { rate: 0, ht: 27.5, vat: 0 }]);
-    // rangé comme un projet : la presta est une salle, avec le technicien (vrais horaires) et le trajet en transport
+    // rangé comme un projet : une salle par jour, avec le technicien (vrais horaires) et le trajet en transport
     expect(doc.snapshot.subprojects).toHaveLength(1);
     const sp = doc.snapshot.subprojects[0];
-    expect(sp.name).toBe('Montage');
+    expect(sp.name).toBe('Samedi 12/12/2026');
     expect(sp.crew.map((c) => [c.function, c.start, c.end, c.unit, c.total, c.overtime])).toEqual([['Technicien', '2026-12-12T08:00', '2026-12-12T19:00', 'jour', 380, 2]]);
     expect(sp.vehicles.map((v) => [v.km, v.price])).toEqual([[60, 27]]);
-    // parking et forfait repas : frais supplémentaires, TVA 0 %
-    expect(doc.snapshot.extras?.map((x) => [x.label, x.total, x.vatRate])).toEqual([['Forfait repas', 15, 0], ['Parking', 12.5, 0]]);
+    // forfait repas du jour : dans la salle du jour ; parking sans date : frais supplémentaires (TVA 0 %)
+    expect(doc.snapshot.extras?.map((x) => [x.label, x.total, x.vatRate, x.subId === sp.subId])).toEqual([['Forfait repas 12/12/2026', 15, 0, true], ['Parking', 12.5, 0, false]]);
     expect(doc.snapshot.extrasTitle).toBeUndefined();
 
     const project = await tbl('projects').get(doc.projectId);
@@ -132,10 +132,17 @@ describe('facture de mes prestations', () => {
     const doc = await createPrestaInvoice([b.id, a.id]);
     expect(doc.snapshot.totalHT).toBe(Math.round(sum.reduce((x, s) => x + s.totalHT, 0) * 100) / 100);
     expect(doc.snapshot.totalTTC).toBe(Math.round(sum.reduce((x, s) => x + s.totalTTC, 0) * 100) / 100);
-    expect(doc.snapshot.subprojects.map((x) => [x.name, x.crew.length, x.vehicles.length])).toEqual([['Concert', 1, 1], ['Salon', 2, 2]]);
+    // une salle par jour, précédée du titre de la presta
+    expect(doc.snapshot.subprojects.map((x) => [x.name, x.crew.length, x.vehicles.length])).toEqual([
+      ['Concert — Samedi 05/12/2026', 1, 1], ['Salon — Samedi 19/12/2026', 1, 1], ['Salon — Dimanche 20/12/2026', 1, 1],
+    ]);
     // 10 h le 20/12 : 2 h sup. sur ce jour-là
-    expect(doc.snapshot.subprojects[1].crew.map((c) => [c.start, c.end, c.total, c.overtime])).toEqual([['2026-12-19T08:00', '2026-12-19T16:00', 300, undefined], ['2026-12-20T08:00', '2026-12-20T18:00', 380, 2]]);
-    expect(doc.snapshot.extras?.[0].label).toMatch(/^Concert \(05\/12\/2026\) — Forfait repas/);
+    expect(doc.snapshot.subprojects.slice(1).map((x) => x.crew.map((c) => [c.start, c.end, c.total, c.overtime])[0])).toEqual([['2026-12-19T08:00', '2026-12-19T16:00', 300, undefined], ['2026-12-20T08:00', '2026-12-20T18:00', 380, 2]]);
+    // forfait repas dans la salle de son jour ; repas sans date : frais supplémentaires, précédé de la presta
+    expect(doc.snapshot.extras?.map((x) => [x.label, doc.snapshot.subprojects.find((sp) => sp.subId === x.subId)?.name])).toEqual([
+      ['Forfait repas 05/12/2026', 'Concert — Samedi 05/12/2026'], ['Forfait repas 19/12/2026', 'Salon — Samedi 19/12/2026'],
+      ['Forfait repas 20/12/2026', 'Salon — Dimanche 20/12/2026'], ['Salon (19/12/2026) — Repas', undefined],
+    ]);
     expect((await tbl('projects').get(doc.projectId))?.name).toBe('Prestation technicien – Sono Plus – décembre 2026');
     for (const p of [a, b]) expect((await tbl('prestations').get(p.id))?.status).toBe('facturee');
     expect(prestaInvoiceLines([a, b], client, settings).totalHT).toBe(doc.snapshot.totalHT);

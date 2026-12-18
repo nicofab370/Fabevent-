@@ -5,7 +5,7 @@ import { DEFAULT_HTML, fillTemplate, stripScripts, withDefaults } from '../docTe
 import { epcPayload, qrSvg } from '../payment';
 import { docLang, REMINDER_TEXTS, tr, VAT_SHORT } from '../i18n';
 import type { Doc, DocStyle } from '../types';
-import { escHtml as esc, fmtDate, money, orderedSubprojects } from '../utils';
+import { escHtml as esc, fmtDate, money, orderedSubprojects, round2 } from '../utils';
 
 export const DOC_CSS = `
 .doc{--accent:#1d4ed8;--accent-soft:#eef2fd;--accent-line:#c7d4f7;--accent-ink:#fff;--accent2:#0f766e;--accent2-soft:#f0fdfa;font-family:Inter,system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;color:#1c2330;background:#fff;max-width:820px;margin:0 auto;padding:0 40px 36px;font-size:12.5px;line-height:1.5;border-top:8px solid var(--accent);-webkit-print-color-adjust:exact;print-color-adjust:exact}
@@ -120,12 +120,12 @@ export function buildDocHtml(doc: Doc, opts: { mark?: boolean } = {}): string {
     'bloc.introduction': text(intro),
     'bloc.conclusion': text(t?.outro),
     'bloc.salles': r(<Rooms doc={doc} st={st} />),
-    'bloc.frais': s.extras?.length && showPrices ? r(
+    'bloc.frais': looseExtras(doc).length && showPrices ? r(
       <section>
         <h2>{s.extrasTitle || tr(doc, 'extras')}</h2>
         <table>
           <thead><tr><th className="n">{tr(doc, 'qty')}</th><th>{tr(doc, 'item')}</th><th className="n">{tr(doc, 'unitPrice')}</th><th className="n">{tr(doc, 'totalExcl')}</th></tr></thead>
-          <tbody>{s.extras.map((x, i) => <tr key={i}><td className="n">{x.qty}</td><td>{x.label}{x.supplier && <span className="muted"> — {x.supplier}</span>}</td><td className="n">{money(x.unitPrice)}</td><td className="n">{money(x.total)}</td></tr>)}</tbody>
+          <tbody>{looseExtras(doc).map((x, i) => <tr key={i}><td className="n">{x.qty}</td><td>{x.label}{x.supplier && <span className="muted"> — {x.supplier}</span>}</td><td className="n">{money(x.unitPrice)}</td><td className="n">{money(x.total)}</td></tr>)}</tbody>
         </table>
       </section>,
     ) : '',
@@ -256,6 +256,13 @@ export function roomOrderOf(type: Doc['type'], order?: string[]): RoomPart[] {
 }
 
 /** Bloc des salles : horaires, matériel, personnel, transport (ordre au choix), sous-totaux. */
+/** Frais supplémentaires qui ne s'affichent dans aucune salle du document (bloc « Frais supplémentaires »). */
+function looseExtras(doc: Doc) {
+  const s = doc.snapshot;
+  const subs = new Set(s.subprojects.map((sp) => sp.subId).filter(Boolean));
+  return (s.extras || []).filter((x) => !x.subId || !subs.has(x.subId));
+}
+
 function Rooms({ doc, st }: { doc: Doc; st: DocStyle }) {
   const s = doc.snapshot;
   const showPrices = !s.hidePrices;
@@ -274,6 +281,8 @@ function Rooms({ doc, st }: { doc: Doc; st: DocStyle }) {
       {orderedSubprojects(doc).map((sp, i) => {
         const eqLines = sp.equipment.filter((l) => !(showPrices && st.hideZero && !l.total && !l.unitPrice) && !(doc.collapseKits && l.kid));
         const eqTotal = sp.equipment.filter((l) => !l.optional).reduce((a, l) => a + l.total, 0);
+        /** frais supplémentaires rattachés à cette salle (ex. repas et parking du jour d'une facture « Mes prestations ») */
+        const own = (s.extras || []).filter((x) => x.subId && x.subId === sp.subId);
         const parts: Record<RoomPart, ReactElement> = {
           horaires: <>
             {st.showPeriods && sp.periods && sp.periods.length > 0 && (
@@ -431,7 +440,14 @@ function Rooms({ doc, st }: { doc: Doc; st: DocStyle }) {
             <h2>{sp.name}</h2>
             <div className="muted">{fmtDate(sp.start)} → {fmtDate(sp.end)}{sp.venue && ` · ${sp.venue}`}{sp.address && ` (${sp.address})`}</div>
             {roomOrder(doc).map((k) => <Fragment key={k}>{parts[k]}</Fragment>)}
-            {showPrices && st.showSubtotals && <div className="subtotal"><span>{tr(doc, 'subtotal')} {sp.name} : {money(sp.subtotal)}</span></div>}
+            {showPrices && own.length > 0 && <>
+              <h3>{tr(doc, 'extras')}</h3>
+              <table>
+                <thead><tr><th className="n">{tr(doc, 'qty')}</th><th>{tr(doc, 'item')}</th><th className="n">{tr(doc, 'unitPrice')}</th><th className="n">{tr(doc, 'totalExcl')}</th></tr></thead>
+                <tbody>{own.map((x, j) => <tr key={j}><td className="n">{x.qty}</td><td>{x.label}{x.supplier && <span className="muted"> — {x.supplier}</span>}</td><td className="n">{money(x.unitPrice)}</td><td className="n">{money(x.total)}</td></tr>)}</tbody>
+              </table>
+            </>}
+            {showPrices && st.showSubtotals && <div className="subtotal"><span>{tr(doc, 'subtotal')} {sp.name} : {money(round2(sp.subtotal + own.reduce((a, x) => a + x.total, 0)))}</span></div>}
           </section>
         );
       })}

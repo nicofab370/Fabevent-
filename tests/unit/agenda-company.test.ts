@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { AUTO_STAMP, groupCompanyEvents, isUnavailability, jobKey, phaseOf, planAgendaSync, type AgendaSyncOptions, type CompanyFeed } from '../../src/agendaSync';
+import { AUTO_STAMP, companyJob, groupCompanyEvents, isUnavailability, jobKey, phaseOf, planAgendaSync, type AgendaSyncOptions, type CompanyFeed } from '../../src/agendaSync';
 import type { AgendaEvent } from '../../src/ics';
 import type { Contact, Prestation } from '../../src/types';
 import { stillDone } from '../../src/sync';
@@ -59,6 +59,16 @@ describe('agendas des sociétés', () => {
     const again = run(r.base, [], opts([feed(evs)]));
     expect(again.plan).toMatchObject({ added: 0, updated: 0, removed: 0, put: [] });
     expect(again.base).toHaveLength(2);
+  });
+
+  it('étape saisie à la main : gardée quand l’agenda de la société est relu', () => {
+    const evs = [ev('m', { title: 'Montage - Gala', start: '2026-12-10T08:00', end: '2026-12-10T19:00' }), ev('p', { title: 'Gala', start: '2026-12-11T14:00', end: '2026-12-11T23:00' })];
+    const first = companyJob(feed(evs), evs);
+    const keep = first.days.map((d) => (d.date === '2026-12-11' ? { ...d, label: 'Répétition', labelManual: true } : d));
+    expect(companyJob(feed(evs), evs, keep).days.map((d) => [d.date, d.label])).toEqual([['2026-12-10', 'Montage'], ['2026-12-11', 'Répétition']]);
+    // étape de l'agenda remplacée à la main
+    const over = first.days.map((d) => (d.date === '2026-12-10' ? { ...d, label: 'Pré-montage', labelManual: true } : d));
+    expect(companyJob(feed(evs), evs, over).days.map((d) => d.label)).toEqual(['Pré-montage', undefined]);
   });
 
   it('mon agenda (job sur plusieurs jours) + agenda de la société = une seule presta, avec l’intitulé et les horaires de la société', () => {

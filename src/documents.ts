@@ -188,6 +188,8 @@ async function buildSnapshot(projectId: string, type: DocType, only?: { include?
     supplier: c.supplierName?.trim() || (c.supplierId ? cMap.get(c.supplierId)?.company?.trim() : '') || undefined,
     // taux propre au frais refacturé (ex. 0 % : frais refacturés TTC d'une facture « Mes prestations »), en TVA normale seulement
     ...(regime === 'normal' && c.billVatRate !== undefined ? { vatRate: c.billVatRate } : {}),
+    // frais rattaché à une salle du document : affiché dans cette salle
+    ...(c.subprojectId && snapSubs.some((sp) => sp.subId === c.subprojectId) ? { subId: c.subprojectId } : {}),
   }));
   // remises sur une partie seulement (matériel, personnel, transport, frais), avant la remise globale
   const partBase: Record<DiscountPart, number> = {
@@ -230,7 +232,7 @@ async function buildSnapshot(projectId: string, type: DocType, only?: { include?
     client,
     project: { number: project.number, name: project.name, venue: project.venue, start: project.start, end: project.end, notes: project.notes, discount: project.discount, externalRef: project.externalRef },
     // projet « Mes prestations » : pas de salle vide (presta sans montant) sur le document
-    subprojects: (project.tags || []).includes('Mes prestations') ? snapSubs.filter((sp) => sp.equipment.length || sp.crew.length || sp.vehicles.length) : snapSubs,
+    subprojects: (project.tags || []).includes('Mes prestations') ? snapSubs.filter((sp) => sp.equipment.length || sp.crew.length || sp.vehicles.length || extras.some((x) => x.subId === sp.subId)) : snapSubs,
     extras: isPacking || !extras.length ? undefined : extras,
     totalHT, discountAmount, partDiscounts: partDiscounts.length ? partDiscounts : undefined, vatRate, vat, vatBreakdown, totalTTC: round2(totalHT + vat), vatRegime: regime, vatMention, lang, customFields,
     issuedAt: issued.toISOString(),
