@@ -34,7 +34,11 @@ ini_set('display_errors', '0');
  */
 // OVH lance les tâches avec PHP en mode CGI (pas « cli ») : on reconnaît aussi une exécution sans requête web
 // (un appel par le web a toujours une adresse d'origine et une méthode HTTP).
-$pcCli = PHP_SAPI === 'cli' || (empty($_SERVER['REMOTE_ADDR']) && empty($_SERVER['REQUEST_METHOD']));
+// Sans nom de site demandé (Host) ni adresse demandée, la requête ne peut pas venir du web : un hébergement
+// mutualisé n'aiguille une requête vers ce site que par son nom.
+$pcCli = PHP_SAPI === 'cli'
+    || (empty($_SERVER['REMOTE_ADDR']) && empty($_SERVER['REQUEST_METHOD']))
+    || (empty($_SERVER['HTTP_HOST']) && empty($_SERVER['REQUEST_URI']));
 if ($pcCli && empty($_SERVER['DOCUMENT_ROOT'])) {
     for ($d = __DIR__; $d !== dirname($d); $d = dirname($d)) {
         if (is_dir(dirname($d) . '/fabevent-prive')) { $_SERVER['DOCUMENT_ROOT'] = $d; break; }
@@ -63,7 +67,11 @@ function pc_cron_key(): string {
 }
 $cronKey = pc_cron_key();
 $key = (string)($_GET['key'] ?? '');
-if (!$pcCli && ($cronKey === '' || $key === '' || !hash_equals($cronKey, $key))) fe_json(403, ['error' => 'key']);
+if (!$pcCli && ($cronKey === '' || $key === '' || !hash_equals($cronKey, $key))) {
+    // sans clé donnée : petit diagnostic (mode de PHP, informations de requête présentes ; jamais leur contenu)
+    $diag = $key === '' ? ['sapi' => PHP_SAPI, 'vars' => array_values(array_filter(['REMOTE_ADDR', 'REQUEST_METHOD', 'HTTP_HOST', 'REQUEST_URI'], fn($k) => !empty($_SERVER[$k])))] : [];
+    fe_json(403, ['error' => 'key'] + $diag);
+}
 
 $TZ = new DateTimeZone((string)(fe_config()['timezone'] ?? 'Europe/Brussels'));
 
