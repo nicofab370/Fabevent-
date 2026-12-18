@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import AgendaInbox from '../components/AgendaInbox';
@@ -12,11 +12,11 @@ import { deletedRecords, localOnly, syncEnabled } from '../sync';
 import { ContactForm } from './Contacts';
 import { db, getSettings } from '../db';
 import { drivingRoute, drivingRouteTo, googleMapsUrl, locate, parsePlace, placeText, searchPlaces, type PlaceHit, type PlaceInfo } from '../geo';
-import { effectiveRules, prestaDayHours, roundLabel, prestaPerKm, prestasToInvoice, prestaTotals, statusAfterEnd, travelDestination, PRESTA_VAT, knownPlaceAddress, pastKm, findPlace, freezeRules, type PrestaLine } from '../prestations';
+import { DAY_STEPS, stepsOf, toggleStep, effectiveRules, prestaDayHours, prestaDayTitle, roundLabel, prestaPerKm, prestasToInvoice, prestaTotals, statusAfterEnd, travelDestination, PRESTA_VAT, knownPlaceAddress, pastKm, findPlace, freezeRules, type PrestaLine } from '../prestations';
 import { createPrestaInvoice, EXTRA_VAT_RATES, prestaInvoiceLines, undoPrestaInvoice, type ExtraInvoiceLine } from '../prestaInvoice';
-import type { ClientPrestaRules, Contact, Doc, PrestaDay, PrestaExpenseType, Prestation, PrestaStatus, Settings } from '../types';
+import type { ClientPrestaRules, Contact, Doc, PrestaDay, PrestaExpense, PrestaExpenseType, Prestation, PrestaStatus, Settings } from '../types';
 import { PRESTA_EXPENSE_LABELS, PRESTA_RATE_LABELS, PRESTA_STATUS_LABELS, PRESTA_TRAVEL_LABELS } from '../types';
-import { money, save, uid } from '../utils';
+import { money, round2, save, uid } from '../utils';
 import { withEvent } from '../components/DocExtras';
 import '../prestations.css';
 
@@ -633,33 +633,91 @@ function QuarterTime({ value, onChange, label, required }: { value?: string; onC
   );
 }
 
-function DayCard({ d, onChange, onRemove, travel, meal, index, round }: { d: PrestaDay; onChange: (d: PrestaDay) => void; onRemove?: () => void; travel: boolean; meal: number; index: number; round: number }) {
+interface DayExpenses {
+  /** frais datés de ce jour */
+  list: PrestaExpense[];
+  add: (type: PrestaExpenseType) => void;
+  set: (id: string, patch: Partial<PrestaExpense>) => void;
+  remove: (id: string) => void;
+  focus: string;
+}
+
+function ExpenseRow({ e, x }: { e: PrestaExpense; x: Pick<DayExpenses, 'set' | 'remove' | 'focus'> }) {
+  return (
+    <div className="presta-exp">
+      <span className="lbl">{e.type === 'autre' ? 'Autre' : PRESTA_EXPENSE_LABELS[e.type]}</span>
+      <input value={e.label || ''} onChange={(ev) => x.set(e.id, { label: ev.target.value || undefined })} placeholder={e.type === 'autre' ? 'Quoi ?' : 'Détail (facultatif)'} aria-label="Détail du frais" />
+      <OptNum value={e.amount || undefined} onChange={(n) => x.set(e.id, { amount: n || 0 })} placeholder="€ TTC" aria-label="Montant TTC"
+        {...(x.focus === e.id ? { id: 'presta-exp-focus' } : {})} />
+      <button type="button" className="ghost" onClick={() => x.remove(e.id)} aria-label="Retirer ce frais"><Icon name="trash" /></button>
+    </div>
+  );
+}
+
+function DayCard({ d, onChange, onRemove, travel, meal, index, round, lines, exp }: {
+  d: PrestaDay; onChange: (d: PrestaDay) => void; onRemove?: () => void; travel: boolean; meal: number; index: number; round: number;
+  /** lignes de la facture pour ce jour */
+  lines: PrestaLine[]; exp: DayExpenses;
+}) {
   const h = prestaDayHours(d, round);
   const set = <K extends keyof PrestaDay>(k: K, v: PrestaDay[K]) => { const n = { ...d, [k]: v }; if (v === undefined) delete n[k]; onChange(n); };
+  const setLabel = (v: string) => {
+    const n = { ...d };
+    // saisie à la main : l'agenda ne la remplace plus ; vidée : l'agenda reprend la main
+    if (v.trim()) { n.label = v; n.labelManual = true; } else { delete n.label; delete n.labelManual; }
+    onChange(n);
+  };
+  const trajet = lines.find((l) => l.kind === 'trajet');
+  const total = round2(lines.reduce((a, l) => a + l.totalHT, 0));
   return (
     <div className="presta-day">
       <div className="presta-day-head">
         <input type="date" value={d.date} onChange={(e) => e.target.value && set('date', e.target.value)} aria-label={`Date du jour ${index + 1}`} />
-        {d.label && <span className="badge">{d.label}</span>}
         {onRemove && <button type="button" className="ghost" onClick={onRemove} aria-label={`Retirer le jour ${index + 1}`}><Icon name="trash" /></button>}
       </div>
+      <Field label="Étape (facultatif)">
+        <input value={d.label || ''} onChange={(e) => setLabel(e.target.value)} placeholder="ex. Montage" aria-label={`Étape du jour ${index + 1}`} />
+        <div className="chips presta-steps">
+          {DAY_STEPS.map((k) => {
+            const on = stepsOf(d.label).includes(k);
+            return <button key={k} type="button" className={`chip${on ? ' on' : ''}`} aria-pressed={on} onClick={() => setLabel(toggleStep(d.label, k))}>{k}</button>;
+          })}
+        </div>
+      </Field>
       <div className="presta-row3">
         <Field label="Début"><QuarterTime label="Début" value={d.start} onChange={(v) => set('start', v)} /></Field>
         <Field label="Fin"><QuarterTime label="Fin" value={d.end} onChange={(v) => set('end', v)} /></Field>
         <Field label="Pause (min)"><OptNum value={d.breakMinutes} onChange={(n) => set('breakMinutes', n)} placeholder="0" /></Field>
       </div>
-      <div className="presta-row2" style={{ alignItems: 'end' }}>
-        <Field label="Ou heures prestées"><OptNum value={d.hours} onChange={(n) => set('hours', n)} placeholder={h ? fmtN(h) : 'ex. 8'} aria-label={`Heures prestées du jour ${index + 1}`} /></Field>
-        {travel && <Field label="Allers-retours"><Stepper label="Allers-retours" value={d.trips ?? 1} onChange={(n) => set('trips', n === 1 ? undefined : n)} /></Field>}
-      </div>
+      <Field label="Ou heures prestées"><OptNum value={d.hours} onChange={(n) => set('hours', n)} placeholder={h ? fmtN(h) : 'ex. 8'} aria-label={`Heures prestées du jour ${index + 1}`} /></Field>
       <div className="presta-day-sum">
         = <strong>{fmtN(h)} h</strong> prestées{d.hours != null ? ' (saisies)' : ''}{round ? <span className="muted"> · arrondi {roundLabel(round)}</span> : null}
+      </div>
+      {travel && (
+        <div className="presta-day-part">
+          <h3>Trajet</h3>
+          <div className="presta-day-line">
+            <span>Allers-retours</span>
+            <Stepper label={`Allers-retours du jour ${index + 1}`} value={d.trips ?? 1} onChange={(n) => set('trips', n === 1 ? undefined : n)} />
+          </div>
+          <span className="muted">{trajet ? <>{trajet.libellé.replace(/^Déplacement[^:]*: /, '')} · <strong>{money(trajet.totalHT)}</strong></> : (d.trips ?? 1) === 0 ? 'Pas de trajet ce jour.' : 'Aucun km facturé ce jour.'}</span>
+        </div>
+      )}
+      <div className="presta-day-part">
+        <h3>Repas et frais du jour</h3>
         {meal > 0 && (
-          <label className="check-row" style={{ marginTop: 6 }}>
-            <input type="checkbox" checked={d.meal !== false} onChange={(e) => set('meal', e.target.checked ? undefined : false)} /> Forfait repas ce jour ({money(meal)})
+          <label className="check-row">
+            <input type="checkbox" checked={d.meal !== false} onChange={(e) => set('meal', e.target.checked ? undefined : false)} /> Forfait repas du client ({money(meal)})
           </label>
         )}
+        {exp.list.map((e) => <ExpenseRow key={e.id} e={e} x={exp} />)}
+        <div className="presta-quick presta-quick-sm">
+          {(['parking', 'repas', 'autre'] as PrestaExpenseType[]).map((t) => (
+            <button key={t} type="button" className="secondary" onClick={() => exp.add(t)}><Icon name="plus" />{t === 'autre' ? 'Autre' : PRESTA_EXPENSE_LABELS[t]}</button>
+          ))}
+        </div>
       </div>
+      <div className="presta-day-total"><span>Total du jour</span><strong>{money(total)}</strong></div>
     </div>
   );
 }
@@ -764,11 +822,24 @@ function PrestaForm({ id }: { id: string }) {
   /** Retirer une ligne calculée depuis le récapitulatif : déplacement d'un jour, forfait repas, frais. */
   const removeLine = (l: PrestaLine): (() => void) | undefined => {
     if (l.kind === 'trajet' && l.date) return () => upd({ days: days.map((d) => (d.date === l.date ? { ...d, trips: 0 } : d)) });
-    if (l.kind === 'repas') return () => setRule('mealAllowance', 0);
+    if (l.kind === 'repas' && l.date) return () => upd({ days: days.map((d) => (d.date === l.date ? { ...d, meal: false } : d)) });
     if (l.kind === 'frais' && l.ref) return () => upd({ expenses: (p.expenses || []).filter((x) => x.id !== l.ref) });
     return undefined;
   };
-  const setDay = (i: number, d: PrestaDay) => upd({ days: days.map((x, j) => (j === i ? d : x)) });
+  const setDay = (i: number, d: PrestaDay) => {
+    const was = days[i]?.date;
+    const next = days.map((x, j) => (j === i ? d : x));
+    // jour déplacé à une autre date : ses frais le suivent (sauf si un autre jour garde cette date)
+    const follow = was && was !== d.date && !next.some((x) => x.date === was);
+    upd({ days: next, ...(follow && p.expenses?.some((e) => e.date === was) ? { expenses: p.expenses.map((e) => (e.date === was ? { ...e, date: d.date } : e)) } : {}) });
+  };
+  /** retirer un jour : ses frais restent, sans date (à rattacher à un autre jour) */
+  const removeDay = (i: number) => {
+    const gone = days[i].date;
+    const next = days.filter((_, j) => j !== i);
+    const orphan = !next.some((x) => x.date === gone) && p.expenses?.some((e) => e.date === gone);
+    upd({ days: next, ...(orphan ? { expenses: p.expenses!.map((e) => { if (e.date !== gone) return e; const n = { ...e }; delete n.date; return n; }) } : {}) });
+  };
   const addDay = () => {
     const last = [...days].sort((a, b) => a.date.localeCompare(b.date))[days.length - 1];
     upd({ days: [...days, { id: uid(), date: last ? addDays(last.date, 1) : isoDay(new Date()), start: last?.start, end: last?.end, breakMinutes: last?.breakMinutes }] });
@@ -791,11 +862,15 @@ function PrestaForm({ id }: { id: string }) {
       setKmMsg('Calcul impossible : ' + (e as Error).message);
     }
   };
-  const addExpense = (type: PrestaExpenseType) => {
-    const e = { id: uid(), type, amount: 0, date: days.length === 1 ? days[0].date : undefined };
+  const addExpense = (type: PrestaExpenseType, date: string) => {
+    const e = { id: uid(), type, amount: 0, date };
     upd({ expenses: [...(p.expenses || []), e] });
     setFocusExp(e.id);
   };
+  const setExpense = (id: string, patch: Partial<PrestaExpense>) => upd({ expenses: (p.expenses || []).map((x) => (x.id === id ? { ...x, ...patch } : x)) });
+  const removeExpense = (id: string) => upd({ expenses: (p.expenses || []).filter((x) => x.id !== id) });
+  /** frais sans date, ou datés d'un jour qui n'est plus dans la presta */
+  const loose = (p.expenses || []).filter((e) => !e.date || !days.some((d) => d.date === e.date));
 
   /** dates de la presta recalculées d'après ses jours */
   const normalized = (): Prestation => {
@@ -931,7 +1006,9 @@ function PrestaForm({ id }: { id: string }) {
         <h2>{days.length > 1 ? `${days.length} jours` : 'Horaires'}</h2>
         {days.map((d, i) => (
           <DayCard key={d.id} d={d} index={i} travel={travelOn} meal={rules.mealAllowance || 0} round={rules.roundMinutes ?? 60}
-            onChange={(x) => setDay(i, x)} onRemove={days.length > 1 ? () => upd({ days: days.filter((_, j) => j !== i) }) : undefined} />
+            lines={totals.lignes.filter((l) => l.date === d.date && (l.kind !== 'frais' || days.findIndex((x) => x.date === d.date) === i))}
+            exp={{ list: days.findIndex((x) => x.date === d.date) === i ? (p.expenses || []).filter((e) => e.date === d.date) : [], add: (t) => addExpense(t, d.date), set: setExpense, remove: removeExpense, focus: focusExp }}
+            onChange={(x) => setDay(i, x)} onRemove={days.length > 1 ? () => removeDay(i) : undefined} />
         ))}
         <button type="button" className="secondary" onClick={addDay}><Icon name="plus" />Ajouter un jour</button>
       </div>
@@ -996,26 +1073,29 @@ function PrestaForm({ id }: { id: string }) {
         </>}
       </div>
 
-      <div className="card presta-stack">
-        <h2>Des frais ?</h2>
-        <div className="presta-quick">
-          {(['parking', 'repas', 'autre'] as PrestaExpenseType[]).map((t) => (
-            <button key={t} type="button" className="secondary" onClick={() => addExpense(t)}><Icon name="plus" />{t === 'autre' ? 'Autre' : PRESTA_EXPENSE_LABELS[t]}</button>
-          ))}
+      {(loose.length > 0 || (rules.mealAllowance || 0) > 0 || (p.rules?.mealAllowance === 0 && (base.mealAllowance || 0) > 0)) && (
+        <div className="card presta-stack">
+          {loose.length > 0 && <>
+            <h2>Frais sans date</h2>
+            <span className="muted">Ces frais ne sont rattachés à aucun jour : ils iront à la fin de la facture.</span>
+            {loose.map((e) => (
+              <div key={e.id} className="presta-stack">
+                <ExpenseRow e={e} x={{ set: setExpense, remove: removeExpense, focus: focusExp }} />
+                {days.length > 0 && (
+                  <span className="muted">Le mettre au{' '}
+                    {[...days].sort((x, y) => x.date.localeCompare(y.date)).filter((x, i, a) => a.findIndex((y) => y.date === x.date) === i).map((x, i) => (
+                      <Fragment key={x.id}>{i > 0 && ' · '}<button type="button" className="link-btn" onClick={() => setExpense(e.id, { date: x.date })}>{dayShort(x.date)}</button></Fragment>
+                    ))}
+                  </span>
+                )}
+              </div>
+            ))}
+          </>}
+          {(rules.mealAllowance || 0) > 0 && <span className="muted">Forfait repas du client : {money(rules.mealAllowance || 0)} par jour, à cocher dans chaque jour. N'ajoute un repas que s'il est refacturé en plus. <button type="button" className="link-btn" onClick={() => setRule('mealAllowance', 0)}>Pas de forfait repas pour cette presta</button></span>}
+          {p.rules?.mealAllowance === 0 && (base.mealAllowance || 0) > 0 && <span className="muted">Forfait repas retiré pour cette presta. <button type="button" className="link-btn" onClick={() => setRule('mealAllowance', undefined)}>Le remettre</button></span>}
         </div>
-        {(rules.mealAllowance || 0) > 0 && <span className="muted">Le forfait repas du client ({money(rules.mealAllowance || 0)} / jour) est déjà compté : n'ajoute un repas que s'il est refacturé en plus. <button type="button" className="link-btn" onClick={() => setRule('mealAllowance', 0)}>Pas de forfait repas pour cette presta</button></span>}
-        {p.rules?.mealAllowance === 0 && (base.mealAllowance || 0) > 0 && <span className="muted">Forfait repas retiré pour cette presta. <button type="button" className="link-btn" onClick={() => setRule('mealAllowance', undefined)}>Le remettre</button></span>}
-        {(p.expenses || []).map((e) => (
-          <div key={e.id} className="presta-exp">
-            <span className="lbl">{e.type === 'autre' ? 'Autre' : PRESTA_EXPENSE_LABELS[e.type]}</span>
-            <input value={e.label || ''} onChange={(ev) => upd({ expenses: p.expenses!.map((x) => (x.id === e.id ? { ...x, label: ev.target.value || undefined } : x)) })} placeholder={e.type === 'autre' ? 'Quoi ?' : 'Détail (facultatif)'} aria-label="Détail du frais" />
-            <OptNum value={e.amount || undefined} onChange={(n) => upd({ expenses: p.expenses!.map((x) => (x.id === e.id ? { ...x, amount: n || 0 } : x)) })} placeholder="€ TTC" aria-label="Montant TTC"
-              {...(focusExp === e.id ? { id: 'presta-exp-focus' } : {})} />
-            <button type="button" className="ghost" onClick={() => upd({ expenses: p.expenses!.filter((x) => x.id !== e.id) })} aria-label="Retirer ce frais"><Icon name="trash" /></button>
-          </div>
-        ))}
-        <FocusOnMount id={focusExp} />
-      </div>
+      )}
+      <FocusOnMount id={focusExp} />
 
       <div className="card presta-recap">
         <h2>Récapitulatif</h2>
@@ -1024,12 +1104,20 @@ function PrestaForm({ id }: { id: string }) {
             <tbody>
               {totals.lignes.map((l, i) => {
                 const drop = removeLine(l);
+                // un titre par jour (les lignes sont regroupées par jour), puis « Autres frais » pour les frais sans jour
+                const key = l.date && days.some((d) => d.date === l.date) ? l.date : l.kind === 'frais' ? '~' : '';
+                const prev = i > 0 ? totals.lignes[i - 1] : undefined;
+                const prevKey = prev ? (prev.date && days.some((d) => d.date === prev.date) ? prev.date : prev.kind === 'frais' ? '~' : '') : '';
+                const day = days.find((d) => d.date === key);
                 return (
-                  <tr key={i}>
+                  <Fragment key={i}>
+                  {key && key !== prevKey && <tr className="presta-recap-day"><td colSpan={3}>{day ? prestaDayTitle(day) : 'Autres frais'}</td></tr>}
+                  <tr>
                     <td>{l.libellé}{l.tva === 0 ? <span className="muted"> · sans TVA</span> : ''}</td>
                     <td className="n">{money(l.totalHT)}</td>
                     <td className="presta-recap-x">{drop && <button type="button" className="ghost" onClick={drop} aria-label={`Retirer : ${l.libellé}`} title="Retirer de la facture"><Icon name="x" /></button>}</td>
                   </tr>
+                  </Fragment>
                 );
               })}
               <tr className="tot"><td>Total HT</td><td className="n">{money(totals.totalHT)}</td><td /></tr>

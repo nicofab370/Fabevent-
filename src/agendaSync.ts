@@ -177,9 +177,11 @@ export function companyJob(feed: Pick<CompanyFeed, 'id'>, evs: AgendaEvent[], ke
   const days: PrestaDay[] = [...byDate.keys()].sort().map((date) => {
     const x = byDate.get(date)!;
     const day: PrestaDay = { ...(old.get(date) || {}), id: old.get(date)?.id || uid(), date };
-    delete day.start; delete day.end; delete day.label;
+    delete day.start; delete day.end;
+    // étape saisie à la main : gardée telle quelle
+    if (!day.labelManual) delete day.label;
     if (x.s !== undefined) { day.start = fmtMin(x.s); if (x.e !== undefined && x.e !== x.s) day.end = fmtMin(x.e); }
-    if (x.labels.length) day.label = x.labels.join(' + ');
+    if (x.labels.length && !day.labelManual) day.label = x.labels.join(' + ');
     return day;
   });
   const sorted = [...evs].sort((a, b) => a.start.localeCompare(b.start));

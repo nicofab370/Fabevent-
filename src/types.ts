@@ -952,6 +952,8 @@ export interface ProjectCost extends Base {
    * refacturés TTC tels quels sur une facture « Mes prestations ») ; absent = taux du document
    */
   billVatRate?: number;
+  /** salle (sous-projet) à laquelle ce frais se rattache sur les documents (ex. le jour d'une facture « Mes prestations ») */
+  subprojectId?: ID;
 }
 
 export interface Vehicle extends Base {
@@ -1119,7 +1121,7 @@ export interface DocSnapshot {
   contactEmail?: string;
   project: Pick<Project, 'number' | 'name' | 'venue' | 'start' | 'end' | 'notes' | 'discount' | 'externalRef'>;
   /** coûts supplémentaires refacturés */
-  extras?: { label: string; qty: number; unitPrice: number; total: number; /** fournisseur (texte libre) : affiché tel quel, absent du document s'il est vide */ supplier?: string; /** taux de TVA propre à la ligne (sinon celui du document) */ vatRate?: number }[];
+  extras?: { label: string; qty: number; unitPrice: number; total: number; /** fournisseur (texte libre) : affiché tel quel, absent du document s'il est vide */ supplier?: string; /** taux de TVA propre à la ligne (sinon celui du document) */ vatRate?: number; /** salle du document où la ligne s'affiche (sinon : bloc des frais supplémentaires) */ subId?: ID }[];
   subprojects: SnapshotSub[];
   totalHT: number;
   /** total des remises : remises par partie + remise globale */
@@ -1535,8 +1537,10 @@ export interface PrestaDay {
   id: ID;
   /** AAAA-MM-JJ */
   date: string;
-  /** étape du job ce jour, lue dans l'agenda de la société (« Montage », « Presta », « Démontage ») */
+  /** étape du job ce jour (« Montage », « Presta », « Démontage ») : lue dans l'agenda de la société, ou saisie à la main */
   label?: string;
+  /** étape saisie (ou corrigée) à la main : la lecture de l'agenda ne la remplace plus */
+  labelManual?: boolean;
   /** heures de début et de fin (HH:MM) ; une fin avant le début = fin le lendemain */
   start?: string;
   end?: string;

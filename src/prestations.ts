@@ -1,4 +1,4 @@
-import type { ClientPrestaRules, Contact, PrestaBilling, PrestaDay, Prestation, PrestaRateMode, PrestaStatus, PrestaTravelMode, Settings } from './types';
+import type { ClientPrestaRules, Contact, PrestaBilling, PrestaDay, PrestaExpense, Prestation, PrestaRateMode, PrestaStatus, PrestaTravelMode, Settings } from './types';
 import { PRESTA_EXPENSE_LABELS } from './types';
 import { round2 } from './utils';
 
@@ -179,10 +179,30 @@ function travelLabel(date: string, oneWayKm: number, rules: EffectivePrestaRules
 
 const line = (l: Omit<PrestaLine, 'totalHT'>): PrestaLine => ({ ...l, prixUnitaire: round2(l.prixUnitaire), totalHT: round2(l.quantité * l.prixUnitaire) });
 
+/** Étapes proposées pour un jour (le champ accepte aussi un texte libre). */
+export const DAY_STEPS = ['Montage', 'Répétition', 'Presta', 'Démontage'];
+/** Étapes d'un jour : « Montage + Presta » → ['Montage', 'Presta']. */
+export const stepsOf = (label?: string) => (label || '').split('+').map((x) => x.trim()).filter(Boolean);
+/** Ajoute ou retire une étape (les étapes proposées gardent leur ordre, un texte libre reste devant). */
+export function toggleStep(label: string | undefined, k: string): string {
+  const cur = stepsOf(label);
+  const next = cur.includes(k) ? cur.filter((x) => x !== k) : [...cur, k];
+  const free = next.filter((x) => !DAY_STEPS.includes(x));
+  return [...free, ...DAY_STEPS.filter((x) => next.includes(x))].join(' + ');
+}
+
+/** Titre d'un jour sur la facture : « Lundi 15/12/2026 — Montage ». */
+export function prestaDayTitle(d: Pick<PrestaDay, 'date' | 'label'>): string {
+  const w = /^\d{4}-\d{2}-\d{2}/.test(d.date) ? new Date(`${d.date.slice(0, 10)}T12:00`).toLocaleDateString('fr-BE', { weekday: 'long' }) : '';
+  const day = `${w ? w[0].toUpperCase() + w.slice(1) + ' ' : ''}${dateFr(d.date)}`;
+  return d.label?.trim() ? `${day} — ${d.label.trim()}` : day;
+}
+
 /**
  * Lignes et totaux d'une presta.
  * `rules` : règles effectives (effectiveRules(contact, presta)) ; `settings` : pour le prix au km par défaut.
- * Lignes, dans l'ordre : jours (ou montant libre), heures sup., trajet (une ligne par jour), forfait repas, frais.
+ * Lignes regroupées par jour : pour chaque jour, la prestation (forfait ou heures), ses heures sup., son trajet,
+ * son forfait repas et les frais datés de ce jour ; montant libre en tête ; frais sans date (ou d'un autre jour) à la fin.
  */
 export function prestaTotals(
   presta: Pick<Prestation, 'days' | 'freeAmount' | 'expenses' | 'companyVehicle' | 'location' | 'oneWayKm'>,
@@ -193,54 +213,54 @@ export function prestaTotals(
   const hoursOf = days.map((d) => prestaDayHours(d, rules.roundMinutes));
   const heures = round2(hoursOf.reduce((a, h) => a + h, 0));
   let heuresSup = 0;
+  let km = 0;
+  const perKm = prestaPerKm(rules, settings);
+  const meal = rules.mealAllowance || 0;
+  // taux des heures sup. : celui de la règle, sinon le taux horaire, sinon le forfait ramené à l'heure
+  const otRate = rules.overtimeRate ?? rules.hourlyRate ?? (rules.dayHours > 0 ? (rules.dayRate || 0) / rules.dayHours : 0);
+  const expenses = (presta.expenses || []).filter((e) => e.amount);
+  const expenseLine = (e: PrestaExpense) => {
+    const base = PRESTA_EXPENSE_LABELS[e.type] || 'Frais';
+    return line({ kind: 'frais', libellé: e.label ? `${base} : ${e.label}` : base, quantité: 1, unité: 'forfait', prixUnitaire: e.amount, tva: 0, date: e.date, ref: e.id });
+  };
 
-  // prestation
   if (rules.rateMode === 'libre') {
     lignes.push(line({ kind: 'libre', libellé: 'Prestation', quantité: 1, unité: 'forfait', prixUnitaire: presta.freeAmount || 0, tva: PRESTA_VAT }));
-  } else if (rules.rateMode === 'horaire') {
-    days.forEach((d, i) => {
-      lignes.push(line({ kind: 'jour', libellé: `Prestation ${dateFr(d.date)}`, quantité: hoursOf[i], unité: 'h', prixUnitaire: rules.hourlyRate || 0, tva: PRESTA_VAT, date: d.date }));
-    });
-  } else {
-    days.forEach((d, i) => {
-      lignes.push(line({ kind: 'jour', libellé: `Forfait journée ${dateFr(d.date)} (${fmt(rules.dayHours)} h comprises)`, quantité: 1, unité: 'jour', prixUnitaire: rules.dayRate || 0, tva: PRESTA_VAT, date: d.date }));
-      heuresSup += Math.max(0, hoursOf[i] - rules.dayHours);
-    });
-    heuresSup = round2(heuresSup);
-    if (heuresSup > 0) {
-      // taux des heures sup. : celui de la règle, sinon le taux horaire, sinon le forfait ramené à l'heure
-      const rate = rules.overtimeRate ?? rules.hourlyRate ?? (rules.dayHours > 0 ? (rules.dayRate || 0) / rules.dayHours : 0);
-      lignes.push(line({ kind: 'heures_sup', libellé: `Heures supplémentaires (au-delà de ${fmt(rules.dayHours)} h/jour)`, quantité: heuresSup, unité: 'h', prixUnitaire: rate, tva: PRESTA_VAT }));
-    }
   }
-
-  // trajet : chaque jour travaillé
-  let km = 0;
-  if (rules.travel !== 'aucun') {
-    const perKm = prestaPerKm(rules, settings);
-    for (const d of days) {
+  const used = new Set<string>();
+  days.forEach((d, i) => {
+    const when = dateFr(d.date);
+    // prestation du jour
+    if (rules.rateMode === 'horaire') {
+      lignes.push(line({ kind: 'jour', libellé: `Prestation ${when}`, quantité: hoursOf[i], unité: 'h', prixUnitaire: rules.hourlyRate || 0, tva: PRESTA_VAT, date: d.date }));
+    } else if (rules.rateMode !== 'libre') {
+      lignes.push(line({ kind: 'jour', libellé: `Forfait journée ${when} (${fmt(rules.dayHours)} h comprises)`, quantité: 1, unité: 'jour', prixUnitaire: rules.dayRate || 0, tva: PRESTA_VAT, date: d.date }));
+      const ot = round2(Math.max(0, hoursOf[i] - rules.dayHours));
+      if (ot > 0) {
+        heuresSup += ot;
+        lignes.push(line({ kind: 'heures_sup', libellé: `Heures supplémentaires ${when} (au-delà de ${fmt(rules.dayHours)} h)`, quantité: ot, unité: 'h', prixUnitaire: otRate, tva: PRESTA_VAT, date: d.date }));
+      }
+    }
+    // trajet du jour
+    if (rules.travel !== 'aucun') {
       const trips = d.trips ?? 1;
       const dest = travelDestination(presta, rules, d);
       const billed = billedTravelKm(dest.km || 0, rules, trips);
-      if (billed <= 0) continue;
-      km += billed;
-      lignes.push(line({ kind: 'trajet', libellé: travelLabel(d.date, dest.km || 0, rules, trips, dest.kind === 'depot'), quantité: billed, unité: 'km', prixUnitaire: perKm, tva: PRESTA_VAT, date: d.date }));
+      if (billed > 0) {
+        km += billed;
+        lignes.push(line({ kind: 'trajet', libellé: travelLabel(d.date, dest.km || 0, rules, trips, dest.kind === 'depot'), quantité: billed, unité: 'km', prixUnitaire: perKm, tva: PRESTA_VAT, date: d.date }));
+      }
     }
-  }
-
-  // forfait repas : chaque jour (sauf day.meal === false), refacturé TTC sans TVA
-  const meal = rules.mealAllowance || 0;
-  if (meal > 0) {
-    const n = days.filter((d) => d.meal !== false).length;
-    if (n > 0) lignes.push(line({ kind: 'repas', libellé: 'Forfait repas', quantité: n, unité: 'jour', prixUnitaire: meal, tva: 0 }));
-  }
-
-  // frais (parking, repas, autre) : montant TTC tel quel
-  for (const e of presta.expenses || []) {
-    if (!e.amount) continue;
-    const base = PRESTA_EXPENSE_LABELS[e.type] || 'Frais';
-    lignes.push(line({ kind: 'frais', libellé: e.label ? `${base} : ${e.label}` : base, quantité: 1, unité: 'forfait', prixUnitaire: e.amount, tva: 0, date: e.date, ref: e.id }));
-  }
+    // forfait repas du jour (sauf day.meal === false), refacturé TTC sans TVA
+    if (meal > 0 && d.meal !== false) lignes.push(line({ kind: 'repas', libellé: `Forfait repas ${when}`, quantité: 1, unité: 'jour', prixUnitaire: meal, tva: 0, date: d.date }));
+    // frais (parking, repas, autre) de ce jour : montant TTC tel quel
+    if (used.has(d.date)) return;
+    used.add(d.date);
+    for (const e of expenses) if (e.date === d.date) lignes.push(expenseLine(e));
+  });
+  // frais sans date, ou datés d'un jour qui n'est pas dans la presta
+  for (const e of expenses) if (!e.date || !used.has(e.date)) lignes.push(expenseLine(e));
+  heuresSup = round2(heuresSup);
 
   const sum = (f: (l: PrestaLine) => boolean) => round2(lignes.filter(f).reduce((a, l) => a + l.totalHT, 0));
   const baseHT = sum((l) => l.tva > 0);

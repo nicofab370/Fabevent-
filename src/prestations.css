@@ -187,3 +187,13 @@
 .presta-check { flex: none; width: 24px; height: 24px; border-radius: 6px; border: 2px solid var(--border-strong); display: grid; place-items: center; background: var(--panel); }
 .presta-check.on { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
 .presta-row-wrap.selected .presta-item { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+
+/* carte d'un jour : étape, trajet, repas et frais du jour, total */
+.presta-steps { margin-top: 6px; }
+.presta-steps .chip { font-size: 13px; padding: 6px 12px; min-height: 34px; }
+.presta-day-part { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; border-top: 1px dashed var(--border-strong); padding-top: 10px; min-width: 0; }
+.presta-day-part h3 { margin: 0; font-size: 12px; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+.presta-day-line { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.presta-quick-sm button { min-height: 42px; font-size: 14px; padding: 0 6px; }
+.presta-day-total { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; border-top: 1px solid var(--border-strong); padding-top: 8px; }
+.presta-recap .presta-recap-day td { font-weight: 700; padding-top: 12px; border-bottom: 1px solid var(--border-strong); }

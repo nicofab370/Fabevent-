@@ -1,6 +1,6 @@
 import { db, getSettings, nextNumber } from './db';
 import { createDocument } from './documents';
-import { effectiveRules, prestaDayHours, prestaEnd, prestaTotals, type PrestaLine } from './prestations';
+import { effectiveRules, prestaDayHours, prestaDayTitle, prestaEnd, prestaTotals, type PrestaLine } from './prestations';
 import type { Contact, Doc, PrestaDay, Prestation, Settings } from './types';
 import { round2, save, toLocalInput } from './utils';
 
@@ -101,67 +101,78 @@ async function prestaPerson(settings: Settings): Promise<string> {
 }
 
 /**
- * Remplit le projet d'une facture de prestas comme un projet ordinaire (on peut ensuite y ajouter du matériel) :
- *  - une salle par presta (titre, lieu, dates) ;
- *  - équipe : un poste « Technicien » par jour, avec les vrais horaires ; montant figé selon les règles du client
- *    (forfait journée + heures sup. réparties sur les jours, ou heures × taux horaire, ou montant libre) ;
- *  - transport : un trajet par jour facturé (km et prix au km) ;
- *  - frais supplémentaires : parking, repas, autres frais (refacturés TTC, TVA 0 %) et lignes ajoutées à la main.
+ * Remplit le projet d'une facture de prestas comme un projet ordinaire (on peut ensuite y ajouter du matériel),
+ * une salle par jour presté (« Lundi 15/12/2026 — Montage », précédé du titre de la presta dans un récap) :
+ *  - équipe : le poste « Technicien » du jour, avec les vrais horaires ; montant figé selon les règles du client
+ *    (forfait journée + heures sup. du jour, ou heures × taux horaire) ;
+ *  - transport : le trajet facturé du jour (km et prix au km) ;
+ *  - frais du jour (forfait repas, parking, repas, autres frais ; refacturés TTC, TVA 0 %), rangés dans la salle du jour.
+ * Montant libre : une salle pour la presta. Frais sans date et lignes ajoutées à la main : frais supplémentaires, à la fin.
  */
 async function fillPrestaProject(projectId: string, sorted: Prestation[], contact: Contact | undefined, settings: Settings, extras: ExtraInvoiceLine[]) {
   const many = sorted.length > 1;
   let costN = 0;
-  const cost = (label: string, qty: number, price: number, total: number, vat: number) => save(db.costs, {
+  const cost = (label: string, qty: number, price: number, total: number, vat: number, subprojectId?: string) => save(db.costs, {
     id: `${projectId}-${String(++costN).padStart(3, '0')}`, projectId, label, qty, price, billable: true, billVatRate: vat,
     // frais avancés (parking, repas) : ce sont aussi mes coûts
-    amount: vat === 0 ? total : 0, category: 'Mes prestations',
+    amount: vat === 0 ? total : 0, category: 'Mes prestations', ...(subprojectId ? { subprojectId } : {}),
   });
-  for (const [order, p] of sorted.entries()) {
+  const personId = await prestaPerson(settings);
+  let order = 0;
+  for (const p of sorted) {
     const rules = effectiveRules(contact, p, settings);
     const t = prestaTotals(p, rules, settings);
     const pEnd = prestaEnd(p) || p.end || p.start;
-    const sub = await save(db.subprojects, {
-      projectId, name: p.title || 'Prestation', venue: p.location?.trim() || undefined, status: 'termine',
-      start: p.start, end: pEnd < p.start ? p.start : pEnd, order,
-    });
     const days = [...(p.days || [])].sort((a, b) => a.date.localeCompare(b.date));
     const hoursOf = days.map((d) => prestaDayHours(d, rules.roundMinutes));
-    const base = { projectId, subprojectId: sub.id, billable: true, final: true };
-    const personId = await prestaPerson(settings);
-    const prefix = many ? `${p.title || 'Prestation'} (${dateFr(p.start.slice(0, 10))}) — ` : '';
-    // heures sup. du forfait : réparties sur les jours où elles ont été faites (le dernier prend l'arrondi)
-    const ot = t.lignes.find((l) => l.kind === 'heures_sup');
-    const otHours = days.map((_, i) => (rules.rateMode === 'forfait' ? Math.max(0, hoursOf[i] - rules.dayHours) : 0));
-    const otAmount = days.map((_, i) => (ot ? round2(otHours[i] * ot.prixUnitaire) : 0));
-    const lastOt = otHours.map((h) => h > 0).lastIndexOf(true);
-    if (ot && lastOt >= 0) otAmount[lastOt] = round2(otAmount[lastOt] + ot.totalHT - otAmount.reduce((a, x) => a + x, 0));
+    const prefix = many ? `${p.title || 'Prestation'} — ` : '';
+    const notePrefix = many ? `${p.title || 'Prestation'} (${dateFr(p.start.slice(0, 10))}) — ` : '';
+    // une salle par jour (créée à la première ligne de ce jour), une pour la presta (montant libre)
+    const subs = new Map<string, string>();
+    const subFor = async (i: number): Promise<string> => {
+      const key = i >= 0 ? days[i].date : '';
+      let id = subs.get(key);
+      if (!id) {
+        const [a, b] = i >= 0 ? dayWindow(days[i], hoursOf[i]) : [p.start, pEnd < p.start ? p.start : pEnd];
+        const sub = await save(db.subprojects, {
+          projectId, name: prefix + (i >= 0 ? prestaDayTitle(days[i]) : p.title || 'Prestation'), venue: p.location?.trim() || undefined,
+          status: 'termine', start: a, end: b < a ? a : b, order: order++,
+        });
+        id = sub.id;
+        subs.set(key, id);
+      }
+      return id;
+    };
+    // heures sup. du jour : ajoutées au poste du jour
+    const otOf = new Map(t.lignes.filter((l) => l.kind === 'heures_sup' && l.date).map((l) => [l.date!, l]));
     for (const l of t.lignes) {
       if (l.kind === 'heures_sup') continue;
       const i = l.date ? days.findIndex((d) => d.date === l.date) : -1;
       const d = i >= 0 ? days[i] : undefined;
       if (l.kind === 'jour' && d) {
         const [a, b] = dayWindow(d, hoursOf[i]);
-        const price = round2(l.totalHT + otAmount[i]);
+        const ot = otOf.get(d.date);
+        const price = round2(l.totalHT + (ot?.totalHT || 0));
         if (!price) continue;
         await save(db.crew, {
-          ...base, personId, function: d.label ? `Technicien – ${d.label}` : 'Technicien', start: a, end: b,
+          projectId, subprojectId: await subFor(i), billable: true, final: true, personId, function: 'Technicien', start: a, end: b,
           rateUnit: l.unité === 'h' ? 'heure' : 'jour', rate: l.prixUnitaire, fixedPrice: price,
-          ...(l.unité === 'h' ? { fixedHours: l.quantité } : {}), ...(otHours[i] ? { fixedOvertime: round2(otHours[i]) } : {}),
-          notes: prefix + l.libellé,
+          ...(l.unité === 'h' ? { fixedHours: l.quantité } : {}), ...(ot ? { fixedOvertime: ot.quantité } : {}),
+          notes: notePrefix + l.libellé,
         });
       } else if (l.kind === 'libre') {
         if (!l.totalHT) continue;
-        await save(db.crew, { ...base, personId, function: 'Technicien', start: p.start, end: pEnd < p.start ? p.start : pEnd, rateUnit: 'jour', rate: l.totalHT, fixedPrice: l.totalHT, notes: prefix + l.libellé });
+        await save(db.crew, { projectId, subprojectId: await subFor(-1), billable: true, final: true, personId, function: 'Technicien', start: p.start, end: pEnd < p.start ? p.start : pEnd, rateUnit: 'jour', rate: l.totalHT, fixedPrice: l.totalHT, notes: notePrefix + l.libellé });
       } else if (l.kind === 'trajet') {
         if (!l.totalHT) continue;
         const [a, b] = d ? dayWindow(d, hoursOf[i]) : [p.start, pEnd];
         await save(db.vehicleAssignments, {
-          ...base, driverId: personId, vehicleId: await prestaVehicle(), start: a, end: b, km: l.quantité, kmManual: true, perKm: l.prixUnitaire,
-          trips: d?.trips ?? 1, price: l.totalHT, notes: prefix + l.libellé,
+          projectId, subprojectId: await subFor(d ? i : -1), billable: true, driverId: personId, vehicleId: await prestaVehicle(),
+          start: a, end: b, km: l.quantité, kmManual: true, perKm: l.prixUnitaire, trips: d?.trips ?? 1, price: l.totalHT, notes: notePrefix + l.libellé,
         });
       } else if (l.totalHT) {
-        // repas, parking et autres frais : frais supplémentaires
-        await cost(prefix + l.libellé, l.quantité, l.prixUnitaire, l.totalHT, l.tva);
+        // forfait repas, parking, repas et autres frais : dans la salle du jour ; sans jour : frais supplémentaires
+        await cost(d ? l.libellé : notePrefix + l.libellé, l.quantité, l.prixUnitaire, l.totalHT, l.tva, d ? await subFor(i) : undefined);
       }
     }
   }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { roundHours, billedTravelKm, effectiveRules, prestaDayHours, prestasToInvoice, prestaTotals, statusAfterEnd, travelDestination } from '../../src/prestations';
+import { roundHours, billedTravelKm, effectiveRules, prestaDayHours, prestasToInvoice, prestaDayTitle, prestaTotals, statusAfterEnd, toggleStep, travelDestination } from '../../src/prestations';
 import type { ClientPrestaRules, Contact, PrestaDay, Prestation } from '../../src/types';
 
 /* Mes prestations : heures, tarifs, trajet (franchise, dépôt), frais TTC, forfait repas, regroupement mensuel. */
@@ -129,8 +129,42 @@ describe('frais et repas', () => {
   it('forfait repas du client par jour (sauf jour décoché)', () => {
     const p = presta({ days: [day('2026-12-12'), day('2026-12-13'), day('2026-12-14', { meal: false })] });
     const r = prestaTotals(p, effectiveRules(client('c1', 'A', { dayRate: 300, mealAllowance: 15 }), p), settings);
-    expect(r.lignes.find((l) => l.kind === 'repas')).toMatchObject({ quantité: 2, prixUnitaire: 15, totalHT: 30, tva: 0 });
+    expect(r.lignes.filter((l) => l.kind === 'repas').map((l) => [l.date, l.quantité, l.totalHT, l.tva])).toEqual([['2026-12-12', 1, 15, 0], ['2026-12-13', 1, 15, 0]]);
     expect(r).toMatchObject({ baseHT: 900, tva: 189, frais: 30, totalTTC: 1119 });
+  });
+
+  it('lignes regroupées par jour : prestation, heures sup., trajet, repas et frais du jour ; frais sans date à la fin', () => {
+    const p = presta({
+      oneWayKm: 80,
+      days: [day('2026-12-15', { start: '08:00', end: '18:30', breakMinutes: 30 }), day('2026-12-16')],
+      expenses: [
+        { id: 'f1', type: 'parking', label: 'Flagey', amount: 8, date: '2026-12-15' },
+        { id: 'f2', type: 'autre', label: 'Câble', amount: 5 },
+        { id: 'f3', type: 'repas', amount: 17.5, date: '2026-12-16' },
+      ],
+    });
+    const r = prestaTotals(p, effectiveRules(client('c1', 'A', { dayRate: 300, overtimeRate: 35, mealAllowance: 15, travel: 'franchise', freeKm: 50, perKm: 0.45 }), p), settings);
+    expect(r.lignes.map((l) => [l.kind, l.date ?? ''])).toEqual([
+      ['jour', '2026-12-15'], ['heures_sup', '2026-12-15'], ['trajet', '2026-12-15'], ['repas', '2026-12-15'], ['frais', '2026-12-15'],
+      ['jour', '2026-12-16'], ['trajet', '2026-12-16'], ['repas', '2026-12-16'], ['frais', '2026-12-16'],
+      ['frais', ''],
+    ]);
+    expect(r.lignes[1]).toMatchObject({ libellé: 'Heures supplémentaires 15/12/2026 (au-delà de 8 h)', quantité: 2, totalHT: 70 });
+    expect(r.heuresSup).toBe(2);
+  });
+
+  it('badges d\'étape cumulables : un tap ajoute, un second retire', () => {
+    expect(toggleStep(undefined, 'Montage')).toBe('Montage');
+    expect(toggleStep('Montage', 'Presta')).toBe('Montage + Presta');
+    expect(toggleStep('Presta', 'Montage')).toBe('Montage + Presta');
+    expect(toggleStep('Montage + Presta', 'Montage')).toBe('Presta');
+    expect(toggleStep('Repérage', 'Presta')).toBe('Repérage + Presta');
+    expect(toggleStep('Presta', 'Presta')).toBe('');
+  });
+
+  it('titre d\'un jour : jour de la semaine, date et étape', () => {
+    expect(prestaDayTitle({ date: '2026-12-15', label: 'Montage' })).toBe('Mardi 15/12/2026 — Montage');
+    expect(prestaDayTitle({ date: '2026-12-13' })).toBe('Dimanche 13/12/2026');
   });
 });
 
