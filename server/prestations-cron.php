@@ -4,6 +4,7 @@
  * (à déposer à côté de sync.php ; tâche planifiée de l'hébergeur toutes les 5 minutes) :
  *
  *   curl -s 'https://fabri.live/fabevent/api/prestations-cron.php?key=…'
+ *   ou, chez OVH (Tâches planifiées, langage PHP) : www/fabevent/api/prestations-cron.php (sans clé, voir plus bas)
  *
  * Clé : 'cronKey' (16 caractères ou plus) de mail-config.php — la même que pour inbox.php (bloc 'inbox'), ou à la
  * racine de mail-config.php, ou dans fabevent-config.php. Sans clé valable : 403.
@@ -24,6 +25,19 @@
  * les réglages.
  */
 ini_set('display_errors', '0');
+
+/*
+ * Lancé directement par l'hébergeur (OVH « Tâches planifiées » : chemin du fichier, ex. www/fabevent/api/prestations-cron.php),
+ * sans passer par le web : pas de clé à donner (seul l'hébergeur peut lancer un fichier ainsi). Le dossier du site
+ * est retrouvé en remontant depuis ce fichier jusqu'au dossier dont le parent contient « fabevent-prive »
+ * (dossier des données), pour retrouver les mêmes bases que par le web.
+ */
+$pcCli = PHP_SAPI === 'cli';
+if ($pcCli && empty($_SERVER['DOCUMENT_ROOT'])) {
+    for ($d = __DIR__; $d !== dirname($d); $d = dirname($d)) {
+        if (is_dir(dirname($d) . '/fabevent-prive')) { $_SERVER['DOCUMENT_ROOT'] = $d; break; }
+    }
+}
 
 require __DIR__ . '/_fabevent.php';
 require __DIR__ . '/_mail.php';
@@ -47,7 +61,7 @@ function pc_cron_key(): string {
 }
 $cronKey = pc_cron_key();
 $key = (string)($_GET['key'] ?? '');
-if ($cronKey === '' || $key === '' || !hash_equals($cronKey, $key)) fe_json(403, ['error' => 'key']);
+if (!$pcCli && ($cronKey === '' || $key === '' || !hash_equals($cronKey, $key))) fe_json(403, ['error' => 'key']);
 
 $TZ = new DateTimeZone((string)(fe_config()['timezone'] ?? 'Europe/Brussels'));
 
