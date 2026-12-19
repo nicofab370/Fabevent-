@@ -124,6 +124,17 @@ describe('facture de mes prestations', () => {
     expect((await tbl('docs').get(doc.id))?.snapshot).toMatchObject({ totalHT: expected.totalHT, totalTTC: expected.totalTTC });
   });
 
+  it('parking refacturé TVA comprise : 21 % sur le parking, total = prestaTotals', async () => {
+    await tbl('contacts').put({ ...client, prestaRules: { ...rules, parkingVat: 'comprise' } } as unknown as Row);
+    const p = presta({ expenses: [{ id: 'e1', type: 'parking', amount: 12.1, date: '2026-12-12' }] });
+    await tbl('prestations').put(p as unknown as Row);
+    const doc = await createPrestaInvoice([p.id]);
+    // 300 + 27 (trajet) + 10 (parking HT) = 337 à 21 % ; forfait repas 15 à 0 %
+    expect(doc.snapshot.vatBreakdown).toEqual([{ rate: 21, ht: 337, vat: 70.77 }, { rate: 0, ht: 15, vat: 0 }]);
+    expect(doc.snapshot.extras?.find((x) => x.label === 'Parking')).toMatchObject({ total: 10, vatRate: 21 });
+    expect((await tbl('costs').toArray()).find((c) => c.label === 'Parking')).toMatchObject({ amount: 10 });
+  });
+
   it('récap mensuel : somme des prestaTotals, libellés précédés de la presta', async () => {
     const a = presta({ title: 'Concert', start: '2026-12-05T08:00', days: [day('2026-12-05')] });
     const b = presta({ title: 'Salon', start: '2026-12-19T08:00', days: [day('2026-12-19'), day('2026-12-20', { hours: 10 })], expenses: [{ id: 'e2', type: 'repas', amount: 18.9 }] });

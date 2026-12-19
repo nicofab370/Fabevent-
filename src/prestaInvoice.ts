@@ -106,16 +106,17 @@ async function prestaPerson(settings: Settings): Promise<string> {
  *  - équipe : le poste « Technicien » du jour, avec les vrais horaires ; montant figé selon les règles du client
  *    (forfait journée + heures sup. du jour, ou heures × taux horaire) ;
  *  - transport : le trajet facturé du jour (km et prix au km) ;
- *  - frais du jour (forfait repas, parking, repas, autres frais ; refacturés TTC, TVA 0 %), rangés dans la salle du jour.
+ *  - frais du jour (forfait repas, parking, repas, autres frais ; refacturés TTC à 0 %, ou parking avec TVA selon le client),
+ *    rangés dans la salle du jour.
  * Montant libre : une salle pour la presta. Frais sans date et lignes ajoutées à la main : frais supplémentaires, à la fin.
  */
 async function fillPrestaProject(projectId: string, sorted: Prestation[], contact: Contact | undefined, settings: Settings, extras: ExtraInvoiceLine[]) {
   const many = sorted.length > 1;
   let costN = 0;
-  const cost = (label: string, qty: number, price: number, total: number, vat: number, subprojectId?: string) => save(db.costs, {
+  const cost = (label: string, qty: number, price: number, total: number, vat: number, subprojectId?: string, mine = vat === 0) => save(db.costs, {
     id: `${projectId}-${String(++costN).padStart(3, '0')}`, projectId, label, qty, price, billable: true, billVatRate: vat,
     // frais avancés (parking, repas) : ce sont aussi mes coûts
-    amount: vat === 0 ? total : 0, category: 'Mes prestations', ...(subprojectId ? { subprojectId } : {}),
+    amount: mine ? total : 0, category: 'Mes prestations', ...(subprojectId ? { subprojectId } : {}),
   });
   const personId = await prestaPerson(settings);
   let order = 0;
@@ -172,7 +173,7 @@ async function fillPrestaProject(projectId: string, sorted: Prestation[], contac
         });
       } else if (l.totalHT) {
         // forfait repas, parking, repas et autres frais : dans la salle du jour ; sans jour : frais supplémentaires
-        await cost(d ? l.libellé : notePrefix + l.libellé, l.quantité, l.prixUnitaire, l.totalHT, l.tva, d ? await subFor(i) : undefined);
+        await cost(d ? l.libellé : notePrefix + l.libellé, l.quantité, l.prixUnitaire, l.totalHT, l.tva, d ? await subFor(i) : undefined, true);
       }
     }
   }

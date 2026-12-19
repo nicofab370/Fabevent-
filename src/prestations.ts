@@ -56,16 +56,16 @@ export interface PrestaLine {
 
 export interface PrestaTotals {
   lignes: PrestaLine[];
-  /** total des lignes soumises à TVA (prestation + trajet) */
+  /** total des lignes soumises à TVA (prestation + trajet + parking refacturé avec TVA) */
   baseHT: number;
-  /** dont prestation (jours, heures sup., montant libre) et trajet */
+  /** dont prestation (jours, heures sup., montant libre) et trajet (le reste : parking avec TVA) */
   prestationHT: number;
   trajetHT: number;
   /** total HT de la facture : base soumise à TVA + frais (non soumis) */
   totalHT: number;
   /** TVA (21 % de baseHT) */
   tva: number;
-  /** forfaits repas + frais : montants TTC refacturés tels quels, sans TVA */
+  /** forfaits repas + frais sans TVA : montants TTC refacturés tels quels */
   frais: number;
   /** totalHT + tva */
   totalTTC: number;
@@ -221,7 +221,10 @@ export function prestaTotals(
   const expenses = (presta.expenses || []).filter((e) => e.amount);
   const expenseLine = (e: PrestaExpense) => {
     const base = PRESTA_EXPENSE_LABELS[e.type] || 'Frais';
-    return line({ kind: 'frais', libellé: e.label ? `${base} : ${e.label}` : base, quantité: 1, unité: 'forfait', prixUnitaire: e.amount, tva: 0, date: e.date, ref: e.id });
+    // parking avec TVA : prix HT = ticket ÷ 1,21 (TVA comprise) ou le ticket lui-même (TVA en plus), puis 21 %
+    const vat = e.type === 'parking' ? rules.parkingVat || 'sans' : 'sans';
+    const price = vat === 'comprise' ? e.amount / (1 + PRESTA_VAT / 100) : e.amount;
+    return line({ kind: 'frais', libellé: e.label ? `${base} : ${e.label}` : base, quantité: 1, unité: 'forfait', prixUnitaire: price, tva: vat === 'sans' ? 0 : PRESTA_VAT, date: e.date, ref: e.id });
   };
 
   if (rules.rateMode === 'libre') {
@@ -268,7 +271,8 @@ export function prestaTotals(
   const frais = sum((l) => l.tva === 0);
   const tva = round2(baseHT * PRESTA_VAT / 100);
   const totalHT = round2(baseHT + frais);
-  return { lignes, baseHT, prestationHT: round2(baseHT - trajetHT), trajetHT, totalHT, tva, frais, totalTTC: round2(totalHT + tva), heures, heuresSup, km: round2(km) };
+  const fraisTVA = sum((l) => l.kind === 'frais' && l.tva > 0);
+  return { lignes, baseHT, prestationHT: round2(baseHT - trajetHT - fraisTVA), trajetHT, totalHT, tva, frais, totalTTC: round2(totalHT + tva), heures, heuresSup, km: round2(km) };
 }
 
 /** Fin effective d'une presta (AAAA-MM-JJTHH:MM) : la plus tardive entre `end` et la fin du dernier jour. */
