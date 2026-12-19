@@ -161,7 +161,7 @@ export function buildDocHtml(doc: Doc, opts: { mark?: boolean } = {}): string {
       : doc.type === 'devis' && st.showSignature ? r(<div className="sign"><div>{tr(doc, 'approval')}</div></div>)
       : isPacking ? r(<div className="sign"><div>{tr(doc, 'preparedBy')}</div><div>{tr(doc, 'checkedBy')}</div></div>) : '',
     'bloc.paiement': paymentBlock(doc),
-    'bloc.mention_tva': s.vatMention ? `<p class="mention">${esc(s.vatMention)}</p>` : '',
+    'bloc.mention_tva': [s.vatMention, deboursMention(doc)].filter(Boolean).map((m) => `<p class="mention">${esc(m!)}</p>`).join(''),
     'bloc.notes': s.notes?.length || s.venueNotes?.length || s.contacts?.length ? r(
       <section className="notes">
         {s.contacts?.length ? (
@@ -256,6 +256,13 @@ export function roomOrderOf(type: Doc['type'], order?: string[]): RoomPart[] {
 }
 
 /** Bloc des salles : horaires, matériel, personnel, transport (ordre au choix), sous-totaux. */
+/** Mention des débours : frais refacturés à 0 % dans une facture au régime normal (exclus de la base, art. 28, 5° du Code de la TVA). */
+export function deboursMention(doc: Doc): string | undefined {
+  const s = doc.snapshot;
+  if ((s.vatRegime || 'normal') !== 'normal' || !s.extras?.some((x) => x.vatRate === 0 && x.total)) return undefined;
+  return 'Frais à 0 % : débours exposés au nom et pour le compte du client, refacturés à l\'identique, hors base d\'imposition (article 28, 5° du Code de la TVA).';
+}
+
 /** Frais supplémentaires qui ne s'affichent dans aucune salle du document (bloc « Frais supplémentaires »). */
 function looseExtras(doc: Doc) {
   const s = doc.snapshot;

@@ -135,6 +135,10 @@ export default function SettingsPage() {
           <Field label="N° d'entreprise / SIRET"><input value={s.company.siret || ''} onChange={(e) => setCo('siret', e.target.value)} /></Field>
           <Field label="N° TVA intracom."><input value={s.company.vatNumber || ''} onChange={(e) => setCo('vatNumber', e.target.value)} /></Field>
           <Field label="Forme juridique et RPM"><input value={s.company.rpm || ''} onChange={(e) => setCo('rpm', e.target.value)} placeholder="SRL · RPM Liège, division Liège" title="Obligatoire sur les factures d'une société belge (Code des sociétés) : forme juridique et registre des personnes morales avec le tribunal" /></Field>
+          <Field label=" " full>
+            <label className="check-row"><input type="checkbox" checked={!!s.company.vatFranchise} onChange={(e) => setS({ ...s, company: { ...s.company, vatFranchise: e.target.checked || undefined } })} /> Régime de la franchise des petites entreprises (art. 56bis du Code de la TVA)</label>
+            {s.company.vatFranchise && <span className="muted" style={{ fontWeight: 400 }}>Aucune TVA sur tes devis et factures, avec la mention « Régime particulier de franchise des petites entreprises ».</span>}
+          </Field>
           {(() => {
             // mentions obligatoires sur une facture belge (AR n° 1 TVA, art. 5 ; Code des sociétés, art. 2:20)
             const miss = [!s.company.name && 'nom', !(s.company.address || s.company.street) && 'adresse', !s.company.siret && "n° d'entreprise (BCE)", !s.company.vatNumber && 'n° de TVA', !s.company.rpm && 'forme juridique et RPM', !s.company.iban && 'IBAN'].filter(Boolean);
@@ -331,6 +335,7 @@ export default function SettingsPage() {
           {(['autoliquidation', 'exonere', 'hors_ue'] as const).map((r) => (
             <Field key={r} label={`Mention légale — ${VAT_REGIME_LABELS[r]}`} full>
               <input value={s.vatMentions?.[r] ?? DEFAULT_VAT_MENTIONS[r]} onChange={(e) => setS({ ...s, vatMentions: { ...s.vatMentions, [r]: e.target.value } })} />
+              {r === 'exonere' && <span className="muted" style={{ fontWeight: 400 }}>Cite l'exonération exacte (article 44, paragraphe et point), par exemple « article 44, § 2, 8° du Code de la TVA ».</span>}
             </Field>
           ))}
           <Field label="Délai de paiement des factures (jours)"><NumInput value={s.paymentDays} onChange={(n) => setS({ ...s, paymentDays: n })} /></Field>

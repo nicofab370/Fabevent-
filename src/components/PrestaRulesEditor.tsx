@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { ClientPrestaRules, PrestaBilling, PrestaParkingVat, PrestaRateMode, PrestaTravelMode } from '../types';
 import { PRESTA_BILLING_LABELS, PRESTA_PARKING_VAT_LABELS, PRESTA_RATE_LABELS, PRESTA_TRAVEL_LABELS } from '../types';
 import { DEFAULT_DAY_HOURS, DEFAULT_FREE_KM, generalRules } from '../prestations';
@@ -43,6 +43,24 @@ export function ChoiceChips<K extends string>({ value, options, onChange, label 
   );
 }
 
+/** Choix de la TVA d'un frais refacturé (comprise, en plus, débours), avec un exemple chiffré. */
+function VatChoice({ label, k, value, general, tag, onChange }: {
+  label: string; k: 'parkingVat' | 'expenseVat'; value?: PrestaParkingVat; general?: PrestaParkingVat; tag: ReactNode; onChange: (v: PrestaParkingVat) => void;
+}) {
+  const v = value || general || 'comprise';
+  const what = k === 'parkingVat' ? 'Ticket de 12,10 €' : 'Frais de 12,10 €';
+  return (
+    <Field label={<>{label}{tag}</>} full>
+      <ChoiceChips label={label} value={v} options={PRESTA_PARKING_VAT_LABELS} onChange={onChange} />
+      <span className="muted" style={{ fontWeight: 400 }}>
+        {v === 'comprise' && `${what} : 10,00 € HT + 2,10 € de TVA (21 %), le client paie 12,10 €.`}
+        {v === 'en_plus' && `${what} : 12,10 € HT + 2,54 € de TVA (21 %), le client paie 14,64 €.`}
+        {v === 'sans' && `${what} : refacturé 12,10 € sans TVA. Seulement pour de vrais débours, payés au nom et pour le compte du client (art. 28, 5° du Code de la TVA) ; un frais payé à ton nom est soumis à la TVA.`}
+      </span>
+    </Field>
+  );
+}
+
 /** Section repliable de la fiche contact (ouverte d'office quand le client a déjà des règles). */
 export function PrestaRulesSection({ value, onChange }: { value?: ClientPrestaRules; onChange: (v: ClientPrestaRules | undefined) => void }) {
   const [open, setOpen] = useState(!!value);
@@ -68,7 +86,7 @@ export function PrestaRulesEditor({ value, onChange, general }: { value?: Client
   const g: ClientPrestaRules = general ? {} : generalRules(settings);
   /** « · général » à côté d'un choix que le client ne fixe pas lui-même */
   const tag = (k: keyof ClientPrestaRules) => (!general && r[k] === undefined ? <span className="muted" style={{ fontWeight: 400 }}> · paramètres généraux</span> : null);
-  const own = (['rateMode', 'dayRate', 'dayHours', 'overtimeRate', 'hourlyRate', 'roundMinutes', 'travel', 'freeKm', 'perKm', 'mealAllowance', 'parkingVat', 'billing'] as const).filter((k) => r[k] !== undefined);
+  const own = (['rateMode', 'dayRate', 'dayHours', 'overtimeRate', 'hourlyRate', 'roundMinutes', 'travel', 'freeKm', 'perKm', 'mealAllowance', 'parkingVat', 'expenseVat', 'billing'] as const).filter((k) => r[k] !== undefined);
   const resetToGeneral = () => {
     const keep: ClientPrestaRules = {};
     for (const k of ['depotAddress', 'depotKm', 'agendaKeywords'] as const) if (r[k] !== undefined) (keep as Record<string, unknown>)[k] = r[k];
@@ -157,18 +175,9 @@ export function PrestaRulesEditor({ value, onChange, general }: { value?: Client
         <span className="muted" style={{ fontWeight: 400 }}>Séparés par des virgules. Un événement de ton agenda dont le titre ou le lieu contient un de ces mots (ou le nom du client) est relié à ce client.</span>
       </Field>
       </>}
-      <Field label="Forfait repas par jour (€, refacturé tel quel)"><OptNum value={r.mealAllowance} onChange={(n) => set('mealAllowance', n)} placeholder={num(g.mealAllowance) || 'aucun'} /></Field>
-      <Field label={<>Parking refacturé{tag('parkingVat')}</>} full>
-        <ChoiceChips label="Parking refacturé" value={(r.parkingVat || g.parkingVat || 'sans') as PrestaParkingVat} options={PRESTA_PARKING_VAT_LABELS} onChange={(k) => set('parkingVat', k)} />
-        <span className="muted" style={{ fontWeight: 400 }}>
-          {(() => {
-            const v = r.parkingVat || g.parkingVat || 'sans';
-            if (v === 'comprise') return 'Ticket de 12,10 € : 10,00 € HT + 2,10 € de TVA (21 %), le client paie 12,10 €.';
-            if (v === 'en_plus') return 'Ticket de 12,10 € : 12,10 € HT + 2,54 € de TVA (21 %), le client paie 14,64 €.';
-            return 'Ticket de 12,10 € : refacturé 12,10 €, sans TVA.';
-          })()}
-        </span>
-      </Field>
+      <Field label="Forfait repas par jour (€)"><OptNum value={r.mealAllowance} onChange={(n) => set('mealAllowance', n)} placeholder={num(g.mealAllowance) || 'aucun'} /></Field>
+      <VatChoice label="TVA du parking refacturé" k="parkingVat" value={r.parkingVat} general={g.parkingVat} tag={tag('parkingVat')} onChange={(v) => set('parkingVat', v)} />
+      <VatChoice label="TVA du forfait repas, des repas et des autres frais" k="expenseVat" value={r.expenseVat} general={g.expenseVat} tag={tag('expenseVat')} onChange={(v) => set('expenseVat', v)} />
       <Field label={<>Facturation{tag('billing')}</>} full>
         <ChoiceChips label="Facturation" value={(r.billing || g.billing || 'presta') as PrestaBilling} options={PRESTA_BILLING_LABELS} onChange={(k) => set('billing', k)} />
       </Field>

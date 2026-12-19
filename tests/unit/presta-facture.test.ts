@@ -36,7 +36,7 @@ class FakeTable {
   filter(fn: (r: Row) => boolean) { return this.coll([...this.rows.values()].filter(fn)); }
 }
 const TABLES = ['prestations', 'contacts', 'projects', 'subprojects', 'costs', 'docs', 'lines', 'crew', 'vehicleAssignments', 'people', 'vehicles', 'equipment', 'categories', 'settings'];
-const fake = vi.hoisted(() => ({ db: {} as Record<string, unknown>, counters: {} as Record<string, number> }));
+const fake = vi.hoisted(() => ({ db: {} as Record<string, unknown>, counters: {} as Record<string, number>, company: { name: 'FabEvent' } as Record<string, unknown> }));
 
 vi.mock('../../src/db', () => ({
   db: fake.db,
@@ -44,7 +44,7 @@ vi.mock('../../src/db', () => ({
   TABLES: [],
   currentWorkspace: () => 'test',
   defaultSettings: {},
-  getSettings: async () => ({ company: { name: 'FabEvent' }, vatRate: 21, paymentDays: 30, quoteValidityDays: 30, counters: {}, factors: [1], factorExtraPerDay: 0, footer: '', presta: { perKm: 0.4, homeAddress: 'Liège' } }),
+  getSettings: async () => ({ company: { ...fake.company }, vatRate: 21, paymentDays: 30, quoteValidityDays: 30, counters: {}, factors: [1], factorExtraPerDay: 0, footer: '', presta: { perKm: 0.4, homeAddress: 'Liège' } }),
   nextNumber: async (k: string) => { fake.counters[k] = (fake.counters[k] || 0) + 1; return `${k}-2026-${String(fake.counters[k]).padStart(3, '0')}`; },
   nextSeriesNumber: async () => null,
 }));
@@ -52,6 +52,7 @@ vi.mock('../../src/db', () => ({
 const { createPrestaInvoice, prestaInvoiceLines, prestaInvoiceName, undoPrestaInvoice } = await import('../../src/prestaInvoice');
 const { refreshDocument } = await import('../../src/documents');
 const { effectiveRules, prestaTotals } = await import('../../src/prestations');
+const { deboursMention } = await import('../../src/components/DocRender');
 
 const t = '2026-01-01T00:00:00.000Z';
 let n = 0;
@@ -60,7 +61,8 @@ const presta = (extra: Partial<Prestation> = {}): Prestation => ({
   id: 'p' + ++n, createdAt: t, updatedAt: t, contactId: 'c1', title: 'Montage', location: 'Namur', start: '2026-12-12T08:00', end: '2026-12-12T16:00',
   days: [day('2026-12-12')], status: 'completee', source: 'manuel', oneWayKm: 80, ...extra,
 });
-const rules: ClientPrestaRules = { rateMode: 'forfait', dayRate: 300, dayHours: 8, overtimeRate: 40, travel: 'franchise', freeKm: 50, perKm: 0.45, mealAllowance: 15, billing: 'mois' };
+// frais en débours (sans TVA) : les montants des tests ci-dessous ; la TVA des frais a ses propres tests
+const rules: ClientPrestaRules = { rateMode: 'forfait', dayRate: 300, dayHours: 8, overtimeRate: 40, travel: 'franchise', freeKm: 50, perKm: 0.45, mealAllowance: 15, billing: 'mois', parkingVat: 'sans', expenseVat: 'sans' };
 const client: Contact = { id: 'c1', createdAt: t, updatedAt: t, type: 'client', company: 'Sono Plus', prestaRules: rules };
 const settings = { presta: { perKm: 0.4 } };
 const tbl = (k: string) => fake.db[k] as FakeTable;
@@ -70,6 +72,7 @@ beforeEach(async () => {
   for (const k of TABLES) fake.db[k] = new FakeTable(k);
   fake.db.transaction = async (...a: unknown[]) => (a[a.length - 1] as () => unknown)();
   for (const k of Object.keys(fake.counters)) delete fake.counters[k];
+  fake.company = { name: 'FabEvent' };
   await tbl('contacts').put(client as unknown as Row);
 });
 
@@ -133,6 +136,21 @@ describe('facture de mes prestations', () => {
     expect(doc.snapshot.vatBreakdown).toEqual([{ rate: 21, ht: 337, vat: 70.77 }, { rate: 0, ht: 15, vat: 0 }]);
     expect(doc.snapshot.extras?.find((x) => x.label === 'Parking')).toMatchObject({ total: 10, vatRate: 21 });
     expect((await tbl('costs').toArray()).find((c) => c.label === 'Parking')).toMatchObject({ amount: 10 });
+  });
+
+  it('débours : mention légale sous les totaux ; franchise des petites entreprises : aucune TVA, mention propre', async () => {
+    const p = presta({ expenses: [{ id: 'e1', type: 'parking', amount: 8, date: '2026-12-12' }] });
+    await tbl('prestations').put(p as unknown as Row);
+    const doc = await createPrestaInvoice([p.id]);
+    expect(deboursMention(doc)).toMatch(/article 28, 5° du Code de la TVA/);
+
+    fake.company = { name: 'FabEvent', vatFranchise: true };
+    const q = presta({ title: 'Salon' });
+    await tbl('prestations').put(q as unknown as Row);
+    const f = await createPrestaInvoice([q.id]);
+    expect(f.snapshot).toMatchObject({ vatRegime: 'exonere', vat: 0, vatMention: 'Régime particulier de franchise des petites entreprises.' });
+    expect(f.snapshot.totalTTC).toBe(f.snapshot.totalHT);
+    expect(deboursMention(f)).toBeUndefined();
   });
 
   it('récap mensuel : somme des prestaTotals, libellés précédés de la presta', async () => {

@@ -68,8 +68,27 @@ export function peppolProblems(doc: Doc): string[] {
   return peppolIssues(doc).map((i) => i.text);
 }
 
-function party(p: { name: string; peppolId?: string; vatNumber?: string; street?: string; city?: string; postalCode?: string; country: string }) {
+/** N° de TVA au format EN 16931 : préfixe du pays (BR-CO-09), sans espaces ni points (« 0123.456.789 » → « BE0123456789 »). */
+export function vatId(vat: string | undefined, country: string): string | undefined {
+  const t = (vat || '').replace(/[\s.\-/]/g, '').toUpperCase();
+  if (!t) return undefined;
+  if (/^[A-Z]{2}/.test(t)) return t;
+  if (country === 'BE' && /^\d{9,10}$/.test(t)) return 'BE' + t.padStart(10, '0');
+  return country + t;
+}
+
+/** N° d'entreprise belge (BCE, 10 chiffres) : celui saisi, sinon déduit du n° de TVA belge. */
+export function bceId(enterprise: string | undefined, vat: string | undefined): string | undefined {
+  const digits = (v?: string) => { const d = (v || '').replace(/[\s.\-/]/g, '').toUpperCase().replace(/^BE/, ''); return /^\d{9,10}$/.test(d) ? d.padStart(10, '0') : undefined; };
+  const v = (vat || '').trim().toUpperCase();
+  return digits(enterprise) || (!v || v.replace(/\s/g, '').startsWith('BE') || /^\d/.test(v) ? digits(vat) : undefined);
+}
+
+function party(p: { name: string; peppolId?: string; vatNumber?: string; enterprise?: string; street?: string; city?: string; postalCode?: string; country: string }, withVat = true) {
   const ep = endpoint(p.peppolId, p.vatNumber);
+  const vat = withVat ? vatId(p.vatNumber, p.country) : undefined;
+  // n° d'entreprise (BT-30 / BT-47) : belge seulement (schéma 0208)
+  const legal = p.country === 'BE' ? bceId(p.enterprise, p.vatNumber) : undefined;
   return `<cac:Party>
       ${ep ? `<cbc:EndpointID schemeID="${esc(ep.scheme)}">${esc(ep.id)}</cbc:EndpointID>` : ''}
       <cac:PostalAddress>
@@ -78,24 +97,29 @@ function party(p: { name: string; peppolId?: string; vatNumber?: string; street?
         ${p.postalCode ? `<cbc:PostalZone>${esc(p.postalCode)}</cbc:PostalZone>` : ''}
         <cac:Country><cbc:IdentificationCode>${p.country}</cbc:IdentificationCode></cac:Country>
       </cac:PostalAddress>
-      ${p.vatNumber ? `<cac:PartyTaxScheme><cbc:CompanyID>${esc(p.vatNumber.replace(/[\s.]/g, ''))}</cbc:CompanyID><cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:PartyTaxScheme>` : ''}
-      <cac:PartyLegalEntity><cbc:RegistrationName>${esc(p.name)}</cbc:RegistrationName></cac:PartyLegalEntity>
+      ${vat ? `<cac:PartyTaxScheme><cbc:CompanyID>${esc(vat)}</cbc:CompanyID><cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:PartyTaxScheme>` : ''}
+      <cac:PartyLegalEntity><cbc:RegistrationName>${esc(p.name)}</cbc:RegistrationName>${legal ? `<cbc:CompanyID schemeID="0208">${legal}</cbc:CompanyID>` : ''}</cac:PartyLegalEntity>
     </cac:Party>`;
 }
 
-function supplier(c: CompanyInfo) {
-  return party({ name: c.name, peppolId: c.peppolId, vatNumber: c.vatNumber, street: c.street, city: c.city, postalCode: c.postalCode, country: countryCode(c.country) });
+function supplier(c: CompanyInfo, withVat: boolean) {
+  return party({ name: c.name, peppolId: c.peppolId, vatNumber: c.vatNumber, enterprise: c.siret, street: c.street, city: c.city, postalCode: c.postalCode, country: countryCode(c.country) }, withVat);
 }
-function customer(c: Contact | undefined, supplierCountry: string) {
+function customer(c: Contact | undefined, supplierCountry: string, withVat: boolean) {
   // adresse de facturation du client si elle est différente de l'adresse principale
   const a = c?.billingAddress?.address ? c.billingAddress : c;
   return party({
-    name: c?.company || 'Client', peppolId: c?.peppolId, vatNumber: c?.vatNumber, street: a?.address, city: a?.city,
+    name: c?.company || 'Client', peppolId: c?.peppolId, vatNumber: c?.vatNumber, enterprise: c?.siret, street: a?.address, city: a?.city,
     postalCode: a?.postalCode, country: countryCode(a?.country || c?.country, supplierCountry),
-  });
+  }, withVat);
 }
 
-interface Line { name: string; qty: number; total: number; /** taux de TVA de la ligne quand il diffère du taux du document */ rate?: number }
+/** Unité UN/ECE rec. 20 : jour (DAY), heure (HUR), sinon pièce (C62). */
+type UnitCode = 'DAY' | 'HUR' | 'C62';
+interface Line { name: string; qty: number; total: number; /** taux de TVA de la ligne quand il diffère du taux du document */ rate?: number; unit?: UnitCode }
+
+/** Motif d'exonération des débours (frais à 0 % d'une facture au régime normal). */
+export const DEBOURS_REASON = 'Débours exposés au nom et pour le compte du client, hors base d\'imposition (article 28, 5° du Code de la TVA)';
 
 /** Lignes facturables avec montants nets (positifs pour un avoir). */
 function collectLines(doc: Doc, sign: number): Line[] {
@@ -104,29 +128,37 @@ function collectLines(doc: Doc, sign: number): Line[] {
   const out: Line[] = [];
   for (const sp of orderedSubprojects(doc)) {
     for (const l of sp.equipment) if (!l.optional && (!l.kid || l.total)) out.push({ name: `${l.name}${l.unit === 'pièce' ? '' : ` (${l.days} j)`} — ${sp.name}`, qty: l.qty, total: l.total, rate: l.vatRate });
-    for (const c of sp.crew) if (c.billable) out.push({ name: `${c.function} (${c.unit === 'heure' ? fmtHours(c.hours || 0) : `${c.days} j`}) — ${sp.name}`, qty: c.unit === 'heure' ? (c.hours || 0) : c.days, total: c.total });
+    for (const c of sp.crew) if (c.billable) out.push({ name: `${c.function} (${c.unit === 'heure' ? fmtHours(c.hours || 0) : `${c.days} j`}) — ${sp.name}`, qty: c.unit === 'heure' ? (c.hours || 0) : c.days, total: c.total, unit: c.unit === 'heure' ? 'HUR' : 'DAY' });
     for (const v of sp.vehicles) if (v.billable) out.push({ name: `Transport ${v.name} — ${sp.name}`, qty: 1, total: v.price });
   }
   for (const x of s.extras || []) out.push({ name: x.label, qty: x.qty, total: x.total, rate: x.vatRate });
   return out.filter((l) => l.total !== 0 || l.qty !== 0);
 }
 
-export function buildUbl(doc: Doc): string {
+/** PDF de la facture, joint au fichier Peppol (AdditionalDocumentReference). */
+export interface UblPdf { name: string; base64: string }
+
+export function buildUbl(doc: Doc, pdf?: UblPdf): string {
   const s = doc.snapshot;
   const isCredit = doc.type === 'avoir';
   const sign = isCredit ? -1 : 1;
   const root = isCredit ? 'CreditNote' : 'Invoice';
   const lineTag = isCredit ? 'CreditNoteLine' : 'InvoiceLine';
   const qtyTag = isCredit ? 'CreditedQuantity' : 'InvoicedQuantity';
-  // catégorie de TVA EN 16931 : S normal, AE autoliquidation, E exonéré, G export hors UE, Z taux zéro
+  // catégorie de TVA EN 16931 : S normal, AE autoliquidation, E exonéré (franchise, art. 44), O hors champ (preneur hors UE)
   const regime = s.vatRegime || 'normal';
-  const cat = regime === 'autoliquidation' ? 'AE' : regime === 'exonere' ? 'E' : regime === 'hors_ue' ? 'G' : s.vatRate > 0 ? 'S' : 'Z';
-  const exCode = cat === 'AE' ? 'VATEX-EU-AE' : cat === 'G' ? 'VATEX-EU-G' : '';
-  const exemption = ['AE', 'E', 'G'].includes(cat)
-    ? `${exCode ? `<cbc:TaxExemptionReasonCode>${exCode}</cbc:TaxExemptionReasonCode>` : ''}<cbc:TaxExemptionReason>${esc(s.vatMention || 'Exonération de TVA')}</cbc:TaxExemptionReason>` : '';
-  // une ligne à 0 % dans une facture au régime normal (ex. frais refacturés) : catégorie Z, pas S (BR-S-05)
-  const catFor = (rate: number) => (cat === 'S' && !rate ? 'Z' : cat);
-  const taxCatFor = (rate: number) => `<cac:TaxCategory><cbc:ID>${catFor(rate)}</cbc:ID><cbc:Percent>${rate}</cbc:Percent>${exemption}<cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:TaxCategory>`;
+  const cat = regime === 'autoliquidation' ? 'AE' : regime === 'exonere' ? 'E' : regime === 'hors_ue' ? 'O' : s.vatRate > 0 ? 'S' : 'Z';
+  // une ligne à 0 % dans une facture au régime normal (frais refacturés à l'identique) : débours, exonérés (E), pas S (BR-S-05) ni Z
+  const catFor = (rate: number) => (cat === 'S' && !rate ? 'E' : cat);
+  const exemptionFor = (c: string) => {
+    if (c === 'S' || c === 'Z') return '';
+    const code = c === 'AE' ? 'VATEX-EU-AE' : c === 'O' ? 'VATEX-EU-O' : '';
+    const reason = cat === 'S' && c === 'E' ? DEBOURS_REASON : s.vatMention || 'Exonération de TVA';
+    return `${code ? `<cbc:TaxExemptionReasonCode>${code}</cbc:TaxExemptionReasonCode>` : ''}<cbc:TaxExemptionReason>${esc(reason)}</cbc:TaxExemptionReason>`;
+  };
+  // hors champ (O) : ni taux (BR-O-05…) ni n° de TVA du vendeur et de l'acheteur (BR-O-02)
+  const pct = (c: string, rate: number) => (c === 'O' ? '' : `<cbc:Percent>${rate}</cbc:Percent>`);
+  const taxCatFor = (rate: number) => { const c = catFor(rate); return `<cac:TaxCategory><cbc:ID>${c}</cbc:ID>${pct(c, rate)}${exemptionFor(c)}<cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:TaxCategory>`; };
   const taxCat = taxCatFor(s.vatRate);
   const lines = collectLines(doc, sign);
   const lineSum = round2(lines.reduce((a, l) => a + l.total, 0));
@@ -141,6 +173,11 @@ export function buildUbl(doc: Doc): string {
     : allowance ? [{ rate: s.vatRate, amount: allowance }] : [];
   const allowanceTotal = round2(allowances.reduce((a, x) => a + x.amount, 0));
   const typeCode = isCredit ? '381' : doc.type === 'acompte' ? '386' : '380';
+  // référence de l'acheteur (BT-10) : son n° de bon de commande ou sa référence, sinon le n° du projet
+  const orderRef = s.project.externalRef?.trim() || undefined;
+  const buyerRef = orderRef || s.project.number;
+  // période de la prestation (BG-14), du début à la fin du projet
+  const period = s.project.start && s.project.end ? [day(s.project.start), day(s.project.end)].sort() : undefined;
 
   const xmlLines = lines.map((l, i) => {
     // quantité réelle si le prix unitaire tombe juste, sinon 1 × montant (validation EN 16931)
@@ -148,13 +185,14 @@ export function buildUbl(doc: Doc): string {
     const exact = l.qty > 0 && round2(unit * l.qty) === round2(l.total);
     const qty = exact ? l.qty : 1;
     const price = exact ? unit : l.total;
+    const c = catFor(l.rate ?? s.vatRate);
     return `  <cac:${lineTag}>
     <cbc:ID>${i + 1}</cbc:ID>
-    <cbc:${qtyTag} unitCode="C62">${qty}</cbc:${qtyTag}>
+    <cbc:${qtyTag} unitCode="${exact ? l.unit || 'C62' : 'C62'}">${qty}</cbc:${qtyTag}>
     <cbc:LineExtensionAmount currencyID="EUR">${amt(l.total)}</cbc:LineExtensionAmount>
     <cac:Item>
       <cbc:Name>${esc((exact ? '' : `${l.qty} × `) + l.name).slice(0, 200)}</cbc:Name>
-      <cac:ClassifiedTaxCategory><cbc:ID>${catFor(l.rate ?? s.vatRate)}</cbc:ID><cbc:Percent>${l.rate ?? s.vatRate}</cbc:Percent><cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:ClassifiedTaxCategory>
+      <cac:ClassifiedTaxCategory><cbc:ID>${c}</cbc:ID>${pct(c, l.rate ?? s.vatRate)}<cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:ClassifiedTaxCategory>
     </cac:Item>
     <cac:Price><cbc:PriceAmount currencyID="EUR">${amt(Math.abs(price))}</cbc:PriceAmount></cac:Price>
   </cac:${lineTag}>`;
@@ -171,13 +209,20 @@ export function buildUbl(doc: Doc): string {
   ${!isCredit && s.dueDate ? `<cbc:DueDate>${day(s.dueDate)}</cbc:DueDate>` : ''}
   <cbc:${isCredit ? 'CreditNoteTypeCode' : 'InvoiceTypeCode'}>${typeCode}</cbc:${isCredit ? 'CreditNoteTypeCode' : 'InvoiceTypeCode'}>
   <cbc:DocumentCurrencyCode>EUR</cbc:DocumentCurrencyCode>
-  <cbc:BuyerReference>${esc(s.project.number)}</cbc:BuyerReference>
+  <cbc:BuyerReference>${esc(buyerRef)}</cbc:BuyerReference>
+  ${period ? `<cac:InvoicePeriod><cbc:StartDate>${period[0]}</cbc:StartDate><cbc:EndDate>${period[1]}</cbc:EndDate></cac:InvoicePeriod>` : ''}
+  ${orderRef ? `<cac:OrderReference><cbc:ID>${esc(orderRef)}</cbc:ID></cac:OrderReference>` : ''}
   ${s.refNumber && isCredit ? `<cac:BillingReference><cac:InvoiceDocumentReference><cbc:ID>${esc(s.refNumber)}</cbc:ID></cac:InvoiceDocumentReference></cac:BillingReference>` : ''}
+  ${pdf ? `<cac:AdditionalDocumentReference>
+    <cbc:ID>${esc(doc.number)}</cbc:ID>
+    <cbc:DocumentDescription>${isCredit ? 'Note de crédit' : 'Facture'} ${esc(doc.number)} (PDF)</cbc:DocumentDescription>
+    <cac:Attachment><cbc:EmbeddedDocumentBinaryObject mimeCode="application/pdf" filename="${esc(pdf.name)}">${pdf.base64}</cbc:EmbeddedDocumentBinaryObject></cac:Attachment>
+  </cac:AdditionalDocumentReference>` : ''}
   <cac:AccountingSupplierParty>
-    ${supplier(s.company)}
+    ${supplier(s.company, cat !== 'O')}
   </cac:AccountingSupplierParty>
   <cac:AccountingCustomerParty>
-    ${customer(s.client, countryCode(s.company.country))}
+    ${customer(s.client, countryCode(s.company.country), cat !== 'O')}
   </cac:AccountingCustomerParty>
   ${!isCredit && s.company.iban ? `<cac:PaymentMeans>
     <cbc:PaymentMeansCode>58</cbc:PaymentMeansCode>

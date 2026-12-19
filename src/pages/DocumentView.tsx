@@ -11,7 +11,7 @@ import { db, getSettings } from '../db';
 import { createDocument } from '../documents';
 import type { Doc, DocStatus, SnapshotSub } from '../types';
 import { DOC_LABELS, DOC_STATUS_LABELS, INVOICE_TYPES } from '../types';
-import { buildUbl, peppolIssues, peppolProblems, withLiveIds } from '../ubl';
+import { buildUbl, peppolIssues, peppolProblems, withLiveIds, type UblPdf } from '../ubl';
 import type { PeppolIssue } from '../ubl';
 import { download, fmtDate, fmtRange, money, orderedSubprojects, parseNumber, save, subKey } from '../utils';
 import { newToken, quoteLink, quotePasswordFor } from '../mailer';
@@ -91,7 +91,19 @@ export default function DocumentView() {
     const d = withLiveIds(doc, st.company, cl);
     const issues = peppolIssues(d);
     if (issues.length) { setPeppol({ issues, doc: d }); return; }
-    download(`${doc.number}.xml`, buildUbl(d), 'application/xml');
+    download(`${doc.number}.xml`, buildUbl(d, await ublPdf()), 'application/xml');
+  };
+  /** PDF de la facture, joint dans le fichier Peppol (le logiciel du client l'affiche) ; absent s'il ne peut pas être généré */
+  const ublPdf = async (made?: Attachment): Promise<UblPdf | undefined> => {
+    try {
+      const a = made || await makePdf();
+      const bytes = new Uint8Array(await a.blob.arrayBuffer());
+      let bin = '';
+      for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+      return { name: a.name, base64: btoa(bin) };
+    } catch {
+      return undefined;
+    }
   };
   const makeCreditNote = async () => {
     const answer = prompt(`Montant HT à créditer (laisser vide = avoir total de ${doc.snapshot.totalHT.toFixed(2)} €)`, '');
@@ -111,12 +123,13 @@ export default function DocumentView() {
     name: `${safeFileName(doc.fileName || title)}.pdf`, type: 'application/pdf', blob: await htmlToPdf(ref.current?.innerHTML || '', DOC_CSS),
   });
   const attachments = async (): Promise<Attachment[]> => {
-    const list = [await makePdf()];
+    const pdf = await makePdf();
+    const list = [pdf];
     // facture : le XML Peppol (UBL) est joint s'il est complet
     const st = await getSettings();
     const cl = doc.snapshot.client?.id ? await db.contacts.get(doc.snapshot.client.id) : undefined;
     const d = withLiveIds(doc, st.company, cl);
-    if (isInvoice && st.attachUbl !== false && !peppolProblems(d).length) list.push({ name: `${doc.number}.xml`, type: 'application/xml', blob: new Blob([buildUbl(d)], { type: 'application/xml' }) });
+    if (isInvoice && st.attachUbl !== false && !peppolProblems(d).length) list.push({ name: `${doc.number}.xml`, type: 'application/xml', blob: new Blob([buildUbl(d, await ublPdf(pdf))], { type: 'application/xml' }) });
     return list;
   };
   /** client : « Bonjour Madame Dupont » (formule d'appel + nom), sinon « Madame, Monsieur » ; jamais le prénom seul */
@@ -257,7 +270,7 @@ export default function DocumentView() {
           </ul>
           <p className="muted">Une fois complété, reviens sur cette facture et clique à nouveau sur « Peppol (XML) » : inutile de la refaire.</p>
           <div className="form-actions">
-            <button type="button" className="secondary" onClick={() => { download(`${doc.number}.xml`, buildUbl(peppol.doc), 'application/xml'); setPeppol(null); }}>Télécharger quand même</button>
+            <button type="button" className="secondary" onClick={async () => { download(`${doc.number}.xml`, buildUbl(peppol.doc, await ublPdf()), 'application/xml'); setPeppol(null); }}>Télécharger quand même</button>
             <button type="button" onClick={() => setPeppol(null)}>Fermer</button>
           </div>
         </Modal>

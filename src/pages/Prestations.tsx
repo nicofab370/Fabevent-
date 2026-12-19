@@ -1113,7 +1113,7 @@ function PrestaForm({ id }: { id: string }) {
                   <Fragment key={i}>
                   {key && key !== prevKey && <tr className="presta-recap-day"><td colSpan={3}>{day ? prestaDayTitle(day) : 'Autres frais'}</td></tr>}
                   <tr>
-                    <td>{l.libellé}{l.tva === 0 ? <span className="muted"> · sans TVA</span> : ''}</td>
+                    <td>{l.libellé}{l.tva === 0 ? <span className="muted"> · débours, sans TVA</span> : ''}</td>
                     <td className="n">{money(l.totalHT)}</td>
                     <td className="presta-recap-x">{drop && <button type="button" className="ghost" onClick={drop} aria-label={`Retirer : ${l.libellé}`} title="Retirer de la facture"><Icon name="x" /></button>}</td>
                   </tr>
