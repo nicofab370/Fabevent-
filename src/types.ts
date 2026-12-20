@@ -1322,6 +1322,8 @@ export interface CompanyInfo {
   peppolId?: string;
   /** forme juridique et registre (obligatoire en Belgique) : ex. « SRL · RPM Liège, division Liège » */
   rpm?: string;
+  /** régime de la franchise des petites entreprises (art. 56bis du Code de la TVA) : aucune TVA facturée, mention obligatoire */
+  vatFranchise?: boolean;
 }
 
 export interface Settings {
@@ -1495,9 +1497,13 @@ export type PrestaTravelMode = 'aucun' | 'complet' | 'franchise';
 export const PRESTA_TRAVEL_LABELS: Record<PrestaTravelMode, string> = { aucun: 'Pas de trajet facturé', complet: 'Aller-retour complet', franchise: 'Avec franchise' };
 /** Facturation : une facture par presta, ou un récapitulatif mensuel par client. */
 export type PrestaBilling = 'presta' | 'mois';
-/** Parking refacturé : sans TVA (tel quel), avec la TVA comprise dans le ticket (ticket ÷ 1,21 + 21 %), ou avec 21 % en plus du ticket. */
+/**
+ * TVA des frais refacturés (parking, repas, autres frais) : TVA comprise dans le montant (montant ÷ 1,21 + 21 %, défaut),
+ * 21 % en plus du montant, ou sans TVA (débours : frais payés au nom et pour le compte du client, art. 28, 5° du Code de la TVA).
+ * Un frais payé à mon nom fait partie du prix de la prestation (art. 26) : il est soumis à la TVA.
+ */
 export type PrestaParkingVat = 'sans' | 'comprise' | 'en_plus';
-export const PRESTA_PARKING_VAT_LABELS: Record<PrestaParkingVat, string> = { sans: 'Sans TVA', comprise: 'TVA comprise dans le ticket', en_plus: 'TVA en plus du ticket' };
+export const PRESTA_PARKING_VAT_LABELS: Record<PrestaParkingVat, string> = { comprise: 'TVA comprise', en_plus: 'TVA en plus', sans: 'Débours (sans TVA)' };
 export const PRESTA_BILLING_LABELS: Record<PrestaBilling, string> = { presta: 'Une facture par prestation', mois: 'Récapitulatif mensuel' };
 export type PrestaSource = 'manuel' | 'agenda';
 export type PrestaExpenseType = 'parking' | 'repas' | 'autre';
@@ -1527,10 +1533,12 @@ export interface ClientPrestaRules {
   depotAddress?: string;
   /** distance aller domicile → dépôt du client (km), calculée ou saisie */
   depotKm?: number;
-  /** forfait repas par jour travaillé (montant TTC refacturé tel quel) ; absent ou 0 = aucun */
+  /** forfait repas par jour travaillé (montant ; TVA selon expenseVat) ; absent ou 0 = aucun */
   mealAllowance?: number;
-  /** parking refacturé sans TVA (défaut), TVA comprise dans le ticket, ou TVA en plus du ticket */
+  /** parking refacturé : TVA comprise dans le ticket (défaut), TVA en plus du ticket, ou débours sans TVA */
   parkingVat?: PrestaParkingVat;
+  /** forfait repas, repas et autres frais refacturés : TVA comprise (défaut), TVA en plus, ou débours sans TVA */
+  expenseVat?: PrestaParkingVat;
   /** mots qui, dans le titre ou le lieu d'un événement d'agenda, désignent ce client (ex. « Forest National, AB ») */
   agendaKeywords?: string;
   /** une facture par presta (défaut) ou un récap mensuel */

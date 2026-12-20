@@ -3,7 +3,7 @@ import { balanceDue, depositsToDeduct } from './invoicing';
 import { db, DEFAULT_DOC_STYLE, getSettings, nextNumber } from './db';
 import { newToken } from './mailer';
 import type { Contact, CustomField, Project, Doc, DocSnapshot, DocType, Lang, ProjectStatus, Settings, SnapshotSub, VatRegime } from './types';
-import { VAT_MENTIONS_I18N } from './i18n';
+import { FRANCHISE_MENTIONS, VAT_MENTIONS_I18N } from './i18n';
 import { DEFAULT_VAT_MENTIONS, structuredCommunication } from './payment';
 import { DISCOUNT_PARTS, INVOICE_TYPES, VENUE_INFO_LABELS, type DiscountPart, type VenueInfo } from './types';
 import { contentsText } from './codes';
@@ -17,6 +17,8 @@ const PREFIX: Record<DocType, 'D' | 'F' | 'AV' | 'BS' | 'FR' | 'RP' | 'CT'> = {
 
 /** Taux et mention selon le régime de TVA du projet (ou, à défaut, du client). */
 function vatFor(regime: VatRegime, s: Settings, lang: Lang = 'fr'): { rate: number; mention?: string } {
+  // franchise des petites entreprises : aucune TVA, mention légale propre au régime
+  if (s.company?.vatFranchise) return { rate: 0, mention: FRANCHISE_MENTIONS[lang] };
   if (regime === 'normal') return { rate: s.vatRate };
   if (lang !== 'fr') return { rate: 0, mention: VAT_MENTIONS_I18N[lang][regime] };
   return { rate: 0, mention: s.vatMentions?.[regime] || DEFAULT_VAT_MENTIONS[regime] };
@@ -90,7 +92,8 @@ async function buildSnapshot(projectId: string, type: DocType, only?: { include?
   const eMap = new Map(equipment.map((e) => [e.id, e]));
   const isQuote = type === 'devis';
   const isPacking = type === 'bon_sortie' || type === 'feuille_route';
-  const regime: VatRegime = project.vatRegime || client?.vatRegime || 'normal';
+  // franchise des petites entreprises : exonéré sur tous les documents
+  const regime: VatRegime = s.company?.vatFranchise ? 'exonere' : project.vatRegime || client?.vatRegime || 'normal';
   const lang: Lang = project.language || client?.language || 'fr';
   const { rate: vatRate, mention: vatMention } = vatFor(regime, s, lang);
 

@@ -68,6 +68,13 @@ export const VAT_SHORT: Record<Lang, Record<VatRegime, string>> = {
   en: { normal: '', autoliquidation: 'reverse charge', exonere: 'exempt', hors_ue: 'outside EU' },
 };
 
+/** Mention obligatoire du régime de la franchise des petites entreprises (art. 56bis du Code de la TVA). */
+export const FRANCHISE_MENTIONS: Record<Lang, string> = {
+  fr: 'Régime particulier de franchise des petites entreprises.',
+  nl: 'Bijzondere vrijstellingsregeling kleine ondernemingen.',
+  en: 'Special exemption scheme for small enterprises (Belgian VAT Code, art. 56bis).',
+};
+
 export const VAT_MENTIONS_I18N: Record<Exclude<Lang, 'fr'>, Record<Exclude<VatRegime, 'normal'>, string>> = {
   nl: {
     autoliquidation: 'Btw verlegd — btw verschuldigd door de afnemer (artikel 196 van richtlijn 2006/112/EG).',

@@ -87,8 +87,58 @@ describe('Peppol : remise répartie par taux (EN 16931)', () => {
     });
     const xml = buildUbl(doc);
     expect(xml).toContain('Technicien (6 h)');
-    expect(xml).toContain('<cbc:InvoicedQuantity unitCode="C62">6</cbc:InvoicedQuantity>');
+    expect(xml).toContain('<cbc:InvoicedQuantity unitCode="HUR">6</cbc:InvoicedQuantity>');
     expect(xml).not.toContain('0 j');
+  });
+});
+
+describe('Peppol : conformité belge et EN 16931', () => {
+  const sub = { name: 'Lundi 15/12/2026 — Montage', start: '', end: '', equipment: [], vehicles: [], subtotal: 300,
+    crew: [{ function: 'Technicien', start: '', end: '', days: 1, rate: 300, total: 300, billable: true, unit: 'jour' as const }] };
+  it('n° de TVA avec préfixe pays, n° d’entreprise, référence du client, période, unité « jour »', () => {
+    const xml = buildUbl(d('facture', 'F-7', {
+      company: { name: 'FabEvent SRL', vatNumber: '0123.456.789', siret: '0123.456.789', country: 'BE', iban: 'BE68539007547034' },
+      client: { id: 'c', createdAt: now, updatedAt: now, type: 'client', company: 'Client SA', vatNumber: 'BE 0876.543.270', country: 'BE' },
+      project: { number: 'P-1', name: 'Test', start: '2026-12-15T08:00', end: '2026-12-16T17:00', discount: 0, externalRef: 'BC-42' },
+      subprojects: [sub], totalHT: 300, vat: 63, totalTTC: 363,
+    }));
+    expect(xml).toContain('<cbc:CompanyID>BE0123456789</cbc:CompanyID>');
+    expect(xml).toContain('<cbc:CompanyID>BE0876543270</cbc:CompanyID>');
+    expect(xml).toContain('<cbc:CompanyID schemeID="0208">0123456789</cbc:CompanyID>');
+    expect(xml).toContain('<cbc:CompanyID schemeID="0208">0876543270</cbc:CompanyID>');
+    expect(xml).toContain('<cbc:BuyerReference>BC-42</cbc:BuyerReference>');
+    expect(xml).toContain('<cac:OrderReference><cbc:ID>BC-42</cbc:ID></cac:OrderReference>');
+    expect(xml).toContain('<cac:InvoicePeriod><cbc:StartDate>2026-12-15</cbc:StartDate><cbc:EndDate>2026-12-16</cbc:EndDate></cac:InvoicePeriod>');
+    expect(xml).toContain('<cbc:InvoicedQuantity unitCode="DAY">1</cbc:InvoicedQuantity>');
+    // ordre UBL : BuyerReference, InvoicePeriod, OrderReference, puis les parties
+    expect(xml.indexOf('<cac:InvoicePeriod>')).toBeLessThan(xml.indexOf('<cac:OrderReference>'));
+    expect(xml.indexOf('<cac:OrderReference>')).toBeLessThan(xml.indexOf('<cac:AccountingSupplierParty>'));
+  });
+  it('frais à 0 % (débours) : catégorie E avec motif, pas Z', () => {
+    const xml = buildUbl(d('facture', 'F-8', {
+      subprojects: [sub], extras: [{ label: 'Parking', qty: 1, unitPrice: 8, total: 8, vatRate: 0 }],
+      totalHT: 308, vat: 63, totalTTC: 371, vatRegime: 'normal',
+      vatBreakdown: [{ rate: 21, ht: 300, vat: 63 }, { rate: 0, ht: 8, vat: 0 }],
+    }));
+    expect(xml).not.toContain('<cbc:ID>Z</cbc:ID>');
+    expect(xml).toMatch(/<cbc:ID>E<\/cbc:ID><cbc:Percent>0<\/cbc:Percent><cbc:TaxExemptionReason>Débours/);
+  });
+  it('client hors UE : catégorie O, sans taux ni n° de TVA, motif VATEX-EU-O', () => {
+    const xml = buildUbl(d('facture', 'F-9', {
+      client: { id: 'c', createdAt: now, updatedAt: now, type: 'client', company: 'Client Inc', vatNumber: 'CHE-123.456.789', country: 'CH' },
+      subprojects: [sub], totalHT: 300, vat: 0, totalTTC: 300, vatRate: 0, vatRegime: 'hors_ue', vatMention: 'Hors champ',
+    }));
+    expect(xml).toContain('<cbc:ID>O</cbc:ID>');
+    expect(xml).toContain('VATEX-EU-O');
+    expect(xml).not.toContain('<cbc:Percent>');
+    expect(xml).not.toContain('<cac:PartyTaxScheme>');
+    // n° d'entreprise du vendeur à la place (BR-CO-26)
+    expect(xml).toContain('<cbc:CompanyID schemeID="0208">0123456789</cbc:CompanyID>');
+  });
+  it('PDF joint (AdditionalDocumentReference)', () => {
+    const xml = buildUbl(d('facture', 'F-10', { subprojects: [sub], totalHT: 300, vat: 63, totalTTC: 363 }), { name: 'F-10.pdf', base64: 'JVBERi0=' });
+    expect(xml).toContain('<cbc:EmbeddedDocumentBinaryObject mimeCode="application/pdf" filename="F-10.pdf">JVBERi0=</cbc:EmbeddedDocumentBinaryObject>');
+    expect(xml.indexOf('<cac:AdditionalDocumentReference>')).toBeLessThan(xml.indexOf('<cac:AccountingSupplierParty>'));
   });
 });
 
