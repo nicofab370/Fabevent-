@@ -39,7 +39,6 @@ export const DEFAULT_PRESTA_RULES: EffectivePrestaRules = {
   parkingVat: 'comprise', expenseVat: 'comprise',
 };
 /** Prestas figées avant la TVA des frais (version 118) : frais sans TVA, comme à leur validation. */
-const FROZEN_BEFORE_EXPENSE_VAT: ClientPrestaRules = { parkingVat: 'sans', expenseVat: 'sans' };
 
 /** Ligne de facture d'une presta (montants HT ; frais : montant TTC avec tva 0). */
 export interface PrestaLine {
@@ -131,7 +130,7 @@ export function effectiveRules(
   // presta validée : ses tarifs figés (plus les changements faits ensuite sur la presta elle-même)
   if (presta?.frozen) {
     const { at: _at, ...frozen } = presta.frozen;
-    return { ...DEFAULT_PRESTA_RULES, ...FROZEN_BEFORE_EXPENSE_VAT, ...defined(frozen), ...defined(presta.rules) };
+    return { ...DEFAULT_PRESTA_RULES, ...defined(frozen), ...defined(presta.rules) };
   }
   // valeurs par défaut < paramètres généraux (Mes prestations) < fiche du client < presta
   return { ...DEFAULT_PRESTA_RULES, ...defined(generalRules(settings)), ...defined(contact?.prestaRules), ...defined(presta?.rules) };
@@ -182,7 +181,9 @@ function travelLabel(date: string, oneWayKm: number, rules: EffectivePrestaRules
 }
 
 /** Prix HT d'un frais refacturé : montant ÷ 1,21 si la TVA est comprise dans le ticket, sinon le montant. */
-const vatPrice = (amount: number, vat: PrestaParkingVat) => (vat === 'comprise' ? amount / (1 + PRESTA_VAT / 100) : amount);
+/** Plus aucun frais à 0 % : l'ancien choix « débours (sans TVA) » vaut « TVA comprise ». */
+const vatMode = (v?: PrestaParkingVat): 'comprise' | 'en_plus' => (v === 'en_plus' ? 'en_plus' : 'comprise');
+const vatPrice = (amount: number, vat: PrestaParkingVat) => (vatMode(vat) === 'comprise' ? amount / (1 + PRESTA_VAT / 100) : amount);
 
 const line = (l: Omit<PrestaLine, 'totalHT'>): PrestaLine => ({ ...l, prixUnitaire: round2(l.prixUnitaire), totalHT: round2(l.quantité * l.prixUnitaire) });
 
@@ -228,10 +229,10 @@ export function prestaTotals(
   const expenses = (presta.expenses || []).filter((e) => e.amount);
   const expenseLine = (e: PrestaExpense) => {
     const base = PRESTA_EXPENSE_LABELS[e.type] || 'Frais';
-    const vat = e.type === 'parking' ? rules.parkingVat || 'sans' : rules.expenseVat || 'sans';
-    return line({ kind: 'frais', libellé: e.label ? `${base} : ${e.label}` : base, quantité: 1, unité: 'forfait', prixUnitaire: vatPrice(e.amount, vat), tva: vat === 'sans' ? 0 : PRESTA_VAT, date: e.date, ref: e.id });
+    const vat = e.type === 'parking' ? rules.parkingVat : rules.expenseVat;
+    return line({ kind: 'frais', libellé: e.label ? `${base} : ${e.label}` : base, quantité: 1, unité: 'forfait', prixUnitaire: vatPrice(e.amount, vatMode(vat)), tva: PRESTA_VAT, date: e.date, ref: e.id });
   };
-  const mealVat = rules.expenseVat || 'sans';
+  const mealVat = vatMode(rules.expenseVat);
 
   if (rules.rateMode === 'libre') {
     lignes.push(line({ kind: 'libre', libellé: 'Prestation', quantité: 1, unité: 'forfait', prixUnitaire: presta.freeAmount || 0, tva: PRESTA_VAT }));
@@ -261,7 +262,7 @@ export function prestaTotals(
       }
     }
     // forfait repas du jour (sauf day.meal === false), refacturé TTC sans TVA
-    if (meal > 0 && d.meal !== false) lignes.push(line({ kind: 'repas', libellé: `Forfait repas ${when}`, quantité: 1, unité: 'jour', prixUnitaire: vatPrice(meal, mealVat), tva: mealVat === 'sans' ? 0 : PRESTA_VAT, date: d.date }));
+    if (meal > 0 && d.meal !== false) lignes.push(line({ kind: 'repas', libellé: `Forfait repas ${when}`, quantité: 1, unité: 'jour', prixUnitaire: vatPrice(meal, mealVat), tva: PRESTA_VAT, date: d.date }));
     // frais (parking, repas, autre) de ce jour : montant TTC tel quel
     if (used.has(d.date)) return;
     used.add(d.date);

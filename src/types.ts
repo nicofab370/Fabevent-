@@ -1499,11 +1499,12 @@ export const PRESTA_TRAVEL_LABELS: Record<PrestaTravelMode, string> = { aucun: '
 export type PrestaBilling = 'presta' | 'mois';
 /**
  * TVA des frais refacturés (parking, repas, autres frais) : TVA comprise dans le montant (montant ÷ 1,21 + 21 %, défaut),
- * 21 % en plus du montant, ou sans TVA (débours : frais payés au nom et pour le compte du client, art. 28, 5° du Code de la TVA).
+ * ou 21 % en plus du montant. (« sans » : ancien choix débours, plus proposé, compté comme « TVA comprise » : rien à 0 %.)
  * Un frais payé à mon nom fait partie du prix de la prestation (art. 26) : il est soumis à la TVA.
  */
 export type PrestaParkingVat = 'sans' | 'comprise' | 'en_plus';
-export const PRESTA_PARKING_VAT_LABELS: Record<PrestaParkingVat, string> = { comprise: 'TVA comprise', en_plus: 'TVA en plus', sans: 'Débours (sans TVA)' };
+/** choix proposés ('sans' n'est plus proposé : ancienne valeur, comptée comme « TVA comprise ») */
+export const PRESTA_PARKING_VAT_LABELS: Record<'comprise' | 'en_plus', string> = { comprise: 'TVA comprise', en_plus: 'TVA en plus' };
 export const PRESTA_BILLING_LABELS: Record<PrestaBilling, string> = { presta: 'Une facture par prestation', mois: 'Récapitulatif mensuel' };
 export type PrestaSource = 'manuel' | 'agenda';
 export type PrestaExpenseType = 'parking' | 'repas' | 'autre';
