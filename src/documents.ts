@@ -171,7 +171,7 @@ async function buildSnapshot(projectId: string, type: DocType, only?: { include?
       // salle installée dans un endroit du lieu : nom de l'endroit, et son adresse si elle diffère
       const spot = spotOf(venueC, sp.spotId);
       const address = spot && ownAddress(spot) ? placeAddress(venueC, spot) : undefined;
-      return { subId: sp.id, name: sp.name, venue: spot ? placeName(venueC, spot) : sp.venue || project.venue, address, start: sp.prepStart || sp.start, end: sp.returnEnd || sp.end, periods, equipment: eq, crew: cr, vehicles: vh, subtotal };
+      return { subId: sp.id, name: sp.name, venue: spot ? placeName(venueC, spot) : sp.venue || project.venue, address, start: sp.prepStart || sp.start, end: sp.returnEnd || sp.end, periods, equipment: eq, crew: cr, vehicles: vh, subtotal, ...(sp.prestaDays?.length ? { prestaDays: sp.prestaDays } : {}) };
     });
 
   // projet offert (gratuit) : tous les montants du document passent à 0
@@ -192,6 +192,7 @@ async function buildSnapshot(projectId: string, type: DocType, only?: { include?
     ...(regime === 'normal' && c.billVatRate !== undefined ? { vatRate: c.billVatRate } : {}),
     // frais rattaché à une salle du document : affiché dans cette salle
     ...(c.subprojectId && snapSubs.some((sp) => sp.subId === c.subprojectId) ? { subId: c.subprojectId } : {}),
+    ...(c.date ? { date: c.date } : {}),
   }));
   // remises sur une partie seulement (matériel, personnel, transport, frais), avant la remise globale
   const partBase: Record<DiscountPart, number> = {

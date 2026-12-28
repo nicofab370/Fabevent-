@@ -108,14 +108,15 @@ describe('facture de mes prestations', () => {
     expect(doc.snapshot.vat).toBe(expected.tva);
     expect(doc.snapshot.totalTTC).toBe(expected.totalTTC);
     expect(doc.snapshot).toMatchObject({ vatRate: 21, vatBreakdown: undefined }); // un seul taux
-    // rangé comme un projet : une salle par jour, avec le technicien (vrais horaires) et le trajet en transport
+    // rangé comme un projet : une salle pour la presta, ses jours en intertitres, avec le technicien (vrais horaires) et le trajet
     expect(doc.snapshot.subprojects).toHaveLength(1);
     const sp = doc.snapshot.subprojects[0];
-    expect(sp.name).toBe('Samedi 12/12/2026');
+    expect(sp.name).toBe('Montage');
+    expect(sp.prestaDays).toEqual([{ date: '2026-12-12', title: 'Samedi 12/12/2026' }]);
     expect(sp.crew.map((c) => [c.function, c.start, c.end, c.unit, c.total, c.overtime])).toEqual([['Technicien', '2026-12-12T08:00', '2026-12-12T19:00', 'jour', 380, 2]]);
     expect(sp.vehicles.map((v) => [v.km, v.price])).toEqual([[60, 27]]);
-    // forfait repas du jour : dans la salle du jour ; parking sans date : frais supplémentaires (TVA 21 %)
-    expect(doc.snapshot.extras?.map((x) => [x.label, x.total, x.vatRate, x.subId === sp.subId])).toEqual([['Forfait repas 12/12/2026', 15, 21, true], ['Parking', 12.5, 21, false]]);
+    // forfait repas daté du jour ; parking sans date : à la fin de la presta (TVA 21 %)
+    expect(doc.snapshot.extras?.map((x) => [x.label, x.total, x.vatRate, x.subId === sp.subId, x.date])).toEqual([['Forfait repas 12/12/2026', 15, 21, true, '2026-12-12'], ['Parking', 12.5, 21, true, undefined]]);
     expect(doc.snapshot.extrasTitle).toBeUndefined();
 
     const project = await tbl('projects').get(doc.projectId);
@@ -192,7 +193,7 @@ describe('facture de mes prestations', () => {
     expect(doc.snapshot.subprojects.map((x) => [x.name.split(' — ')[0], x.venue])).toEqual([['MGS', 'Tour & Taxis'], ['Salon', undefined]]);
   });
 
-  it('récap mensuel : somme des prestaTotals, libellés précédés de la presta', async () => {
+  it('récap mensuel : somme des prestaTotals, une salle par presta, ses jours en intertitres', async () => {
     const a = presta({ title: 'Concert', start: '2026-12-05T08:00', days: [day('2026-12-05')] });
     const b = presta({ title: 'Salon', start: '2026-12-19T08:00', days: [day('2026-12-19'), day('2026-12-20', { hours: 10 })], expenses: [{ id: 'e2', type: 'repas', amount: 18.9 }] });
     await tbl('prestations').bulkPut([a, b] as unknown as Row[]);
@@ -200,17 +201,27 @@ describe('facture de mes prestations', () => {
     const doc = await createPrestaInvoice([b.id, a.id]);
     expect(doc.snapshot.totalHT).toBe(Math.round(sum.reduce((x, s) => x + s.totalHT, 0) * 100) / 100);
     expect(doc.snapshot.totalTTC).toBe(Math.round(sum.reduce((x, s) => x + s.totalTTC, 0) * 100) / 100);
-    // une salle par jour, précédée du titre de la presta
-    expect(doc.snapshot.subprojects.map((x) => [x.name, x.crew.length, x.vehicles.length])).toEqual([
-      ['Concert — Samedi 05/12/2026', 1, 1], ['Salon — Samedi 19/12/2026', 1, 1], ['Salon — Dimanche 20/12/2026', 1, 1],
+    // une salle par presta, ses jours en intertitres
+    expect(doc.snapshot.subprojects.map((x) => [x.name, x.crew.length, x.vehicles.length, x.prestaDays?.map((d) => d.title)])).toEqual([
+      ['Concert', 1, 1, ['Samedi 05/12/2026']], ['Salon', 2, 2, ['Samedi 19/12/2026', 'Dimanche 20/12/2026']],
     ]);
     // 10 h le 20/12 : 2 h sup. sur ce jour-là
-    expect(doc.snapshot.subprojects.slice(1).map((x) => x.crew.map((c) => [c.start, c.end, c.total, c.overtime])[0])).toEqual([['2026-12-19T08:00', '2026-12-19T16:00', 300, undefined], ['2026-12-20T08:00', '2026-12-20T18:00', 380, 2]]);
-    // forfait repas dans la salle de son jour ; repas sans date : frais supplémentaires, précédé de la presta
-    expect(doc.snapshot.extras?.map((x) => [x.label, doc.snapshot.subprojects.find((sp) => sp.subId === x.subId)?.name])).toEqual([
-      ['Forfait repas 05/12/2026', 'Concert — Samedi 05/12/2026'], ['Forfait repas 19/12/2026', 'Salon — Samedi 19/12/2026'],
-      ['Forfait repas 20/12/2026', 'Salon — Dimanche 20/12/2026'], ['Salon (19/12/2026) — Repas', undefined],
+    expect(doc.snapshot.subprojects[1].crew.map((c) => [c.start, c.end, c.total, c.overtime])).toEqual([['2026-12-19T08:00', '2026-12-19T16:00', 300, undefined], ['2026-12-20T08:00', '2026-12-20T18:00', 380, 2]]);
+    // forfait repas sous son jour ; repas sans date : à la fin de sa presta
+    expect(doc.snapshot.extras?.map((x) => [x.label, doc.snapshot.subprojects.find((sp) => sp.subId === x.subId)?.name, x.date])).toEqual([
+      ['Forfait repas 05/12/2026', 'Concert', '2026-12-05'], ['Forfait repas 19/12/2026', 'Salon', '2026-12-19'],
+      ['Forfait repas 20/12/2026', 'Salon', '2026-12-20'], ['Repas', 'Salon', undefined],
     ]);
+    // rendu : la presta en titre une seule fois, ses jours en intertitres, total du jour, sous-total de la presta
+    const html = buildDocHtml(doc).replace(/\s+/g, ' ');
+    expect(html.match(/<h2>Salon<\/h2>/g)).toHaveLength(1);
+    expect(html).toMatch(/class="pday"><td colspan="3">Dimanche 20\/12\/2026<\/td>/i);
+    expect(html).toMatch(/<td>Forfait repas<\/td>/);
+    expect(html).toMatch(/08:00 – 18:00 · 1 j \+ 2 h sup\./);
+    expect(html).toMatch(/Total du jour/);
+    expect(html).toMatch(/class="pday"><td colspan="3">Autres frais<\/td>/i);
+    expect(html).toMatch(/Sous-total Salon :/);
+    expect(html).not.toMatch(/Salon — /);
     expect((await tbl('projects').get(doc.projectId))?.name).toBe('Prestation technicien – Sono Plus – décembre 2026');
     for (const p of [a, b]) expect((await tbl('prestations').get(p.id))?.status).toBe('facturee');
     expect(prestaInvoiceLines([a, b], client, settings).totalHT).toBe(doc.snapshot.totalHT);

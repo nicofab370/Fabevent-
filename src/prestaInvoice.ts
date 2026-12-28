@@ -102,21 +102,19 @@ async function prestaPerson(settings: Settings): Promise<string> {
 
 /**
  * Remplit le projet d'une facture de prestas comme un projet ordinaire (on peut ensuite y ajouter du matériel),
- * une salle par jour presté (« Lundi 15/12/2026 — Montage », précédé du titre de la presta dans un récap) :
- *  - équipe : le poste « Technicien » du jour, avec les vrais horaires ; montant figé selon les règles du client
+ * une salle par presta (titre, dates, lieu), avec ses jours en intertitres (« Lundi 15/12/2026 — Montage ») :
+ *  - équipe : le poste « Technicien » de chaque jour, avec les vrais horaires ; montant figé selon les règles du client
  *    (forfait journée + heures sup. du jour, ou heures × taux horaire) ;
  *  - transport : le trajet facturé du jour (km et prix au km) ;
- *  - frais du jour (forfait repas, parking, repas, autres frais ; refacturés TTC à 0 %, ou parking avec TVA selon le client),
- *    rangés dans la salle du jour.
- * Montant libre : une salle pour la presta. Frais sans date et lignes ajoutées à la main : frais supplémentaires, à la fin.
+ *  - frais du jour (forfait repas, parking, repas, autres frais), datés : rangés sous leur jour ; frais sans date à la fin de la presta.
+ * Lignes ajoutées à la main : frais supplémentaires, à la fin de la facture.
  */
 async function fillPrestaProject(projectId: string, sorted: Prestation[], contact: Contact | undefined, settings: Settings, extras: ExtraInvoiceLine[]) {
-  const many = sorted.length > 1;
   let costN = 0;
-  const cost = (label: string, qty: number, price: number, total: number, vat: number, subprojectId?: string, mine = vat === 0) => save(db.costs, {
+  const cost = (label: string, qty: number, price: number, total: number, vat: number, subprojectId?: string, mine = vat === 0, date?: string) => save(db.costs, {
     id: `${projectId}-${String(++costN).padStart(3, '0')}`, projectId, label, qty, price, billable: true, billVatRate: vat,
     // frais avancés (parking, repas) : ce sont aussi mes coûts
-    amount: mine ? total : 0, category: 'Mes prestations', ...(subprojectId ? { subprojectId } : {}),
+    amount: mine ? total : 0, category: 'Mes prestations', ...(subprojectId ? { subprojectId } : {}), ...(date ? { date } : {}),
   });
   const personId = await prestaPerson(settings);
   let order = 0;
@@ -126,23 +124,20 @@ async function fillPrestaProject(projectId: string, sorted: Prestation[], contac
     const pEnd = prestaEnd(p) || p.end || p.start;
     const days = [...(p.days || [])].sort((a, b) => a.date.localeCompare(b.date));
     const hoursOf = days.map((d) => prestaDayHours(d, rules.roundMinutes));
-    const prefix = many ? `${p.title || 'Prestation'} — ` : '';
-    const notePrefix = many ? `${p.title || 'Prestation'} (${dateFr(p.start.slice(0, 10))}) — ` : '';
-    // une salle par jour (créée à la première ligne de ce jour), une pour la presta (montant libre)
-    const subs = new Map<string, string>();
-    const subFor = async (i: number): Promise<string> => {
-      const key = i >= 0 ? days[i].date : '';
-      let id = subs.get(key);
-      if (!id) {
-        const [a, b] = i >= 0 ? dayWindow(days[i], hoursOf[i]) : [p.start, pEnd < p.start ? p.start : pEnd];
+    // une salle pour la presta (créée à sa première ligne), ses jours en intertitres
+    let subId: string | undefined;
+    const subFor = async (): Promise<string> => {
+      if (!subId) {
+        const a = days.length ? dayWindow(days[0], hoursOf[0])[0] : p.start;
+        const b = days.length ? dayWindow(days[days.length - 1], hoursOf[days.length - 1])[1] : pEnd;
         const sub = await save(db.subprojects, {
-          projectId, name: prefix + (i >= 0 ? prestaDayTitle(days[i]) : p.title || 'Prestation'), venue: p.location?.trim() || undefined,
+          projectId, name: p.title?.trim() || 'Prestation', venue: p.location?.trim() || undefined,
           status: 'termine', start: a, end: b < a ? a : b, order: order++,
+          ...(days.length ? { prestaDays: days.map((d) => ({ date: d.date, title: prestaDayTitle(d) })) } : {}),
         });
-        id = sub.id;
-        subs.set(key, id);
+        subId = sub.id;
       }
-      return id;
+      return subId;
     };
     // heures sup. du jour : ajoutées au poste du jour
     const otOf = new Map(t.lignes.filter((l) => l.kind === 'heures_sup' && l.date).map((l) => [l.date!, l]));
@@ -156,24 +151,24 @@ async function fillPrestaProject(projectId: string, sorted: Prestation[], contac
         const price = round2(l.totalHT + (ot?.totalHT || 0));
         if (!price) continue;
         await save(db.crew, {
-          projectId, subprojectId: await subFor(i), billable: true, final: true, personId, function: 'Technicien', start: a, end: b,
+          projectId, subprojectId: await subFor(), billable: true, final: true, personId, function: 'Technicien', start: a, end: b,
           rateUnit: l.unité === 'h' ? 'heure' : 'jour', rate: l.prixUnitaire, fixedPrice: price,
           ...(l.unité === 'h' ? { fixedHours: l.quantité } : {}), ...(ot ? { fixedOvertime: ot.quantité } : {}),
-          notes: notePrefix + l.libellé,
+          notes: l.libellé,
         });
       } else if (l.kind === 'libre') {
         if (!l.totalHT) continue;
-        await save(db.crew, { projectId, subprojectId: await subFor(-1), billable: true, final: true, personId, function: 'Technicien', start: p.start, end: pEnd < p.start ? p.start : pEnd, rateUnit: 'jour', rate: l.totalHT, fixedPrice: l.totalHT, notes: notePrefix + l.libellé });
+        await save(db.crew, { projectId, subprojectId: await subFor(), billable: true, final: true, personId, function: 'Technicien', start: p.start, end: pEnd < p.start ? p.start : pEnd, rateUnit: 'jour', rate: l.totalHT, fixedPrice: l.totalHT, notes: l.libellé });
       } else if (l.kind === 'trajet') {
         if (!l.totalHT) continue;
         const [a, b] = d ? dayWindow(d, hoursOf[i]) : [p.start, pEnd];
         await save(db.vehicleAssignments, {
-          projectId, subprojectId: await subFor(d ? i : -1), billable: true, driverId: personId, vehicleId: await prestaVehicle(),
-          start: a, end: b, km: l.quantité, kmManual: true, perKm: l.prixUnitaire, trips: d?.trips ?? 1, price: l.totalHT, notes: notePrefix + l.libellé,
+          projectId, subprojectId: await subFor(), billable: true, driverId: personId, vehicleId: await prestaVehicle(),
+          start: a, end: b, km: l.quantité, kmManual: true, perKm: l.prixUnitaire, trips: d?.trips ?? 1, price: l.totalHT, notes: l.libellé,
         });
       } else if (l.totalHT) {
-        // forfait repas, parking, repas et autres frais : dans la salle du jour ; sans jour : frais supplémentaires
-        await cost(d ? l.libellé : notePrefix + l.libellé, l.quantité, l.prixUnitaire, l.totalHT, l.tva, d ? await subFor(i) : undefined, true);
+        // forfait repas, parking, repas et autres frais : sous leur jour ; sans jour : à la fin de la presta
+        await cost(l.libellé, l.quantité, l.prixUnitaire, l.totalHT, l.tva, await subFor(), true, d?.date);
       }
     }
   }
