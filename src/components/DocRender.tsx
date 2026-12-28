@@ -125,7 +125,7 @@ export function buildDocHtml(doc: Doc, opts: { mark?: boolean } = {}): string {
         <h2>{s.extrasTitle || tr(doc, 'extras')}</h2>
         <table>
           <thead><tr><th className="n">{tr(doc, 'qty')}</th><th>{tr(doc, 'item')}</th><th className="n">{tr(doc, 'unitPrice')}</th><th className="n">{tr(doc, 'totalExcl')}</th></tr></thead>
-          <tbody>{looseExtras(doc).map((x, i) => <tr key={i}><td className="n">{x.qty}</td><td>{x.label}{x.supplier && <span className="muted"> — {x.supplier}</span>}</td><td className="n">{money(x.unitPrice)}</td><td className="n">{money(x.total)}</td></tr>)}</tbody>
+          <tbody>{looseExtras(doc).map((x, i) => <tr key={i}><td className="n">{x.qty}</td><td>{x.label}{x.supplier && <span className="muted"> — {x.supplier}</span>}{rateNote(doc, x.vatRate)}</td><td className="n">{money(x.unitPrice)}</td><td className="n">{money(x.total)}</td></tr>)}</tbody>
         </table>
       </section>,
     ) : '',
@@ -143,7 +143,8 @@ export function buildDocHtml(doc: Doc, opts: { mark?: boolean } = {}): string {
           {(() => { const global = Math.round((s.discountAmount - (s.partDiscounts || []).reduce((a, x) => a + x.amount, 0)) * 100) / 100; return global > 0 ? <tr><td>{tr(doc, 'discount')} ({s.project.discount} %)</td><td className="n">− {money(global)}</td></tr> : null; })()}
           {!s.reminder && <tr><td>{tr(doc, 'totalExcl')}</td><td className="n">{money(s.totalHT)}</td></tr>}
           {!s.reminder && (s.vatBreakdown?.length
-            ? s.vatBreakdown.map((b) => <tr key={b.rate}><td>{tr(doc, 'vat')} {b.rate} %</td><td className="n">{money(b.vat)}</td></tr>)
+            // plusieurs taux : base HT de chaque taux (mention légale, et le logiciel comptable sait quoi est à 0 %)
+            ? s.vatBreakdown.map((b, _i, all) => <tr key={b.rate}><td>{tr(doc, 'vat')} {b.rate} %{all.length > 1 ? ` ${tr(doc, 'vatOn')} ${money(b.ht)}` : ''}</td><td className="n">{money(b.vat)}</td></tr>)
             : <tr><td>{tr(doc, 'vat')} {s.vatRate} %{s.vatRegime && s.vatRegime !== 'normal' ? ` (${VAT_SHORT[docLang(doc)][s.vatRegime]})` : ''}</td><td className="n">{money(s.vat)}</td></tr>)}
           <tr className="grand"><td>{s.reminder ? tr(doc, 'remaining') : tr(doc, 'totalIncl')}</td><td className="n">{money(s.totalTTC)}</td></tr>
           {(s.deposits || []).map((d) => <tr key={d.number}><td>{tr(doc, 'deposit')} {d.number}</td><td className="n">− {money(d.ttc)}</td></tr>)}
@@ -256,6 +257,12 @@ export function roomOrderOf(type: Doc['type'], order?: string[]): RoomPart[] {
 }
 
 /** Bloc des salles : horaires, matériel, personnel, transport (ordre au choix), sous-totaux. */
+/** Facture à plusieurs taux : le taux d'une ligne qui n'est pas au taux principal (ex. « TVA 0 % » sur un débours). */
+function rateNote(doc: Doc, rate?: number) {
+  const s = doc.snapshot;
+  return rate != null && rate !== s.vatRate && (s.vatBreakdown?.length || 0) > 1 ? <span className="muted"> · {tr(doc, 'vat')} {rate} %</span> : null;
+}
+
 /** Frais supplémentaires qui ne s'affichent dans aucune salle du document (bloc « Frais supplémentaires »). */
 function looseExtras(doc: Doc) {
   const s = doc.snapshot;
@@ -444,7 +451,7 @@ function Rooms({ doc, st }: { doc: Doc; st: DocStyle }) {
               <h3>{tr(doc, 'extras')}</h3>
               <table>
                 <thead><tr><th className="n">{tr(doc, 'qty')}</th><th>{tr(doc, 'item')}</th><th className="n">{tr(doc, 'unitPrice')}</th><th className="n">{tr(doc, 'totalExcl')}</th></tr></thead>
-                <tbody>{own.map((x, j) => <tr key={j}><td className="n">{x.qty}</td><td>{x.label}{x.supplier && <span className="muted"> — {x.supplier}</span>}</td><td className="n">{money(x.unitPrice)}</td><td className="n">{money(x.total)}</td></tr>)}</tbody>
+                <tbody>{own.map((x, j) => <tr key={j}><td className="n">{x.qty}</td><td>{x.label}{x.supplier && <span className="muted"> — {x.supplier}</span>}{rateNote(doc, x.vatRate)}</td><td className="n">{money(x.unitPrice)}</td><td className="n">{money(x.total)}</td></tr>)}</tbody>
               </table>
             </>}
             {showPrices && st.showSubtotals && <div className="subtotal"><span>{tr(doc, 'subtotal')} {sp.name} : {money(round2(sp.subtotal + own.reduce((a, x) => a + x.total, 0)))}</span></div>}

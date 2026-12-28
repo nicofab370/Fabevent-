@@ -52,6 +52,7 @@ vi.mock('../../src/db', () => ({
 
 const { createPrestaInvoice, prestaInvoiceLines, prestaInvoiceName, undoPrestaInvoice } = await import('../../src/prestaInvoice');
 const { refreshDocument, renumberDocument } = await import('../../src/documents');
+const { buildDocHtml } = await import('../../src/components/DocRender');
 const { effectiveRules, prestaTotals } = await import('../../src/prestations');
 
 const t = '2026-01-01T00:00:00.000Z';
@@ -143,6 +144,13 @@ describe('facture de mes prestations', () => {
     await tbl('prestations').put(p as unknown as Row);
     const doc = await createPrestaInvoice([p.id]);
     expect(doc.snapshot.vatMention || '').not.toMatch(/débours/i);
+    // deux taux : base HT de chaque taux dans les totaux, et le taux 0 % sur la ligne du débours
+    const html = buildDocHtml(doc).replace(/\s+/g, ' ');
+    const b0 = doc.snapshot.vatBreakdown!.find((b) => b.rate === 0)!;
+    expect(b0.ht).toBe(23); // parking 8 + repas 15, en débours dans ces règles
+    expect(html).toMatch(/TVA 0 % sur 23,00/);
+    expect(html).toMatch(/TVA 21 % sur [\d  ]+,\d\d/);
+    expect(html).toMatch(/Parking[^<]*(<[^>]*>[^<]*)*?· TVA 0 %/);
 
     fake.company = { name: 'FabEvent', vatFranchise: true };
     const q = presta({ title: 'Salon' });
