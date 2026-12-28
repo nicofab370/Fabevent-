@@ -142,7 +142,8 @@ function smtp_send(array $s, string $from, array $rcpt, string $data): void {
 }
 /** Envoie un email texte simple ; ['ok'=>true] ou ['ok'=>false,'error'=>…]. */
 /** $atts : pièces jointes [['name' => …, 'type' => …, 'data' => contenu binaire]] ; $bcc : copie cachée */
-function send_mail_simple(string $to, string $subject, string $text, array $atts = [], string $bcc = ''): array {
+/** $replyTo : « Répondre à » (Paramètres → Ma société) ; vide = celle de mail-config.php */
+function send_mail_simple(string $to, string $subject, string $text, array $atts = [], string $bcc = '', string $replyTo = ''): array {
     $cfg = mail_cfg();
     $host = parse_url(fe_api_base(), PHP_URL_HOST) ?: 'localhost';
     $from = (string)($cfg['from'] ?? ('noreply@' . preg_replace('/^www\./', '', explode(':', $host)[0])));
@@ -150,7 +151,7 @@ function send_mail_simple(string $to, string $subject, string $text, array $atts
     $outbox = getenv('FABEVENT_MAIL_OUTBOX') ?: ($cfg['outbox'] ?? '');
     $hdr = fn(string $s) => preg_match('/^[\x20-\x7e]*$/', $s) ? $s : '=?UTF-8?B?' . base64_encode($s) . '?=';
 
-    $reply = (string)($cfg['replyTo'] ?? '');
+    $reply = filter_var($replyTo, FILTER_VALIDATE_EMAIL) ? $replyTo : (string)($cfg['replyTo'] ?? '');
     $headers = "From: " . $hdr($fromName) . " <$from>\r\n" . (filter_var($reply, FILTER_VALIDATE_EMAIL) ? "Reply-To: $reply\r\n" : '') . "MIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\nX-Mailer: FabEvent";
     $body = chunk_split(base64_encode(str_replace(["\r\n", "\r"], "\n", $text)));
     if ($atts) {
@@ -868,9 +869,11 @@ if (isset($_GET['d'])) {
         page('Devis ' . h((string)($d['number'] ?? '')), $head . '<div class="c"><div class="msg ' . ($d['status'] === 'accepte' ? 'ok' : 'ko') . '">Réponse déjà enregistrée : ' . ($d['status'] === 'accepte' ? 'devis accepté' : 'devis refusé') . '.</div></div>');
     $coName = (string)($set['company']['name'] ?? '');
     $coMail = (string)($set['company']['email'] ?? '');
+    // « Répondre à » des mails au client : Paramètres → Ma société → Réponses aux mails (sinon l'email de la société)
+    $coReply = trim((string)($set['company']['replyTo'] ?? '')) ?: $coMail;
     /** devis accepté et signé : enregistrement, projet confirmé, confirmation au client (signature jointe), copie à la société */
     header("Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; img-src data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
-    $finalize = function (array $p) use (&$d, $db, $row, $hist, $opts, $sn, $head, $coName, $coMail, $projName, $client): void {
+    $finalize = function (array $p) use (&$d, $db, $row, $hist, $opts, $sn, $head, $coName, $coMail, $coReply, $projName, $client): void {
         $d['status'] = 'accepte';
         $d['signature'] = [
             'name' => $p['name'], 'role' => $p['role'] !== '' ? $p['role'] : null, 'email' => $p['email'], 'emailVerified' => (bool)$p['verified'],
@@ -919,7 +922,7 @@ if (isset($_GET['d'])) {
             . "\nNous vous remercions pour votre confiance et vous prions d'agréer nos salutations distinguées.\n" . $coName;
         $atts = [];
         if ($p['sig'] !== '' && preg_match('#^data:image/png;base64,([A-Za-z0-9+/=]+)$#', $p['sig'], $m)) $atts[] = ['name' => 'signature-' . preg_replace('/[^\w-]+/', '-', (string)($d['number'] ?? 'devis')) . '.png', 'type' => 'image/png', 'data' => base64_decode($m[1])];
-        $sent = send_mail_simple($p['email'], 'Confirmation : devis ' . (string)($d['number'] ?? '') . ' accepté et signé', $txt, $atts, filter_var($coMail, FILTER_VALIDATE_EMAIL) ? $coMail : '');
+        $sent = send_mail_simple($p['email'], 'Confirmation : devis ' . (string)($d['number'] ?? '') . ' accepté et signé', $txt, $atts, filter_var($coMail, FILTER_VALIDATE_EMAIL) ? $coMail : '', $coReply);
         page('Merci', $head . '<div class="c"><div class="msg ok">Merci ! Le devis est accepté et signé' . ($p['opts'] ? ' avec ' . count($p['opts']) . ' option(s) — total ' . $ttcAll : '') . ' : le projet est confirmé et le matériel réservé.</div>'
             . ($p['sig'] !== '' ? '<p class="m" style="margin-bottom:0">Votre signature :</p><img src="' . h($p['sig']) . '" alt="Signature" style="max-width:100%;max-height:120px;border:1px solid var(--b);border-radius:10px;background:#fff">' : '')
             . '<p class="m">Signé par ' . h($p['name']) . ' le ' . h($when) . '.' . (!empty($sent['ok']) ? ' Une confirmation a été envoyée à ' . h($p['email']) . '.' : '') . '</p></div>');
@@ -967,7 +970,7 @@ if (isset($_GET['d'])) {
             $pending = ['name' => $name, 'role' => $role, 'email' => $email, 'sig' => $sig, 'opts' => $accepted, 'comment' => $com];
             // code à 6 chiffres envoyé à l'adresse indiquée : il prouve que le signataire la lit
             $code = (string)random_int(100000, 999999);
-            $r = send_mail_simple($email, 'Code de signature du devis ' . (string)($d['number'] ?? ''), "Madame, Monsieur,\n\nVoici votre code pour signer le devis " . (string)($d['number'] ?? '') . " (« $projName ») :\n\n    $code\n\nCe code est valable 30 minutes. Si vous n'êtes pas à l'origine de cette demande, ignorez ce message.\n\n$coName");
+            $r = send_mail_simple($email, 'Code de signature du devis ' . (string)($d['number'] ?? ''), "Madame, Monsieur,\n\nVoici votre code pour signer le devis " . (string)($d['number'] ?? '') . " (« $projName ») :\n\n    $code\n\nCe code est valable 30 minutes. Si vous n'êtes pas à l'origine de cette demande, ignorez ce message.\n\n$coName", [], '', $coReply);
             if (empty($r['ok'])) $finalize($pending + ['verified' => false]); // pas d'envoi possible : signature sans vérification de l'adresse
             $d['signPending'] = $pending + ['codeHash' => hash('sha256', $tok . '|' . $code), 'at' => now_u(), 'tries' => 0];
             put_row($db, $row['space'], 'docs', $row['id'], $d);
