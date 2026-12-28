@@ -209,11 +209,12 @@ export async function createPrestaInvoice(prestaIds: string[], opts: { monthly?:
   const sorted = [...prestas].sort((a, b) => a.start.localeCompare(b.start));
   const start = sorted[0].start;
   const end = sorted.map((p) => prestaEnd(p) || p.end).reduce((a, b) => (b > a ? b : a), sorted[0].end || start);
-  const locations = Array.from(new Set(sorted.map((p) => p.location?.trim()).filter((x): x is string => !!x)));
+  // lieu du projet : seulement si toutes les prestas ont le même lieu (sinon une presta sans lieu reprendrait celui d'une autre)
+  const locations = Array.from(new Set(sorted.map((p) => p.location?.trim() || '')));
   const project = await save(db.projects, {
     number: await nextNumber('P'), name: prestaInvoiceName(sorted, contact, monthly), clientId: contactId,
     status: 'termine', start, end: end < start ? start : end, discount: 0,
-    vatRegime: contact?.vatRegime, externalRef: contact?.purchaseNumber, venue: locations.length === 1 ? locations[0] : undefined,
+    vatRegime: contact?.vatRegime, externalRef: contact?.purchaseNumber, venue: locations.length === 1 && locations[0] ? locations[0] : undefined,
     tags: ['Mes prestations'],
     notes: sorted.map((p) => `${dateFr(p.start.slice(0, 10))} · ${p.title}${p.location ? ` · ${p.location}` : ''}`).join('\n'),
   });

@@ -153,6 +153,15 @@ describe('facture de mes prestations', () => {
     expect(deboursMention(f)).toBeUndefined();
   });
 
+  it('récap : une presta sans lieu ne reprend pas le lieu d’une autre', async () => {
+    const a = presta({ title: 'MGS', location: 'Tour & Taxis', start: '2026-12-05T08:00', days: [day('2026-12-05')] });
+    const b = presta({ title: 'Salon', location: '', start: '2026-12-19T08:00', days: [day('2026-12-19')] });
+    await tbl('prestations').bulkPut([a, b] as unknown as Row[]);
+    const doc = await createPrestaInvoice([a.id, b.id]);
+    expect((await tbl('projects').get(doc.projectId))?.venue).toBeUndefined();
+    expect(doc.snapshot.subprojects.map((x) => [x.name.split(' — ')[0], x.venue])).toEqual([['MGS', 'Tour & Taxis'], ['Salon', undefined]]);
+  });
+
   it('récap mensuel : somme des prestaTotals, libellés précédés de la presta', async () => {
     const a = presta({ title: 'Concert', start: '2026-12-05T08:00', days: [day('2026-12-05')] });
     const b = presta({ title: 'Salon', start: '2026-12-19T08:00', days: [day('2026-12-19'), day('2026-12-20', { hours: 10 })], expenses: [{ id: 'e2', type: 'repas', amount: 18.9 }] });
