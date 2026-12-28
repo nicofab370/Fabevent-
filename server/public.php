@@ -101,11 +101,7 @@ function put_row(PDO $db, string $space, string $tbl, string $id, array $data): 
 /* ---------- mot de passe oublié : jetons + envoi d'email (même config que mail.php) ---------- */
 $db->exec('CREATE TABLE IF NOT EXISTS reset_tokens (token TEXT PRIMARY KEY, space TEXT NOT NULL, user_id TEXT NOT NULL, email TEXT NOT NULL, created TEXT NOT NULL, used INTEGER NOT NULL DEFAULT 0)');
 
-function mail_cfg(): array {
-    $f = getenv('FABEVENT_MAIL_CONFIG') ?: __DIR__ . '/mail-config.php';
-    $c = is_file($f) ? (require $f) : [];
-    return is_array($c) ? $c : [];
-}
+function mail_cfg(): array { return fe_load_mail_cfg(); }
 function smtp_send(array $s, string $from, array $rcpt, string $data): void {
     $host = (string)$s['host']; $port = (int)($s['port'] ?? 587); $secure = (string)($s['secure'] ?? ($port === 465 ? 'ssl' : 'tls'));
     $ctx = stream_context_create(['ssl' => ['verify_peer' => true, 'verify_peer_name' => true]]);

@@ -24,9 +24,8 @@ const FE_INBOX_TEXT_MAX = 30000;                                    // caractèr
 
 /** Réglages de la boîte : clé 'inbox' de mail-config.php (null si absente ou incomplète). */
 function inbox_cfg(): ?array {
-    $f = getenv('FABEVENT_MAIL_CONFIG') ?: __DIR__ . '/mail-config.php';
-    $c = is_file($f) ? (require $f) : [];
-    $i = is_array($c) && is_array($c['inbox'] ?? null) ? $c['inbox'] : null;
+    $c = fe_load_mail_cfg();
+    $i = is_array($c['inbox'] ?? null) ? $c['inbox'] : null;
     if (!$i) return null;
     // dossier de .eml à la place d'IMAP (tests)
     if (!empty($i['dir'])) return $i + ['address' => (string)($i['address'] ?? '')];
