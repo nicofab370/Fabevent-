@@ -139,7 +139,7 @@ export function MoreSettings({ s, setS }: Props) {
         )}
       </Section>
 
-      <Section id="series" title="Séries de numéros" hint="Préfixe et compteur propres (ex. « EV-2026- » pour l'événementiel), choisis par type de projet. Sans série : la numérotation habituelle.">
+      <Section id="series" title="Séries de numéros" hint="Préfixe et compteur propres (ex. « EV-2026- » pour l'événementiel), choisis par type de projet et pour les factures de Mes prestations (la case « facture » de la série doit être cochée). Sans série : la numérotation habituelle.">
         <ListEditor<NumberSeries> items={s.numberSeries || []} onChange={(numberSeries) => setS({ ...s, numberSeries: numberSeries.length ? numberSeries : undefined })} addLabel="Série"
           make={() => ({ id: uid(), name: 'Nouvelle série', prefix: 'S-', next: 1, types: ['devis', 'facture'] })}
           render={(sr, upd) => (<>
@@ -160,6 +160,12 @@ export function MoreSettings({ s, setS }: Props) {
                 </select>
               </Field>
             ))}
+            <Field label="Factures de Mes prestations">
+              <select value={s.presta?.seriesId || ''} onChange={(e) => setS({ ...s, presta: { ...s.presta, seriesId: e.target.value || undefined } })}>
+                <option value="">Numérotation habituelle</option>
+                {s.numberSeries!.filter((t) => t.types.includes('facture')).map((t) => <option key={t.id} value={t.id}>{t.name} ({t.prefix}…)</option>)}
+              </select>
+            </Field>
           </div>
         )}
       </Section>

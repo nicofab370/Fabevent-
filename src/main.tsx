@@ -7,7 +7,7 @@ import { currentWorkspace, db } from './db';
 import { DEMO_WORKSPACE, seedDemo } from './demo';
 import './fonts.css';
 import './styles.css';
-import { serverNumber, startSync } from './sync';
+import { serverNumber, serverSetCounter, startSync } from './sync';
 import { setNumberProvider } from './db';
 import { warmUpScanner } from './components/Scanner';
 import { installUndo } from './undo';
@@ -101,7 +101,7 @@ await applyDoneTransfers().catch(() => 0);
 document.addEventListener('gesturestart', (e) => e.preventDefault(), { passive: false });
 
 // synchronisation automatique entre appareils (si un serveur est configuré)
-setNumberProvider(serverNumber);
+setNumberProvider(serverNumber, serverSetCounter);
 startSync();
 startAutoTooltips();
 (window.requestIdleCallback || ((f: () => void) => setTimeout(f, 1500)))(() => warmUpScanner());

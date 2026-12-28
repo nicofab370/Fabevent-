@@ -272,8 +272,30 @@ export async function nextSeriesNumber(seriesId: string): Promise<string | null>
 }
 
 let numberProvider: ((key: string, localNext: number) => Promise<number | null>) | null = null;
+let counterSetter: ((key: string, n: number) => Promise<boolean>) | null = null;
 /** Branche la numérotation sur le serveur de synchronisation. */
-export function setNumberProvider(f: typeof numberProvider) { numberProvider = f; }
+export function setNumberProvider(f: typeof numberProvider, set?: typeof counterSetter) { numberProvider = f; counterSetter = set || null; }
+
+/** Compteur d'un numéro : F-2026-012 → (F-2026, 12) ; numéro d'une série (préfixe + chiffres) → (S-id, n). */
+export function counterOf(number: string, s: Settings): { key: string; n: number } | null {
+  const sr = [...(s.numberSeries || [])].sort((a, b) => b.prefix.length - a.prefix.length)
+    .find((x) => x.prefix && number.startsWith(x.prefix) && /^\d+$/.test(number.slice(x.prefix.length)));
+  if (sr) return { key: `S-${sr.id}`, n: +number.slice(sr.prefix.length) };
+  const m = /^([A-Z]{1,3}-\d{4})-(\d+)$/.exec(number);
+  return m ? { key: m[1], n: +m[2] } : null;
+}
+
+/** La numérotation reprend après ce numéro (le suivant sera n + 1), ici et sur le serveur. Faux si le numéro ne suit aucun compteur. */
+export async function resumeNumberingAt(number: string): Promise<boolean> {
+  const c = counterOf(number, await getSettings());
+  if (!c) return false;
+  await db.transaction('rw', db.settings, async () => {
+    const s = await getSettings();
+    await db.settings.put({ ...s, counters: { ...s.counters, [c.key]: c.n } });
+  });
+  if (counterSetter) await counterSetter(c.key, c.n);
+  return true;
+}
 
 export function appBaseUrl(s: Settings): string {
   if (s.appUrl) return s.appUrl.replace(/#.*$/, '').replace(/\/?$/, '/');

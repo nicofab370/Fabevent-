@@ -36,7 +36,7 @@ class FakeTable {
   filter(fn: (r: Row) => boolean) { return this.coll([...this.rows.values()].filter(fn)); }
 }
 const TABLES = ['prestations', 'contacts', 'projects', 'subprojects', 'costs', 'docs', 'lines', 'crew', 'vehicleAssignments', 'people', 'vehicles', 'equipment', 'categories', 'settings'];
-const fake = vi.hoisted(() => ({ db: {} as Record<string, unknown>, counters: {} as Record<string, number>, company: { name: 'FabEvent' } as Record<string, unknown> }));
+const fake = vi.hoisted(() => ({ db: {} as Record<string, unknown>, counters: {} as Record<string, number>, company: { name: 'FabEvent' } as Record<string, unknown>, series: undefined as undefined | { id: string; prefix: string } }));
 
 vi.mock('../../src/db', () => ({
   db: fake.db,
@@ -44,13 +44,14 @@ vi.mock('../../src/db', () => ({
   TABLES: [],
   currentWorkspace: () => 'test',
   defaultSettings: {},
-  getSettings: async () => ({ company: { ...fake.company }, vatRate: 21, paymentDays: 30, quoteValidityDays: 30, counters: {}, factors: [1], factorExtraPerDay: 0, footer: '', presta: { perKm: 0.4, homeAddress: 'Liège' } }),
+  getSettings: async () => ({ company: { ...fake.company }, vatRate: 21, paymentDays: 30, quoteValidityDays: 30, counters: {}, factors: [1], factorExtraPerDay: 0, footer: '', presta: { perKm: 0.4, homeAddress: 'Liège', seriesId: fake.series?.id }, numberSeries: fake.series ? [{ ...fake.series, name: 'Prestas', next: 1, types: ['facture'] }] : undefined }),
   nextNumber: async (k: string) => { fake.counters[k] = (fake.counters[k] || 0) + 1; return `${k}-2026-${String(fake.counters[k]).padStart(3, '0')}`; },
-  nextSeriesNumber: async () => null,
+  resumeNumberingAt: async (num: string) => { const m = /^([A-Z]+)-\d{4}-(\d+)$/.exec(num); if (!m) return false; fake.counters[m[1]] = +m[2]; return true; },
+  nextSeriesNumber: async (id: string) => (fake.series?.id === id ? `${fake.series.prefix}001` : null),
 }));
 
 const { createPrestaInvoice, prestaInvoiceLines, prestaInvoiceName, undoPrestaInvoice } = await import('../../src/prestaInvoice');
-const { refreshDocument } = await import('../../src/documents');
+const { refreshDocument, renumberDocument } = await import('../../src/documents');
 const { effectiveRules, prestaTotals } = await import('../../src/prestations');
 const { deboursMention } = await import('../../src/components/DocRender');
 
@@ -151,6 +152,36 @@ describe('facture de mes prestations', () => {
     expect(f.snapshot).toMatchObject({ vatRegime: 'exonere', vat: 0, vatMention: 'Régime particulier de franchise des petites entreprises.' });
     expect(f.snapshot.totalTTC).toBe(f.snapshot.totalHT);
     expect(deboursMention(f)).toBeUndefined();
+  });
+
+  it('changer le numéro d’une facture : la numérotation reprend après, sans doublon', async () => {
+    const mk = async (d: string) => { const p = presta({ title: 'J' + d, start: `2026-12-${d}T08:00`, days: [day(`2026-12-${d}`)] }); await tbl('prestations').bulkPut([p] as unknown as Row[]); return createPrestaInvoice([p.id]); };
+    const a = await mk('02');
+    const r = await renumberDocument(a.id, 'F-2026-040');
+    expect(r).toMatchObject({ resumed: true, doc: { number: 'F-2026-040' } });
+    expect(r.doc.snapshot.payment?.communication).toMatch(/^\+\+\+\d{3}\/\d{4}\/\d{5}\+\+\+$/);
+    const b = await mk('03');
+    expect(b.number).toBe('F-2026-041');
+    await expect(renumberDocument(b.id, 'F-2026-040')).rejects.toThrow('déjà pris');
+    // on redescend à 039 : la suivante saute 040, déjà pris
+    await renumberDocument(b.id, 'F-2026-039');
+    expect((await mk('04')).number).toBe('F-2026-041');
+  });
+
+  it('facture de prestas : suit la série de numéros choisie pour Mes prestations', async () => {
+    const a = presta({ title: 'MGS', start: '2026-12-05T08:00', days: [day('2026-12-05')] });
+    await tbl('prestations').bulkPut([a] as unknown as Row[]);
+    fake.series = { id: 's1', prefix: 'TECH-2026-' };
+    try { expect((await createPrestaInvoice([a.id])).number).toBe('TECH-2026-001'); } finally { fake.series = undefined; }
+  });
+
+  it('récap : une presta sans lieu ne reprend pas le lieu d’une autre', async () => {
+    const a = presta({ title: 'MGS', location: 'Tour & Taxis', start: '2026-12-05T08:00', days: [day('2026-12-05')] });
+    const b = presta({ title: 'Salon', location: '', start: '2026-12-19T08:00', days: [day('2026-12-19')] });
+    await tbl('prestations').bulkPut([a, b] as unknown as Row[]);
+    const doc = await createPrestaInvoice([a.id, b.id]);
+    expect((await tbl('projects').get(doc.projectId))?.venue).toBeUndefined();
+    expect(doc.snapshot.subprojects.map((x) => [x.name.split(' — ')[0], x.venue])).toEqual([['MGS', 'Tour & Taxis'], ['Salon', undefined]]);
   });
 
   it('récap mensuel : somme des prestaTotals, libellés précédés de la presta', async () => {

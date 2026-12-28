@@ -314,6 +314,12 @@ export async function serverNumber(key: string, localNext: number): Promise<numb
   } catch { return null; }
 }
 
+/** Recale le compteur du serveur (changement de numéro d'une facture : la numérotation reprend après). */
+export async function serverSetCounter(key: string, n: number): Promise<boolean> {
+  if (!syncEnabled() || !navigator.onLine) return false;
+  try { return !!(await call('setcounter', { ws: ws(), key, n })).ok; } catch { return false; }
+}
+
 export function startSync() {
   if (!syncEnabled()) { emit({ status: 'off' }); return; }
   window.addEventListener('online', () => schedule(500));

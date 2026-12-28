@@ -6,7 +6,7 @@ import { htmlToPdf, safeFileName } from '../pdf';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { DOC_CSS, DocRender } from '../components/DocRender';
 import { Modal, PageHead } from '../components/ui';
-import { refreshDocument, setStatusDeep } from '../documents';
+import { refreshDocument, renumberDocument, setStatusDeep } from '../documents';
 import { db, getSettings } from '../db';
 import { createDocument } from '../documents';
 import type { Doc, DocStatus, SnapshotSub } from '../types';
@@ -221,6 +221,16 @@ export default function DocumentView() {
             <button className="secondary" title="Reprend le contenu actuel du projet (matériel, équipe, transport, frais ajoutés depuis) ; même numéro de facture" onClick={async () => {
               try { await refreshDocument(doc.id); } catch (e) { alert((e as Error).message); }
             }}>Mettre à jour depuis le projet</button>
+          )}
+          {isInvoice && doc.status === 'brouillon' && (
+            <button className="secondary" title="Donne un autre numéro à cette facture (pas encore envoyée) : les factures suivantes reprennent après ce numéro" onClick={async () => {
+              const wanted = prompt(`Nouveau numéro pour ${doc.number}.\nLes factures suivantes reprendront après ce numéro (un numéro déjà pris est refusé).`, doc.number);
+              if (wanted == null) return;
+              try {
+                const r = await renumberDocument(doc.id, wanted);
+                if (r.doc.number !== doc.number) alert(r.resumed ? `Numéro changé : ${r.doc.number}. La prochaine facture de cette série suivra ce numéro.` : `Numéro changé : ${r.doc.number}. Ce numéro ne suit aucune série (ni F-année-n°, ni un préfixe de Séries de numéros) : la numérotation continue comme avant.`);
+              } catch (e) { alert((e as Error).message); }
+            }}>Changer le numéro</button>
           )}
           {doc.snapshot.subprojects.length > 1 && (
             <button className="secondary" title="Changer l'ordre des salles (sous-projets) dans ce document : l'ordre choisi s'affiche, s'imprime, s'exporte et s'envoie tel quel" onClick={() => setOrdering(true)}>Ordre des salles</button>

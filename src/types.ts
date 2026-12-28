@@ -1675,6 +1675,8 @@ export interface PrestaSettings {
   agendaMode?: 'jobs' | 'trier';
   /** adresse qui reçoit les rappels « prestation à compléter » */
   reminderEmail?: string;
+  /** série de numéros des factures de mes prestations (Paramètres → Séries de numéros) */
+  seriesId?: ID;
   /** appareils abonnés aux notifications push */
   pushSubscriptions?: PushSubscriptionInfo[];
 }
