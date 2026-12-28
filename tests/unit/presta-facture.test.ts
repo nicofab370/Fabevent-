@@ -53,7 +53,6 @@ vi.mock('../../src/db', () => ({
 const { createPrestaInvoice, prestaInvoiceLines, prestaInvoiceName, undoPrestaInvoice } = await import('../../src/prestaInvoice');
 const { refreshDocument, renumberDocument } = await import('../../src/documents');
 const { effectiveRules, prestaTotals } = await import('../../src/prestations');
-const { deboursMention } = await import('../../src/components/DocRender');
 
 const t = '2026-01-01T00:00:00.000Z';
 let n = 0;
@@ -139,11 +138,11 @@ describe('facture de mes prestations', () => {
     expect((await tbl('costs').toArray()).find((c) => c.label === 'Parking')).toMatchObject({ amount: 10 });
   });
 
-  it('débours : mention légale sous les totaux ; franchise des petites entreprises : aucune TVA, mention propre', async () => {
+  it('débours : pas de mention sur la facture ; franchise des petites entreprises : aucune TVA, mention propre', async () => {
     const p = presta({ expenses: [{ id: 'e1', type: 'parking', amount: 8, date: '2026-12-12' }] });
     await tbl('prestations').put(p as unknown as Row);
     const doc = await createPrestaInvoice([p.id]);
-    expect(deboursMention(doc)).toMatch(/article 28, 5° du Code de la TVA/);
+    expect(doc.snapshot.vatMention || '').not.toMatch(/débours/i);
 
     fake.company = { name: 'FabEvent', vatFranchise: true };
     const q = presta({ title: 'Salon' });
@@ -151,7 +150,6 @@ describe('facture de mes prestations', () => {
     const f = await createPrestaInvoice([q.id]);
     expect(f.snapshot).toMatchObject({ vatRegime: 'exonere', vat: 0, vatMention: 'Régime particulier de franchise des petites entreprises.' });
     expect(f.snapshot.totalTTC).toBe(f.snapshot.totalHT);
-    expect(deboursMention(f)).toBeUndefined();
   });
 
   it('changer le numéro d’une facture : la numérotation reprend après, sans doublon', async () => {
