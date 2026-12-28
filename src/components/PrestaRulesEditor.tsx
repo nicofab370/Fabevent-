@@ -43,11 +43,11 @@ export function ChoiceChips<K extends string>({ value, options, onChange, label 
   );
 }
 
-/** Choix de la TVA d'un frais refacturé (comprise, en plus, débours), avec un exemple chiffré. */
+/** Choix de la TVA d'un frais refacturé (comprise ou en plus : toujours 21 %), avec un exemple chiffré. */
 function VatChoice({ label, k, value, general, tag, onChange }: {
   label: string; k: 'parkingVat' | 'expenseVat'; value?: PrestaParkingVat; general?: PrestaParkingVat; tag: ReactNode; onChange: (v: PrestaParkingVat) => void;
 }) {
-  const v = value || general || 'comprise';
+  const v = (value || general) === 'en_plus' ? 'en_plus' : 'comprise';
   const what = k === 'parkingVat' ? 'Ticket de 12,10 €' : 'Frais de 12,10 €';
   return (
     <Field label={<>{label}{tag}</>} full>
@@ -55,7 +55,6 @@ function VatChoice({ label, k, value, general, tag, onChange }: {
       <span className="muted" style={{ fontWeight: 400 }}>
         {v === 'comprise' && `${what} : 10,00 € HT + 2,10 € de TVA (21 %), le client paie 12,10 €.`}
         {v === 'en_plus' && `${what} : 12,10 € HT + 2,54 € de TVA (21 %), le client paie 14,64 €.`}
-        {v === 'sans' && `${what} : refacturé 12,10 € sans TVA. Seulement pour de vrais débours, payés au nom et pour le compte du client (art. 28, 5° du Code de la TVA) ; un frais payé à ton nom est soumis à la TVA.`}
       </span>
     </Field>
   );

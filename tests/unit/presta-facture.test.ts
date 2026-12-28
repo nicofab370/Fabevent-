@@ -3,7 +3,7 @@ import type { ClientPrestaRules, Contact, PrestaDay, Prestation } from '../../sr
 
 /*
  * Mes prestations → facture : le projet et la facture générés reprennent EXACTEMENT les lignes de prestaTotals
- * (TVA 21 % sur la prestation et le trajet, 0 % sur les frais et le forfait repas), et les prestas passent « facturées ».
+ * (TVA 21 % sur tout : prestation, trajet, frais et forfait repas — plus rien à 0 %), et les prestas passent « facturées ».
  * La base Dexie est remplacée par une petite base en mémoire (pas d'IndexedDB sous Node).
  */
 
@@ -52,8 +52,8 @@ vi.mock('../../src/db', () => ({
 
 const { createPrestaInvoice, prestaInvoiceLines, prestaInvoiceName, undoPrestaInvoice } = await import('../../src/prestaInvoice');
 const { refreshDocument, renumberDocument } = await import('../../src/documents');
+const { buildDocHtml } = await import('../../src/components/DocRender');
 const { effectiveRules, prestaTotals } = await import('../../src/prestations');
-const { deboursMention } = await import('../../src/components/DocRender');
 
 const t = '2026-01-01T00:00:00.000Z';
 let n = 0;
@@ -63,7 +63,7 @@ const presta = (extra: Partial<Prestation> = {}): Prestation => ({
   days: [day('2026-12-12')], status: 'completee', source: 'manuel', oneWayKm: 80, ...extra,
 });
 // frais en débours (sans TVA) : les montants des tests ci-dessous ; la TVA des frais a ses propres tests
-const rules: ClientPrestaRules = { rateMode: 'forfait', dayRate: 300, dayHours: 8, overtimeRate: 40, travel: 'franchise', freeKm: 50, perKm: 0.45, mealAllowance: 15, billing: 'mois', parkingVat: 'sans', expenseVat: 'sans' };
+const rules: ClientPrestaRules = { rateMode: 'forfait', dayRate: 300, dayHours: 8, overtimeRate: 40, travel: 'franchise', freeKm: 50, perKm: 0.45, mealAllowance: 15, billing: 'mois', parkingVat: 'en_plus', expenseVat: 'en_plus' };
 const client: Contact = { id: 'c1', createdAt: t, updatedAt: t, type: 'client', company: 'Sono Plus', prestaRules: rules };
 const settings = { presta: { perKm: 0.4 } };
 const tbl = (k: string) => fake.db[k] as FakeTable;
@@ -97,9 +97,9 @@ describe('facture de mes prestations', () => {
     const p = presta({ days: [day('2026-12-12', { start: '08:00', end: '19:00', breakMinutes: 60 })], expenses: [{ id: 'e1', type: 'parking', amount: 12.5 }] });
     await tbl('prestations').put(p as unknown as Row);
     const expected = prestaTotals(p, effectiveRules(client, p), settings);
-    // 300 + 2 h sup. × 40 + 2 × (80 − 50) km × 0,45 = 407 (base 21 %) ; repas 15 + parking 12,50 = 27,50 (0 %)
-    expect(expected.baseHT).toBe(407);
-    expect(expected.frais).toBe(27.5);
+    // 300 + 2 h sup. × 40 + 2 × (80 − 50) km × 0,45 = 407 ; + repas 15 + parking 12,50 (TVA en plus) = 434,50, tout à 21 %
+    expect(expected.baseHT).toBe(434.5);
+    expect(expected.frais).toBe(0); // plus de frais à 0 %
 
     const doc = await createPrestaInvoice([p.id]);
     expect(doc.type).toBe('facture');
@@ -107,15 +107,15 @@ describe('facture de mes prestations', () => {
     expect(doc.snapshot.totalHT).toBe(expected.totalHT);
     expect(doc.snapshot.vat).toBe(expected.tva);
     expect(doc.snapshot.totalTTC).toBe(expected.totalTTC);
-    expect(doc.snapshot.vatBreakdown).toEqual([{ rate: 21, ht: 407, vat: 85.47 }, { rate: 0, ht: 27.5, vat: 0 }]);
+    expect(doc.snapshot).toMatchObject({ vatRate: 21, vatBreakdown: undefined }); // un seul taux
     // rangé comme un projet : une salle par jour, avec le technicien (vrais horaires) et le trajet en transport
     expect(doc.snapshot.subprojects).toHaveLength(1);
     const sp = doc.snapshot.subprojects[0];
     expect(sp.name).toBe('Samedi 12/12/2026');
     expect(sp.crew.map((c) => [c.function, c.start, c.end, c.unit, c.total, c.overtime])).toEqual([['Technicien', '2026-12-12T08:00', '2026-12-12T19:00', 'jour', 380, 2]]);
     expect(sp.vehicles.map((v) => [v.km, v.price])).toEqual([[60, 27]]);
-    // forfait repas du jour : dans la salle du jour ; parking sans date : frais supplémentaires (TVA 0 %)
-    expect(doc.snapshot.extras?.map((x) => [x.label, x.total, x.vatRate, x.subId === sp.subId])).toEqual([['Forfait repas 12/12/2026', 15, 0, true], ['Parking', 12.5, 0, false]]);
+    // forfait repas du jour : dans la salle du jour ; parking sans date : frais supplémentaires (TVA 21 %)
+    expect(doc.snapshot.extras?.map((x) => [x.label, x.total, x.vatRate, x.subId === sp.subId])).toEqual([['Forfait repas 12/12/2026', 15, 21, true], ['Parking', 12.5, 21, false]]);
     expect(doc.snapshot.extrasTitle).toBeUndefined();
 
     const project = await tbl('projects').get(doc.projectId);
@@ -133,17 +133,26 @@ describe('facture de mes prestations', () => {
     const p = presta({ expenses: [{ id: 'e1', type: 'parking', amount: 12.1, date: '2026-12-12' }] });
     await tbl('prestations').put(p as unknown as Row);
     const doc = await createPrestaInvoice([p.id]);
-    // 300 + 27 (trajet) + 10 (parking HT) = 337 à 21 % ; forfait repas 15 à 0 %
-    expect(doc.snapshot.vatBreakdown).toEqual([{ rate: 21, ht: 337, vat: 70.77 }, { rate: 0, ht: 15, vat: 0 }]);
+    // 300 + 27 (trajet) + 10 (parking HT) + 15 (forfait repas, TVA en plus) = 352, tout à 21 %
+    expect(doc.snapshot).toMatchObject({ totalHT: 352, vat: 73.92, vatBreakdown: undefined });
     expect(doc.snapshot.extras?.find((x) => x.label === 'Parking')).toMatchObject({ total: 10, vatRate: 21 });
     expect((await tbl('costs').toArray()).find((c) => c.label === 'Parking')).toMatchObject({ amount: 10 });
   });
 
-  it('débours : mention légale sous les totaux ; franchise des petites entreprises : aucune TVA, mention propre', async () => {
+  it('plus rien à 0 % : pas de mention des débours ; franchise des petites entreprises : aucune TVA, mention propre', async () => {
     const p = presta({ expenses: [{ id: 'e1', type: 'parking', amount: 8, date: '2026-12-12' }] });
     await tbl('prestations').put(p as unknown as Row);
     const doc = await createPrestaInvoice([p.id]);
-    expect(deboursMention(doc)).toMatch(/article 28, 5° du Code de la TVA/);
+    expect(doc.snapshot.vatMention || '').not.toMatch(/débours/i);
+    expect(doc.snapshot).toMatchObject({ vatRate: 21, vatBreakdown: undefined });
+    expect(buildDocHtml(doc)).not.toMatch(/TVA 0 %/);
+    // facture à plusieurs taux (autre document) : base HT de chaque taux, et le taux sur la ligne qui diffère
+    const mixed = { ...doc, snapshot: { ...doc.snapshot, vatBreakdown: [{ rate: 21, ht: 300, vat: 63 }, { rate: 6, ht: 8, vat: 0.48 }],
+      extras: [{ label: 'Parking', qty: 1, unitPrice: 8, total: 8, vatRate: 6 }] } };
+    const html = buildDocHtml(mixed).replace(/\s+/g, ' ');
+    expect(html).toMatch(/TVA 6 % sur 8,00/);
+    expect(html).toMatch(/TVA 21 % sur 300,00/);
+    expect(html).toMatch(/Parking[^<]*(<[^>]*>[^<]*)*?· TVA 6 %/);
 
     fake.company = { name: 'FabEvent', vatFranchise: true };
     const q = presta({ title: 'Salon' });
@@ -151,7 +160,6 @@ describe('facture de mes prestations', () => {
     const f = await createPrestaInvoice([q.id]);
     expect(f.snapshot).toMatchObject({ vatRegime: 'exonere', vat: 0, vatMention: 'Régime particulier de franchise des petites entreprises.' });
     expect(f.snapshot.totalTTC).toBe(f.snapshot.totalHT);
-    expect(deboursMention(f)).toBeUndefined();
   });
 
   it('changer le numéro d’une facture : la numérotation reprend après, sans doublon', async () => {
