@@ -1,11 +1,10 @@
-import { nextSeriesNumber } from './db';
 import { balanceDue, depositsToDeduct } from './invoicing';
-import { db, DEFAULT_DOC_STYLE, getSettings, nextNumber } from './db';
+import { db, DEFAULT_DOC_STYLE, getSettings, nextNumber, nextSeriesNumber, resumeNumberingAt } from './db';
 import { newToken } from './mailer';
 import type { Contact, CustomField, Project, Doc, DocSnapshot, DocType, Lang, ProjectStatus, Settings, SnapshotSub, VatRegime } from './types';
 import { FRANCHISE_MENTIONS, VAT_MENTIONS_I18N } from './i18n';
 import { DEFAULT_VAT_MENTIONS, structuredCommunication } from './payment';
-import { DISCOUNT_PARTS, INVOICE_TYPES, VENUE_INFO_LABELS, type DiscountPart, type VenueInfo } from './types';
+import { DISCOUNT_PARTS, DOC_LABELS, INVOICE_TYPES, VENUE_INFO_LABELS, type DiscountPart, type VenueInfo } from './types';
 import { contentsText } from './codes';
 import { categoryLabel, categoryTree } from './categories';
 import { deptOf, ownAddress, placeAddress, placeLinks, placeName, projectPerson, spotOf } from './places';
@@ -352,11 +351,19 @@ export async function createDocument(projectId: string, type: DocType, opts: Doc
   } else {
     // série de numéros du type de projet (devis, factures), sinon la numérotation habituelle
     const st0 = await getSettings();
-    const typeName = (await db.projects.get(projectId))?.typeName;
-    const seriesId = st0.projectTypes?.find((t) => t.name === typeName)?.seriesId;
+    const proj = await db.projects.get(projectId);
+    // factures de mes prestations : leur propre série (le projet créé pour elles n'a pas de type)
+    const seriesId = st0.projectTypes?.find((t) => t.name === proj?.typeName)?.seriesId
+      || (proj?.tags?.includes('Mes prestations') ? st0.presta?.seriesId : undefined);
     const sr = seriesId ? st0.numberSeries?.find((x) => x.id === seriesId) : undefined;
     const kind = type === 'devis' ? 'devis' : type === 'contrat' ? 'contrat' : INVOICE_TYPES.includes(type) ? 'facture' : '';
-    number = (sr && kind && sr.types.includes(kind as 'devis' | 'facture' | 'contrat') ? await nextSeriesNumber(sr.id) : null) || await nextNumber(PREFIX[type]);
+    const draw = async () => (sr && kind && sr.types.includes(kind as 'devis' | 'facture' | 'contrat') ? await nextSeriesNumber(sr.id) : null) || await nextNumber(PREFIX[type]);
+    number = await draw();
+    // numérotation reprise plus bas (numéro de facture changé à la main) : on saute les numéros déjà pris
+    if (INVOICE_TYPES.includes(type)) {
+      const taken = new Set((await db.docs.filter((d) => INVOICE_TYPES.includes(d.type)).toArray()).map((d) => d.number));
+      for (let i = 0; taken.has(number) && i < 1000; i++) number = await draw();
+    }
   }
   // virement : communication structurée belge (ou numéro de facture)
   if ((type === 'facture' || type === 'acompte') && !snapshot.payment) {
@@ -444,3 +451,24 @@ export function kitsTogether<T extends { id: string; parentLineId?: string }>(so
   return out;
 }
 
+
+/**
+ * Changer le numéro d'une facture encore en brouillon (pas envoyée) : la numérotation reprend ensuite après ce numéro.
+ * Refusé si le numéro est déjà pris par une autre facture, un acompte ou un avoir (numérotation sans doublon).
+ */
+export async function renumberDocument(docId: string, wanted: string): Promise<{ doc: Doc; resumed: boolean }> {
+  const doc = await db.docs.get(docId);
+  if (!doc) throw new Error('Document introuvable.');
+  if (!INVOICE_TYPES.includes(doc.type)) throw new Error('Seules les factures, acomptes et avoirs se renumérotent.');
+  if (doc.status !== 'brouillon') throw new Error('Facture déjà envoyée : son numéro ne change plus (crée un avoir puis une nouvelle facture).');
+  const number = wanted.trim();
+  if (!number) throw new Error('Numéro vide.');
+  if (number.length > 30 || !/^[\w./-]+$/.test(number)) throw new Error('Numéro : lettres, chiffres et - / . _ seulement (30 caractères au plus).');
+  if (number === doc.number) return { doc, resumed: false };
+  const clash = await db.docs.filter((d) => d.id !== doc.id && INVOICE_TYPES.includes(d.type) && d.number === number).toArray().then((l) => l[0]);
+  if (clash) throw new Error(`Le numéro ${number} est déjà pris (${DOC_LABELS[clash.type].toLowerCase()} du ${new Date(clash.createdAt).toLocaleDateString('fr-BE')}).`);
+  const pay = doc.snapshot.payment;
+  const payment = pay && (pay.structured ? { ...pay, communication: structuredCommunication(number) } : pay.communication === doc.number ? { ...pay, communication: number } : pay);
+  const saved = await save(db.docs, { ...doc, number, snapshot: { ...doc.snapshot, payment } });
+  return { doc: saved, resumed: await resumeNumberingAt(number) };
+}

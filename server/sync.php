@@ -268,7 +268,7 @@ if ($action === 'next' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $b = body();
     $space_ws = fe_key($WSR);
     $k = (string)($b['key'] ?? '');
-    if (!preg_match('/^[A-Z]{1,3}-\d{4}$/', $k)) out(400, ['error' => 'bad_key']);
+    if (!preg_match('/^([A-Z]{1,3}-\d{4}|S-[A-Za-z0-9_-]{1,40})$/', $k)) out(400, ['error' => 'bad_key']);
     $min = max(1, (int)($b['min'] ?? 1));
     $db->exec('BEGIN IMMEDIATE');
     $g = $db->prepare('SELECT n FROM counters WHERE space = ? AND k = ?');
@@ -278,6 +278,17 @@ if ($action === 'next' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $db->prepare('INSERT OR REPLACE INTO counters (space, k, n) VALUES (?, ?, ?)')->execute([$space_ws, $k, $n]);
     $db->exec('COMMIT');
     out(200, ['n' => $n]);
+}
+
+// changement de numéro d'une facture : la numérotation reprend après ce numéro
+if ($action === 'setcounter' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+    $b = body();
+    $k = (string)($b['key'] ?? '');
+    if (!preg_match('/^([A-Z]{1,3}-\d{4}|S-[A-Za-z0-9_-]{1,40})$/', $k)) out(400, ['error' => 'bad_key']);
+    if (!$ADMIN) out(403, ['error' => 'role']);
+    $n = max(0, (int)($b['n'] ?? 0));
+    $db->prepare('INSERT OR REPLACE INTO counters (space, k, n) VALUES (?, ?, ?)')->execute([fe_key($WSR), $k, $n]);
+    out(200, ['ok' => true, 'n' => $n]);
 }
 
 out(400, ['error' => 'unknown_action']);
