@@ -623,6 +623,8 @@ export interface Subproject extends Base {
   spotId?: ID;
   /** horaires détaillés ; s'ils existent, start/end/prepStart/returnEnd en sont déduits */
   periods?: Period[];
+  /** facture « Mes prestations » : jours de la presta (intertitres de la facture, dans l'ordre) */
+  prestaDays?: PrestaDayHead[];
   groups?: EquipGroup[];
   order: number;
   notes?: string;
@@ -952,8 +954,10 @@ export interface ProjectCost extends Base {
    * refacturés TTC tels quels sur une facture « Mes prestations ») ; absent = taux du document
    */
   billVatRate?: number;
-  /** salle (sous-projet) à laquelle ce frais se rattache sur les documents (ex. le jour d'une facture « Mes prestations ») */
+  /** salle (sous-projet) à laquelle ce frais se rattache sur les documents (ex. la presta d'une facture « Mes prestations ») */
   subprojectId?: ID;
+  /** jour (AAAA-MM-JJ) d'une presta auquel ce frais se rattache : rangé sous ce jour dans la facture */
+  date?: string;
 }
 
 export interface Vehicle extends Base {
@@ -1045,8 +1049,13 @@ export interface SnapshotLine {
   weight?: number;
 }
 
+/** jour d'une presta dans une facture : date (AAAA-MM-JJ) et intitulé (« Samedi 05/12/2026 — Montage ») */
+export interface PrestaDayHead { date: string; title: string }
+
 export interface SnapshotSub {
   name: string;
+  /** facture « Mes prestations » : jours de la presta ; personnel, trajets et frais rangés sous leur jour */
+  prestaDays?: PrestaDayHead[];
   /** id du sous-projet d'origine (permet de réordonner les salles dans le document) */
   subId?: ID;
   /** adresse de l'endroit si elle diffère de celle du projet */
@@ -1121,7 +1130,7 @@ export interface DocSnapshot {
   contactEmail?: string;
   project: Pick<Project, 'number' | 'name' | 'venue' | 'start' | 'end' | 'notes' | 'discount' | 'externalRef'>;
   /** coûts supplémentaires refacturés */
-  extras?: { label: string; qty: number; unitPrice: number; total: number; /** fournisseur (texte libre) : affiché tel quel, absent du document s'il est vide */ supplier?: string; /** taux de TVA propre à la ligne (sinon celui du document) */ vatRate?: number; /** salle du document où la ligne s'affiche (sinon : bloc des frais supplémentaires) */ subId?: ID }[];
+  extras?: { label: string; qty: number; unitPrice: number; total: number; /** fournisseur (texte libre) : affiché tel quel, absent du document s'il est vide */ supplier?: string; /** taux de TVA propre à la ligne (sinon celui du document) */ vatRate?: number; /** salle du document où la ligne s'affiche (sinon : bloc des frais supplémentaires) */ subId?: ID; /** jour d'une presta (AAAA-MM-JJ) */ date?: string }[];
   subprojects: SnapshotSub[];
   totalHT: number;
   /** total des remises : remises par partie + remise globale */

@@ -4,7 +4,7 @@ import { DEFAULT_DOC_STYLE } from '../db';
 import { DEFAULT_HTML, fillTemplate, stripScripts, withDefaults } from '../docTemplate';
 import { epcPayload, qrSvg } from '../payment';
 import { docLang, REMINDER_TEXTS, tr, VAT_SHORT } from '../i18n';
-import type { Doc, DocStyle } from '../types';
+import type { Doc, DocStyle, SnapshotSub } from '../types';
 import { escHtml as esc, fmtDate, money, orderedSubprojects, round2 } from '../utils';
 
 export const DOC_CSS = `
@@ -34,6 +34,10 @@ export const DOC_CSS = `
 .doc tr.grp td{background:var(--accent-soft)!important;color:var(--accent);font-weight:700;font-size:11px;text-transform:uppercase;letter-spacing:.05em}
 .doc td.n,.doc th.n{text-align:right;white-space:nowrap}
 .doc .check{width:22px;height:14px;border:1.5px solid #9ca3af;border-radius:3px;display:inline-block}
+.doc table.presta td{vertical-align:middle}
+.doc table.presta tr.pday td{background:none!important;border-bottom:1.5px solid var(--accent);color:var(--accent);font-weight:700;padding-top:12px}
+.doc table.presta tr.pdaytot td{background:none!important;color:#6b7280;font-size:11px}
+.doc table.presta tr.pdaytot td.n{font-weight:700;color:inherit}
 .doc .subtotal{text-align:right;margin:2px 0 0}.doc .subtotal span{display:inline-block;background:var(--accent-soft);border-radius:6px;padding:4px 10px;font-weight:700}
 .doc .totals{margin-left:auto;width:320px;margin-top:16px;background:var(--accent-soft);border-radius:10px;padding:6px}
 .doc .totals td{border:none;padding:4px 10px;background:none!important}
@@ -270,6 +274,65 @@ function looseExtras(doc: Doc) {
   return (s.extras || []).filter((x) => !x.subId || !subs.has(x.subId));
 }
 
+const hm = (iso: string) => iso.slice(11, 16);
+const num = (n: number) => String(n).replace('.', ',');
+
+/**
+ * Presta d'une facture « Mes prestations » : un seul tableau, la presta en titre (une fois), ses jours en intertitres,
+ * et sous chaque jour le technicien (heures), le trajet et les frais du jour ; total du jour s'il y a plusieurs lignes.
+ */
+function PrestaRoom({ doc, st, sp, many }: { doc: Doc; st: DocStyle; sp: SnapshotSub; many: boolean }) {
+  const s = doc.snapshot;
+  const own = (s.extras || []).filter((x) => x.subId && x.subId === sp.subId);
+  type Row = { label: string; detail: string; total: number };
+  const crewRow = (x: SnapshotSub['crew'][number]): Row => {
+    const end = x.end.slice(0, 10) !== x.start.slice(0, 10) ? `${hm(x.end)} (+1)` : hm(x.end);
+    const qty = x.unit === 'heure' ? `${num(x.hours || 0)} h` : `${x.days} ${tr(doc, 'days')}`;
+    const ot = x.overtime ? ` + ${num(x.overtime)} ${tr(doc, 'overtime')}` : '';
+    return { label: x.function, detail: `${hm(x.start)} – ${end} · ${qty}${ot}`, total: x.total };
+  };
+  const vehRow = (v: SnapshotSub['vehicles'][number]): Row => ({ label: tr(doc, 'trip'), detail: [v.trips ? `${v.trips} A/R` : '', v.km ? `${v.km} km` : ''].filter(Boolean).join(' · '), total: v.price });
+  const extraRow = (x: NonNullable<typeof s.extras>[number]): Row => ({
+    // sous l'intertitre du jour : la date du libellé (« Forfait repas 12/12/2026 ») ferait double emploi
+    label: x.date ? x.label.replace(/\s+\d{2}\/\d{2}\/\d{4}$/, '') : x.label, detail: [x.qty !== 1 ? `${num(x.qty)} × ${money(x.unitPrice)}` : '', x.supplier || '', x.vatRate != null && x.vatRate !== s.vatRate && (s.vatBreakdown?.length || 0) > 1 ? `${tr(doc, 'vat')} ${x.vatRate} %` : ''].filter(Boolean).join(' · '), total: x.total,
+  });
+  const crew = sp.crew.filter((x) => x.billable && !(st.hideZero && !x.total));
+  const veh = sp.vehicles.filter((v) => v.billable);
+  const dated = new Set(sp.prestaDays!.map((d) => d.date));
+  const groups = sp.prestaDays!.map((d) => ({
+    title: d.title,
+    rows: [...crew.filter((x) => x.start.slice(0, 10) === d.date).map(crewRow), ...veh.filter((v) => v.start.slice(0, 10) === d.date).map(vehRow), ...own.filter((x) => x.date === d.date).map(extraRow)],
+  }));
+  const rest = [...crew.filter((x) => !dated.has(x.start.slice(0, 10))).map(crewRow), ...veh.filter((v) => !dated.has(v.start.slice(0, 10))).map(vehRow), ...own.filter((x) => !x.date || !dated.has(x.date)).map(extraRow)];
+  if (rest.length) groups.push({ title: tr(doc, 'otherCosts'), rows: rest });
+  const eq = sp.equipment.filter((l) => !(st.hideZero && !l.total && !l.unitPrice));
+  const total = round2(sp.subtotal + own.reduce((a, x) => a + x.total, 0));
+  const span = (a: string, b: string) => (a.slice(0, 10) === b.slice(0, 10) ? fmtDate(a, false) : `${fmtDate(a, false)} → ${fmtDate(b, false)}`);
+  return (
+    <section>
+      <h2>{sp.name}</h2>
+      <div className="muted">{span(sp.start, sp.end)}{sp.venue && ` · ${sp.venue}`}{sp.address && ` (${sp.address})`}</div>
+      <table className="presta">
+        <thead><tr><th>{tr(doc, 'item')}</th><th>{tr(doc, 'detail')}</th><th className="n">{tr(doc, 'totalExcl')}</th></tr></thead>
+        <tbody>
+          {groups.filter((g) => g.rows.length).map((g, k) => (
+            <Fragment key={k}>
+              <tr className="pday"><td colSpan={3}>{g.title}</td></tr>
+              {g.rows.map((r, j) => <tr key={j}><td>{r.label}</td><td className="muted">{r.detail}</td><td className="n">{money(r.total)}</td></tr>)}
+              {g.rows.length > 1 && <tr className="pdaytot"><td colSpan={2} style={{ textAlign: 'right' }}>{tr(doc, 'dayTotal')}</td><td className="n">{money(round2(g.rows.reduce((a, r) => a + r.total, 0)))}</td></tr>}
+            </Fragment>
+          ))}
+          {eq.length > 0 && <>
+            <tr className="pday"><td colSpan={3}>{tr(doc, 'equipment')}</td></tr>
+            {eq.map((l, j) => <tr key={'e' + j}><td>{l.name}</td><td className="muted">{num(l.qty)} × {money(l.unitPrice)}</td><td className="n">{money(l.total)}</td></tr>)}
+          </>}
+        </tbody>
+      </table>
+      {many && <div className="subtotal"><span>{tr(doc, 'subtotal')} {sp.name} : {money(total)}</span></div>}
+    </section>
+  );
+}
+
 function Rooms({ doc, st }: { doc: Doc; st: DocStyle }) {
   const s = doc.snapshot;
   const showPrices = !s.hidePrices;
@@ -286,6 +349,7 @@ function Rooms({ doc, st }: { doc: Doc; st: DocStyle }) {
       {s.free && <p className="muted"><strong>Projet offert (gratuit)</strong> — aucun montant n'est facturé sur ce document.</p>}
       {s.partialInvoices?.map((p) => <p key={p.number} className="muted">{tr(doc, 'alreadyInvoiced')} {p.number} : {p.rooms.join(', ')} ({money(p.ht)} HT)</p>)}
       {orderedSubprojects(doc).map((sp, i) => {
+        if (sp.prestaDays?.length && showPrices && !isPacking && !isRoadmap) return <PrestaRoom key={i} doc={doc} st={st} sp={sp} many={s.subprojects.length > 1} />;
         const eqLines = sp.equipment.filter((l) => !(showPrices && st.hideZero && !l.total && !l.unitPrice) && !(doc.collapseKits && l.kid));
         const eqTotal = sp.equipment.filter((l) => !l.optional).reduce((a, l) => a + l.total, 0);
         /** frais supplémentaires rattachés à cette salle (ex. repas et parking du jour d'une facture « Mes prestations ») */
