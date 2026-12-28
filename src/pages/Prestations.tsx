@@ -193,7 +193,7 @@ function PrestaRow({ p, contact, settings, toSend, selected, onSelect }: { p: Pr
     <div className={'presta-row-wrap' + (selected ? ' selected' : '')}>
     <button type="button" className={'presta-item' + (p.status === 'a_completer' ? ' todo' : '')} onClick={() => (selecting ? onSelect!() : nav('/prestations/' + p.id))}
       aria-label={selecting ? `${selected ? 'Désélectionner' : 'Sélectionner'} ${p.title || 'la prestation'}` : `Modifier ${p.title || 'la prestation'}`} aria-pressed={selecting ? !!selected : undefined}>
-      {selecting && <span className={'presta-check' + (selected ? ' on' : '')} aria-hidden="true">{selected && <Icon name="check" />}</span>}
+      {selecting && <span className={'presta-selbox' + (selected ? ' on' : '')} aria-hidden="true">{selected && <Icon name="check" />}</span>}
       <span className="presta-date"><b>{d.getDate()}</b><small>{d.toLocaleDateString('fr-BE', { month: 'short' })}</small></span>
       <span className="presta-main">
         <strong>{p.title || 'Prestation'}</strong>
