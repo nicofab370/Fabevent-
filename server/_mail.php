@@ -10,11 +10,7 @@ if (realpath((string)($_SERVER['SCRIPT_FILENAME'] ?? '')) === realpath(__FILE__)
 require_once __DIR__ . '/_fabevent.php';
 
 /** Réglages d'envoi (mail-config.php), tableau vide sans fichier. */
-function fe_mail_cfg(): array {
-    $f = getenv('FABEVENT_MAIL_CONFIG') ?: __DIR__ . '/mail-config.php';
-    $c = is_file($f) ? (require $f) : [];
-    return is_array($c) ? $c : [];
-}
+function fe_mail_cfg(): array { return fe_load_mail_cfg(); }
 
 /** Envoi SMTP minimal (STARTTLS ou SSL, AUTH LOGIN). Lève une exception en cas d'échec. */
 function fe_smtp_send(array $s, string $from, array $rcpt, string $data): void {

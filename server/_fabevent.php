@@ -655,3 +655,21 @@ function fe_open_bases(): array {
     usort($out, fn($a, $b) => strcmp($a['name'], $b['name']));
     return $out;
 }
+
+/**
+ * Réglages des mails (mail-config.php, tableau vide sans fichier).
+ * Toujours relu (le cache PHP d'OVH garderait sinon l'ancienne version un moment après une modification par FTP),
+ * et les serveurs d'exemple (« smtp.exemple.be ») sont ignorés : sans SMTP, l'envoi passe par l'hébergement.
+ */
+function fe_load_mail_cfg(): array {
+    $f = getenv('FABEVENT_MAIL_CONFIG') ?: __DIR__ . '/mail-config.php';
+    if (!is_file($f)) return [];
+    if (function_exists('opcache_invalidate')) @opcache_invalidate($f, true);
+    $c = require $f;
+    if (!is_array($c)) return [];
+    $placeholder = fn($h) => !is_string($h) || trim($h) === '' || stripos($h, 'exemple.') !== false || stripos($h, 'example.') !== false;
+    if (isset($c['smtp']) && (!is_array($c['smtp']) || $placeholder($c['smtp']['host'] ?? ''))) unset($c['smtp']);
+    // boîte IMAP d'exemple : pas de relève, mais on garde le reste du bloc (cronKey des tâches planifiées)
+    if (isset($c['inbox']['host']) && $placeholder($c['inbox']['host'])) unset($c['inbox']['host']);
+    return $c;
+}

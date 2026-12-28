@@ -29,9 +29,7 @@ function out(int $status, array $data): void {
 $U = fe_require(fe_ws($_GET['ws'] ?? '') ?: null);   // session FabEvent (sur la base indiquée, sinon n'importe laquelle)
 
 /* ---------- réglages ---------- */
-$cfgFile = getenv('FABEVENT_MAIL_CONFIG') ?: __DIR__ . '/mail-config.php';
-$cfg = is_file($cfgFile) ? (require $cfgFile) : [];
-if (!is_array($cfg)) $cfg = [];
+$cfg = fe_load_mail_cfg();
 $outbox = getenv('FABEVENT_MAIL_OUTBOX') ?: ($cfg['outbox'] ?? '');   // tests : les mails sont écrits dans un dossier
 $host = parse_url(fe_api_base(), PHP_URL_HOST) ?: 'localhost';
 $from = (string)($cfg['from'] ?? ('noreply@' . preg_replace('/^www\./', '', explode(':', $host)[0])));
