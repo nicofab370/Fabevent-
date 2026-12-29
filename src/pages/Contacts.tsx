@@ -1,4 +1,5 @@
 import { useNavigate } from 'react-router-dom';
+import { isProClient } from '../billingInfo';
 import { ContactLookup } from '../components/ContactLookup';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useState } from 'react';
@@ -69,6 +70,15 @@ export function ContactForm({ initial, onDone }: { initial?: Draft; onDone: (c?:
       <Field label="Adresse" full><input value={c.address || ''} onChange={(e) => set('address', e.target.value)} /></Field>
       <Field label="Code postal"><input value={c.postalCode || ''} onChange={(e) => set('postalCode', e.target.value)} /></Field>
       <Field label="Ville"><input value={c.city || ''} onChange={(e) => set('city', e.target.value)} /></Field>
+      {c.type === 'client' && (
+        <Field label="Client">
+          <select value={c.clientKind || ''} onChange={(e) => setC({ ...c, clientKind: (e.target.value || undefined) as Contact['clientKind'] })}>
+            <option value="">{isProClient({ ...c, clientKind: undefined }) ? 'Auto : professionnel' : 'Auto : particulier'}</option>
+            <option value="pro">Professionnel</option>
+            <option value="particulier">Particulier</option>
+          </select>
+        </Field>
+      )}
       <Field label="N° TVA"><input value={c.vatNumber || ''} onChange={(e) => set('vatNumber', e.target.value)} /></Field>
       <Field label="N° d'entreprise / SIRET"><input value={c.siret || ''} onChange={(e) => set('siret', e.target.value)} /></Field>
       <Field label="Pays"><input value={c.country || ''} onChange={(e) => set('country', e.target.value)} placeholder="BE, FR…" /></Field>

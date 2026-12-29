@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useState } from 'react';
+import { confirmBillingInfo } from '../components/BillingCheck';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import AgendaInbox from '../components/AgendaInbox';
@@ -232,6 +233,7 @@ function InvoiceDraft({ contact, prestas, settings, onClose }: { contact: Contac
   const setX = (id: string, patch: Partial<ExtraInvoiceLine>) => setExtras((xs) => xs.map((x) => (x.id === id ? { ...x, ...patch } : x)));
   const create = async () => {
     if (!chosen.length) { alert('Coche au moins une presta.'); return; }
+    if (!(await confirmBillingInfo(chosen[0].contactId))) return;
     setBusy(true);
     try {
       const doc = await createPrestaInvoice(chosen.map((p) => p.id), { extras });

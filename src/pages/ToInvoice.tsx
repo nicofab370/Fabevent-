@@ -1,4 +1,5 @@
 import { useLiveQuery } from 'dexie-react-hooks';
+import { confirmProjectBilling } from '../components/BillingCheck';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { db } from '../db';
@@ -31,6 +32,7 @@ export function ToInvoice() {
 
   const bill = async (q: (typeof queue)[number]) => {
     const r = q.next!;
+    if (!(await confirmProjectBilling(q.project.id))) return;
     setBusy(true);
     try {
       const doc = r.final ? await createDocument(q.project.id, 'facture') : await createDocument(q.project.id, 'acompte', { amountHT: round2(r.cumulativeHT - q.invoiced), label: r.moment.name });

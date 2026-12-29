@@ -1,4 +1,5 @@
 import { useLiveQuery } from 'dexie-react-hooks';
+import { confirmProjectBilling } from '../components/BillingCheck';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { db } from '../db';
@@ -24,6 +25,7 @@ export function BillingRecap() {
   const visible = rows.filter((r) => showDone || r.free || r.reste > 0.005 || (r.past && r.reste > 0.005));
 
   const bill = async (projectId: string) => {
+    if (!(await confirmProjectBilling(projectId))) return;
     setBusy(true);
     try { const doc = await createDocument(projectId, 'facture'); nav('/documents/' + doc.id); }
     catch (err) { alert((err as Error).message); } finally { setBusy(false); }

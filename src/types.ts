@@ -160,6 +160,8 @@ export interface Contact extends Base {
   vatNumber?: string;
   siret?: string;
   peppolId?: string;
+  /** client professionnel ou particulier (vide : déduit du n° de TVA, du n° d'entreprise ou de la forme juridique) */
+  clientKind?: 'pro' | 'particulier';
   persons?: ContactPerson[];
   /** régime de TVA appliqué par défaut à ses projets */
   vatRegime?: VatRegime;

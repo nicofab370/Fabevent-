@@ -1,4 +1,5 @@
 import { ContactField } from '../../components/ContactField';
+import { confirmBillingInfo } from '../../components/BillingCheck';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Fragment, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
@@ -82,7 +83,10 @@ export default function GeneralTab({ d, goTab }: { d: ProjectData; goTab: (t: st
     }
   };
 
-  const generate = async (type: DocType) => nav('/documents/' + (await createDocument(project.id, type)).id);
+  const generate = async (type: DocType) => {
+    if ((type === 'facture' || type === 'acompte') && !(await confirmBillingInfo(project.clientId))) return;
+    nav('/documents/' + (await createDocument(project.id, type)).id);
+  };
 
   const venueC = contacts.find((x) => x.id === project.venueId);
   return (

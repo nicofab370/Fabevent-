@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useState } from 'react';
+import { confirmBillingInfo } from '../../components/BillingCheck';
 import { useNavigate } from 'react-router-dom';
 import { Icon } from '../../components/Icon';
 import { Empty, Field, Modal, NumInput } from '../../components/ui';
@@ -28,6 +29,7 @@ export default function FinanceTab({ d }: { d: ProjectData }) {
       if (a === null) return;
       percent = parseFloat(a.replace(',', '.')) || 30;
     }
+    if ((type === 'facture' || type === 'acompte') && !(await confirmBillingInfo(project.clientId))) return;
     setBusy(true);
     try { nav('/documents/' + (await createDocument(project.id, type, { percent, priceMode })).id); } finally { setBusy(false); }
   };
@@ -142,6 +144,7 @@ export default function FinanceTab({ d }: { d: ProjectData }) {
             e.preventDefault();
             const ids = [...new FormData(e.currentTarget).keys()];
             if (!ids.length) return;
+            if (!(await confirmBillingInfo(project.clientId))) return;
             setBusy(true);
             try { nav('/documents/' + (await createDocument(project.id, 'facture', { subIds: ids })).id); } catch (err) { alert((err as Error).message); } finally { setBusy(false); }
           }}>
@@ -189,6 +192,7 @@ function Schedule({ d, busy, setBusy }: { d: ProjectData; busy: boolean; setBusy
     patch(db.projects, project.id, { moments: next.length ? next : undefined });
   };
   const bill = async (r: ScheduleRow) => {
+    if (!(await confirmBillingInfo(project.clientId))) return;
     setBusy(true);
     try {
       const doc = r.final ? await createDocument(project.id, 'facture') : await createDocument(project.id, 'acompte', { amountHT: round2(r.cumulativeHT - invoicedHT(docs)), label: r.moment.name });
