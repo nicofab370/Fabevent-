@@ -1,5 +1,6 @@
 import { db, getSettings, nextNumber } from './db';
 import { createDocument } from './documents';
+import { peppolLocked } from './peppolState';
 import { effectiveRules, prestaDayHours, prestaDayTitle, prestaEnd, prestaTotals, type PrestaLine } from './prestations';
 import type { Contact, Doc, PrestaDay, Prestation, Settings } from './types';
 import { round2, save, toLocalInput } from './utils';
@@ -235,7 +236,7 @@ export async function undoPrestaInvoice(docId: string): Promise<{ credit?: Doc; 
   const doc = await db.docs.get(docId);
   const prestas = (await db.prestations.where('status').equals('facturee').toArray()).filter((p) => p.docId === docId);
   let credit: Doc | undefined;
-  if (doc && doc.status === 'brouillon') {
+  if (doc && doc.status === 'brouillon' && !peppolLocked(doc)) {
     await db.docs.delete(doc.id);
     const project = await db.projects.get(doc.projectId);
     const others = await db.docs.where({ projectId: doc.projectId }).count();

@@ -1,3 +1,4 @@
+import { peppolLocked } from '../peppolState';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
@@ -98,6 +99,8 @@ function ProjectPage({ d }: { d: ProjectData }) {
         {!project.isTemplate && <button className="secondary" onClick={saveAsTemplate}>Enregistrer comme modèle</button>}
         <button className="secondary" onClick={exportIcs}>Agenda .ics</button>
         <button className="danger" onClick={async () => {
+          const sent = (await db.docs.where({ projectId: project.id }).toArray()).filter(peppolLocked);
+          if (sent.length) { alert(`Ce projet contient une facture envoyée par Peppol (${sent.map((d) => d.number).join(', ')}) : il ne peut pas être supprimé.`); return; }
           if (confirm('Supprimer le projet, ses sous-projets, ses documents et ses fichiers ?')) { await deleteProject(project.id); nav('/projets'); }
         }}>Supprimer</button>
       </PageHead>

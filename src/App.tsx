@@ -184,9 +184,13 @@ export default function App() {
     // alerte pour chaque mail reçu (rangé ou à classer), dès qu'il arrive par la synchronisation
     let stopMails: (() => void) | undefined, stopped = false;
     void import('./inbox').then((m) => { if (!stopped) stopMails = m.watchNewMails(); }).catch(() => undefined);
+    // factures confiées à Peppol : accusés de réception relus à l'ouverture puis tous les quarts d'heure
+    const peppol = () => { if (role === 'admin') void import('./peppol').then((m) => m.checkPeppolSends()).catch(() => undefined); };
+    const s0 = setTimeout(peppol, 8000);
+    const st = setInterval(peppol, 900_000);
     const t0 = setTimeout(run, 3000);
     const t = setInterval(run, 3600_000);
-    return () => { clearTimeout(t0); clearInterval(t); clearTimeout(p0); clearInterval(pt); clearTimeout(i0); clearInterval(it); stopped = true; stopMails?.(); };
+    return () => { clearTimeout(t0); clearInterval(t); clearTimeout(p0); clearInterval(pt); clearTimeout(i0); clearInterval(it); clearTimeout(s0); clearInterval(st); stopped = true; stopMails?.(); };
   }, [locked, role]);
   useEffect(() => {
     const on = () => setOnline(true), off = () => setOnline(false);

@@ -12,7 +12,7 @@ import { uid } from './utils';
  */
 
 /** Adresse d'un script serveur à côté de sync.php (vide sans serveur). */
-export function serverScript(name: 'mail.php' | 'inbox.php' | 'public.php' | 'oauth.php' | 'auth.php' | 'lookup.php' | 'rentman.php' | 'mcp.php' | 'agenda.php' | 'push.php'): string {
+export function serverScript(name: 'mail.php' | 'inbox.php' | 'public.php' | 'oauth.php' | 'auth.php' | 'lookup.php' | 'rentman.php' | 'mcp.php' | 'agenda.php' | 'push.php' | 'peppol.php'): string {
   const s = syncUrl();
   if (!s) return '';
   try { const u = new URL(s, location.href); u.pathname = u.pathname.replace(/[^/]*$/, name); u.search = ''; return u.href; } catch { return ''; }
@@ -61,7 +61,7 @@ export const splitAddrs = (s: string) => s.split(/[,;\n]+/).map((x) => x.trim())
  * Synchronise AVANT d'envoyer : les liens du mail (disponibilité, fiche, devis…) n'existent sur le serveur
  * qu'une fois la donnée synchronisée ; sinon le destinataire qui clique vite voit « lien expiré ».
  */
-async function syncFirst() {
+export async function syncFirst() {
   if (!syncEnabled()) return;
   let st = await syncNow();
   for (let i = 0; i < 40 && st.status === 'busy'; i++) {

@@ -12,4 +12,5 @@ export function testPort(from: number, span = 300): number {
  * même port feraient échouer l'un d'eux au hasard) :
  *   5300 compte-server · 5600 sync-server · 6000 securite · 6400 inbox-server · 6700 soustraitant-server
  *   7300 webpush-server · 7700 faux Rentman (sync-server) · 8000 faux Rentman (securite) · 8400 super-admin
+ *   8700 peppol-server · 9000 faux Recommand (peppol-server)
  */
