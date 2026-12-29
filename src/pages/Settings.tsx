@@ -29,11 +29,12 @@ import { AiConnectCard } from '../components/AiConnect';
 import { Icon } from '../components/Icon';
 import { deleteBaseOnServer, inviteUser, knownAccount, knownBases, openBase, refreshAccount, serverOn } from '../serverAuth';
 import { ServerAdmin } from '../components/ServerAdmin';
+import { PeppolCard } from '../components/PeppolCard';
 import { PrestaSettingsForm } from '../components/PrestaSettingsForm';
 
 /** Sous-menus des Paramètres (?rubrique=…). Les blocs repliables des réglages avancés (?onglet=…) ouvrent « Réglages avancés ». */
 export const SETTINGS_TABS: [string, string][] = [
-  ['societe', 'Ma société'], ['materiel', 'Matériel et équipe'], ['facturation', 'Facturation'], ['presta', 'Mes prestations'], ['avance', 'Réglages avancés'],
+  ['societe', 'Ma société'], ['materiel', 'Matériel et équipe'], ['facturation', 'Facturation'], ['peppol', 'Envoi Peppol'], ['presta', 'Mes prestations'], ['avance', 'Réglages avancés'],
   ['donnees', 'Synchro et sauvegardes'], ['imports', 'Imports Rentman'], ['bases', 'Bases et utilisateurs'], ['ia', 'Assistant IA'],
 ];
 const FORM_TABS = ['societe', 'materiel', 'facturation', 'presta', 'avance'];
@@ -394,6 +395,8 @@ export default function SettingsPage() {
         <RentmanImportCard />
         <ImportCsv />
       </>}
+
+      {tab === 'peppol' && <PeppolCard />}
 
       {tab === 'ia' && <AiConnectCard />}
 

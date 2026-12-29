@@ -165,6 +165,7 @@ if ($action === 'delete_base' && $post) {
     $db->prepare('DELETE FROM sessions WHERE ws = ?')->execute([$w]);
     $db->prepare('DELETE FROM bases WHERE ws = ?')->execute([$w]);
     $db->prepare('INSERT OR REPLACE INTO deleted_bases (ws, at, by) VALUES (?, ?, ?)')->execute([$w, gmdate('c'), (string)$acct['email']]);
+    try { $db->prepare('DELETE FROM secrets WHERE ws = ?')->execute([$w]); } catch (Throwable $e) { /* table créée par rentman.php ou peppol.php */ }
     try { $db->prepare('DELETE FROM reset_tokens WHERE space = ?')->execute([fe_key($w)]); } catch (Throwable $e) { /* table créée par public.php */ }
     $db->exec('COMMIT');
     fe_json(200, ['ok' => true]);
