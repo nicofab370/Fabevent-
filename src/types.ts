@@ -1,3 +1,5 @@
+import type { PeppolSend } from './peppolState';
+
 export type ID = string;
 
 /** place d'un article sur le plan d'un dépôt */
@@ -1236,19 +1238,22 @@ export interface Doc extends Base {
   fileName?: string;
   mailSubject?: string;
   introText?: string;
+  /** envoi par Peppol (facture, acompte, avoir) */
+  peppol?: PeppolSend;
 }
 
 export interface Payment { id: ID; date: string; amount: number; method?: string; note?: string }
 
 /** Notification (cloche) : événement à voir, envoyé aussi par email si demandé. */
 export type NotifKind = 'devis_expire' | 'facture_echue' | 'devis_signe' | 'devis_refuse' | 'devis_remarque' | 'devis_vu' | 'statut' | 'note'
-  | 'stock_critique' | 'contrat_fin' | 'document_expire' | 'tache' | 'bon_commande' | 'proprietaire' | 'mail_recu' | 'presta';
+  | 'stock_critique' | 'contrat_fin' | 'document_expire' | 'tache' | 'bon_commande' | 'proprietaire' | 'mail_recu' | 'presta' | 'peppol_echec';
 export const NOTIF_LABELS: Record<NotifKind, string> = {
   devis_expire: 'Devis expiré', facture_echue: 'Facture échue', devis_signe: 'Devis accepté en ligne', devis_refuse: 'Devis refusé en ligne',
   devis_remarque: 'Demande de modification d\'un devis', devis_vu: 'Devis consulté', statut: 'Statut modifié', note: 'Nouvelle note',
   stock_critique: 'Stock critique', contrat_fin: 'Contrat qui se termine', document_expire: 'Document du personnel expiré', tache: 'Tâche en retard',
   bon_commande: 'Bon de commande à approuver', proprietaire: 'Un propriétaire bloque son matériel', mail_recu: 'Mail reçu',
   presta: 'Prestation à compléter',
+  peppol_echec: 'Facture pas arrivée par Peppol',
 };
 export interface Notification extends Base {
   kind: NotifKind;

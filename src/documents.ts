@@ -1,3 +1,4 @@
+import { peppolLocked } from './peppolState';
 import { balanceDue, depositsToDeduct } from './invoicing';
 import { db, DEFAULT_DOC_STYLE, getSettings, nextNumber, nextSeriesNumber, resumeNumberingAt } from './db';
 import { newToken } from './mailer';
@@ -391,7 +392,7 @@ export async function createDocument(projectId: string, type: DocType, opts: Doc
 export async function refreshDocument(docId: string): Promise<Doc> {
   const doc = await db.docs.get(docId);
   if (!doc) throw new Error('Document introuvable');
-  if (doc.status !== 'brouillon') throw new Error('Seul un brouillon peut être mis à jour.');
+  if (doc.status !== 'brouillon' || peppolLocked(doc)) throw new Error('Seul un brouillon peut être mis à jour.');
   if (!REFRESHABLE.includes(doc.type)) throw new Error('Ce type de document ne se met pas à jour depuis le projet.');
   const only = doc.subprojectIds?.length ? { include: doc.subprojectIds } : undefined;
   const fresh = await buildSnapshot(doc.projectId, doc.type, only);
@@ -461,7 +462,7 @@ export async function renumberDocument(docId: string, wanted: string): Promise<{
   const doc = await db.docs.get(docId);
   if (!doc) throw new Error('Document introuvable.');
   if (!INVOICE_TYPES.includes(doc.type)) throw new Error('Seules les factures, acomptes et avoirs se renumérotent.');
-  if (doc.status !== 'brouillon') throw new Error('Facture déjà envoyée : son numéro ne change plus (crée un avoir puis une nouvelle facture).');
+  if (doc.status !== 'brouillon' || peppolLocked(doc)) throw new Error('Facture déjà envoyée : son numéro ne change plus (crée un avoir puis une nouvelle facture).');
   const number = wanted.trim();
   if (!number) throw new Error('Numéro vide.');
   if (number.length > 30 || !/^[\w./-]+$/.test(number)) throw new Error('Numéro : lettres, chiffres et - / . _ seulement (30 caractères au plus).');

@@ -18,6 +18,8 @@ import { newToken, quoteLink, quotePasswordFor } from '../mailer';
 import { Icon } from '../components/Icon';
 import { DocOptions, InternalNotes, OnlineQuotePanel, PaymentsPanel, withEvent } from '../components/DocExtras';
 import { fireWebhook } from '../webhooks';
+import { PeppolPanel, PeppolSendModal, useCanPeppol } from '../components/PeppolSend';
+import { peppolLocked } from '../peppolState';
 
 export default function DocumentView() {
   const { id } = useParams();
@@ -31,6 +33,9 @@ export default function DocumentView() {
   const [busy, setBusy] = useState(false);
   /** informations Peppol manquantes : fenêtre avec un lien vers chaque champ à remplir */
   const [peppol, setPeppol] = useState<{ issues: PeppolIssue[]; doc: Doc } | null>(null);
+  /** facture prête à envoyer par Peppol (identifiants à jour) : fenêtre de confirmation */
+  const [sending, setSending] = useState<Doc | null>(null);
+  const canPeppol = useCanPeppol();
   const [quoteUrl, setQuoteUrl] = useState<string | null>(null);
   const [qMsg, setQMsg] = useState('');
   const [ordering, setOrdering] = useState(false);
@@ -84,14 +89,24 @@ export default function DocumentView() {
     [keys[i], keys[j]] = [keys[j], keys[i]];
     await save(db.docs, { ...doc, subOrder: keys });
   };
-  const exportPeppol = async () => {
-    // identifiants à jour (fiche du client, Paramètres), même s'ils ont été ajoutés après la création de la facture
+  /** facture complète pour Peppol, avec les identifiants à jour (fiche du client, Paramètres) ; sinon la fenêtre de ce qui manque */
+  const peppolReady = async (): Promise<Doc | null> => {
     const st = await getSettings();
     const cl = doc.snapshot.client?.id ? await db.contacts.get(doc.snapshot.client.id) : undefined;
     const d = withLiveIds(doc, st.company, cl);
     const issues = peppolIssues(d);
-    if (issues.length) { setPeppol({ issues, doc: d }); return; }
-    download(`${doc.number}.xml`, buildUbl(d, await ublPdf()), 'application/xml');
+    if (issues.length) { setPeppol({ issues, doc: d }); return null; }
+    return d;
+  };
+  const askPeppol = async () => { const d = await peppolReady(); if (d) setSending(d); };
+  const peppolXml = async (d: Doc) => {
+    const pdf = await ublPdf();
+    if (!pdf) throw new Error('Le PDF de la facture n\'a pas pu être créé : réessaie.');
+    return buildUbl(d, pdf);
+  };
+  const exportPeppol = async () => {
+    const d = await peppolReady();
+    if (d) download(`${doc.number}.xml`, buildUbl(d, await ublPdf()), 'application/xml');
   };
   /** PDF de la facture, joint dans le fichier Peppol (le logiciel du client l'affiche) ; absent s'il ne peut pas être généré */
   const ublPdf = async (made?: Attachment): Promise<UblPdf | undefined> => {
@@ -190,7 +205,7 @@ export default function DocumentView() {
             if (doc.type === 'devis' && status === 'accepte') { await setStatusDeep(doc.projectId, 'confirme', ['demande', 'brouillon', 'option']); void fireWebhook('devis_accepte', { number: doc.number, project: doc.snapshot.project.name }); }
             if (status === 'paye') void fireWebhook('facture_payee', { number: doc.number, total: doc.snapshot.totalTTC });
           }}>
-            {Object.entries(DOC_STATUS_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+            {Object.entries(DOC_STATUS_LABELS).map(([k, v]) => <option key={k} value={k} disabled={k === 'brouillon' && peppolLocked(doc)}>{v}</option>)}
           </select>
           <button onClick={() => window.print()}>Imprimer / PDF</button>
           <button className="secondary" onClick={exportHtml}>Télécharger (HTML)</button>
@@ -211,18 +226,19 @@ export default function DocumentView() {
             if (u) await navigator.clipboard?.writeText(u).then(() => setQMsg('Lien d\'acceptation copié.'), () => setQMsg('Sélectionne le lien et copie-le.'));
             else setQMsg('Nécessite FabEvent installé sur un hébergement (serveur de synchronisation).');
           }}>Lien d'acceptation en ligne</button>}
+          {isInvoice && canPeppol && !doc.peppol && <button onClick={askPeppol}>Envoyer par Peppol</button>}
           {isInvoice && <button className="secondary" onClick={exportPeppol}>Peppol (XML)</button>}
           {(doc.type === 'facture' || doc.type === 'acompte') && <button className="secondary" onClick={makeCreditNote}>Créer un avoir</button>}
           {(doc.type === 'facture' || doc.type === 'acompte') && doc.status !== 'paye' && (doc.snapshot.dueDate || '9') < new Date().toISOString() && (
             <button className="secondary" onClick={async () => nav('/documents/' + (await createDocument(doc.projectId, 'rappel', { invoiceId: doc.id })).id)}>Envoyer un rappel</button>
           )}
           {!isInvoice && <button className="secondary" onClick={async () => nav('/documents/' + (await createDocument(doc.projectId, doc.type)).id)}>Régénérer (nouvelle version)</button>}
-          {doc.type === 'facture' && doc.status === 'brouillon' && (
+          {doc.type === 'facture' && doc.status === 'brouillon' && !peppolLocked(doc) && (
             <button className="secondary" title="Reprend le contenu actuel du projet (matériel, équipe, transport, frais ajoutés depuis) ; même numéro de facture" onClick={async () => {
               try { await refreshDocument(doc.id); } catch (e) { alert((e as Error).message); }
             }}>Mettre à jour depuis le projet</button>
           )}
-          {isInvoice && doc.status === 'brouillon' && (
+          {isInvoice && doc.status === 'brouillon' && !peppolLocked(doc) && (
             <button className="secondary" title="Donne un autre numéro à cette facture (pas encore envoyée) : les factures suivantes reprennent après ce numéro" onClick={async () => {
               const wanted = prompt(`Nouveau numéro pour ${doc.number}.\nLes factures suivantes reprendront après ce numéro (un numéro déjà pris est refusé).`, doc.number);
               if (wanted == null) return;
@@ -232,7 +248,7 @@ export default function DocumentView() {
               } catch (e) { alert((e as Error).message); }
             }}>Changer le numéro</button>
           )}
-          {doc.snapshot.subprojects.length > 1 && (
+          {doc.snapshot.subprojects.length > 1 && !peppolLocked(doc) && (
             <button className="secondary" title="Changer l'ordre des salles (sous-projets) dans ce document : l'ordre choisi s'affiche, s'imprime, s'exporte et s'envoie tel quel" onClick={() => setOrdering(true)}>Ordre des salles</button>
           )}
         </PageHead>
@@ -263,6 +279,7 @@ export default function DocumentView() {
       {doc.type === 'devis' && quoteUrl === '' && qMsg && <div className="no-print" style={{ marginBottom: 10 }}><div className="info">{qMsg}</div></div>}
       <div className="doc-side no-print">
         <OnlineQuotePanel doc={doc} />
+        {isInvoice && <PeppolPanel doc={doc} onRetry={askPeppol} />}
         <PaymentsPanel doc={doc} />
         <InternalNotes doc={doc} />
         <DocOptions doc={doc} />
@@ -285,6 +302,7 @@ export default function DocumentView() {
           </div>
         </Modal>
       )}
+      {sending && <PeppolSendModal doc={sending} buildXml={() => peppolXml(sending)} onEmail={() => void openMail()} onClose={() => setSending(null)} />}
       {mailing && (
         <EmailModal initial={mailDraft(mailDoc || doc)} prepare={attachments} onClose={() => setMailing(false)} kind={doc.type} vars={mailVars(mailDoc || doc)} mustInclude={access(mailDoc || doc)} hints={hints}
           meta={{ projectId: doc.projectId, docId: doc.id, contactId: doc.snapshot.client?.id }}
@@ -310,7 +328,7 @@ export default function DocumentView() {
         </Modal>
       )}
       <div className="no-print" style={{ marginTop: 12 }}>
-        {(!isInvoice || doc.status === 'brouillon') && <button className="danger small" onClick={async () => {
+        {(!isInvoice || (doc.status === 'brouillon' && !peppolLocked(doc))) && <button className="danger small" onClick={async () => {
           if (confirm('Supprimer définitivement ce document ?')) { await db.docs.delete(doc.id); nav('/projets/' + doc.projectId); }
         }}>Supprimer ce document</button>}
       </div>

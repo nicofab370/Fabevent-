@@ -1351,6 +1351,7 @@ label.file-btn { display: inline-flex; align-items: center; gap: 6px; cursor: po
 .peppol-issues { padding-left: 18px; margin: 0 0 12px; }
 .peppol-issues li { margin-bottom: 10px; line-height: 1.4; }
 .peppol-issues a { font-weight: 600; }
+table.peppol-recap { width: 100%; display: table; }
 
 /* bandeau en haut d'une page ouverte depuis une bulle du menu : ce que compte le nombre */
 .badge-explain { display: flex; gap: 10px; align-items: flex-start; }

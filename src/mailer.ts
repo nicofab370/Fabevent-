@@ -61,7 +61,7 @@ export const splitAddrs = (s: string) => s.split(/[,;\n]+/).map((x) => x.trim())
  * Synchronise AVANT d'envoyer : les liens du mail (disponibilité, fiche, devis…) n'existent sur le serveur
  * qu'une fois la donnée synchronisée ; sinon le destinataire qui clique vite voit « lien expiré ».
  */
-async function syncFirst() {
+export async function syncFirst() {
   if (!syncEnabled()) return;
   let st = await syncNow();
   for (let i = 0; i < 40 && st.status === 'busy'; i++) {
