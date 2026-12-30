@@ -2628,7 +2628,8 @@ if (hasPhp) {
   const root = mkdtempSync(join(tmpdir(), 'fabweb-'));
   cpSync('dist', root, { recursive: true });
   mkdirSync(join(root, 'api'));
-  for (const f of ['_fabevent.php', 'auth.php', 'sync.php', 'mail.php', 'public.php']) cpSync(join('server', f), join(root, 'api', f));
+  // tous les fichiers PHP du serveur, comme la mise en ligne (mail.php a besoin de _mail.php, etc.)
+  for (const f of readdirSync('server').filter((x) => x.endsWith('.php') && !/^(mail|fabevent)-config\.php$/.test(x))) cpSync(join('server', f), join(root, 'api', f));
   const OUTBOX = mkdtempSync(join(tmpdir(), 'fabmail-'));
   const DATA = mkdtempSync(join(tmpdir(), 'fabdata-'));
   const SPORT = PORT + 1000; // jamais 5060-5061 (ports refusés par Chrome)

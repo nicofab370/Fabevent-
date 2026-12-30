@@ -9,7 +9,7 @@ const amt = (n: number) => round2(n).toFixed(2);
 const day = (iso?: string) => (iso || new Date().toISOString()).slice(0, 10);
 
 const COUNTRIES: Record<string, string> = { belgique: 'BE', belgium: 'BE', france: 'FR', luxembourg: 'LU', 'pays-bas': 'NL', netherlands: 'NL', allemagne: 'DE', suisse: 'CH' };
-function countryCode(v?: string, fallback = 'BE'): string {
+export function countryCode(v?: string, fallback = 'BE'): string {
   if (!v) return fallback;
   const t = v.trim();
   if (/^[A-Za-z]{2}$/.test(t)) return t.toUpperCase();
